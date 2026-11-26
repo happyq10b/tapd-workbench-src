@@ -4575,7 +4575,8 @@ async function saveSynConfig(){
     var arr=[...s.cols];
     // 全勾 = 与「全部板块」同义 → 落空串（未来新建板块不被白名单挡住）
     var colPayload=(total>0&&arr.length>=total)?'':arr.join(',');
-    return {name:s.name, columns:colPayload, extra_members:[...s.mems].join(',')};
+    // T-248：带上方案 id —— 后端按 id 原地更新，方案 id 不漂移，别人邀请来的成员接收行不丢
+    return {id:s.id||0, name:s.name, columns:colPayload, extra_members:[...s.mems].join(',')};
   });
   try{
     // T-245：不再提交 display_index —— 默认/外部显示方案设置已取消

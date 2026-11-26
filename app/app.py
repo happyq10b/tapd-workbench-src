@@ -6971,6 +6971,8 @@ def get_syn_config(dept_node_id: int, username: str = Depends(require_auth)):
 
 
 class SynSchemeIn(BaseModel):
+    id: int = 0                # T-248：已有方案的 id（0=新建）。带 id 才是原地更新，
+                               # 否则方案会被重建、id 漂移，别人邀请来的成员接收行随之丢失
     name: str = ''             # 方案名（空 → 自动「方案N」；同配置人同架构内唯一）
     columns: str = ''          # 板块白名单（逗号 col_key；空 = 全部板块）
     extra_members: str = ''    # 追加人员（逗号账号）
@@ -7104,7 +7106,9 @@ def save_syn_config(nid: int, req: SynConfigReq, username: str = Depends(require
                     request: Request = None):
     """T-211/T-233/T-245 保存综合看板配置。权限：**默认可见人员**（追加人员 403）。
 
-    T-233 多方案：req.schemes 非空 → **整体替换**该配置人名下全部方案；
+    T-233/T-248 多方案：req.schemes 非空 → 按 `id` **原地更新**（无 id 才新建；
+    本次未出现的方案删除）。**不整体重建** —— 否则方案 id 漂移，其他发起人邀请来的
+    成员接收行会变孤儿（2026-11-26 用户现象：两位发起人邀请同一人只剩一个方案）。
     req.schemes 为空（旧版字段）→ 编辑第一份方案（无方案 → 新建「默认方案」），
     其余方案保持不动。校验规则：
       ① 方案名唯一（同一配置人同架构内）；
@@ -7140,7 +7144,8 @@ def save_syn_config(nid: int, req: SynConfigReq, username: str = Depends(require
         # ── T-233 多方案整体替换 ──
         schemes = []
         for i, s in enumerate(req.schemes):
-            schemes.append({'name': (s.name or '').strip() or ('方案%d' % (i + 1)),
+            schemes.append({'id': int(getattr(s, 'id', 0) or 0),
+                            'name': (s.name or '').strip() or ('方案%d' % (i + 1)),
                             'cols': [x.strip() for x in (s.columns or '').split(',') if x.strip()],
                             'mems': [x.strip() for x in (s.extra_members or '').split(',') if x.strip()]})
         names = [s['name'] for s in schemes]
@@ -7166,22 +7171,44 @@ def save_syn_config(nid: int, req: SynConfigReq, username: str = Depends(require
         for r in old_rows:
             old_extra |= {x.strip() for x in (r['extra_members'] or '').split(',') if x.strip()}
         new_extra = {m for s in schemes for m in s['mems']}
-        # T-235：方案整体替换前，快照本配置人名下用户的**方案接收态**（按方案名）——
-        # DELETE+重建会换 scheme_id，接收行按名称重挂，用户的选择/退出不丢。
-        old_sel = dbq("""SELECT sm.username, sm.status, s.name FROM syn_scheme_member sm
-                         JOIN syn_scheme s ON s.id=sm.scheme_id
-                         WHERE sm.dept_node_id=? AND s.owner=?""", (nid, username))
-        dbe('DELETE FROM syn_scheme_member WHERE dept_node_id=? AND scheme_id IN '
-            '(SELECT id FROM syn_scheme WHERE dept_node_id=? AND owner=?)', (nid, nid, username))
-        dbe('DELETE FROM syn_scheme WHERE dept_node_id=? AND owner=?', (nid, username))
-        sid_by_idx = []
+        # T-248（2026-11-26 用户需求）：**不再 DELETE+重建** —— 方案 id 一旦漂移，
+        # 其他发起人邀请来的成员的接收行（syn_scheme_member）与邀请（syn_config_invite）
+        # 就指向已删方案 → 选择弹窗里"只剩一个方案"。现在按 id 原地更新：
+        #   带 id 且属于本人 → UPDATE；无 id → INSERT；本配置人名下未出现的 → 删除并清理。
+        own_rows = dbq('SELECT id, name FROM syn_scheme WHERE dept_node_id=? AND owner=?',
+                       (nid, username))
+        own_ids = {r['id'] for r in own_rows}
+        sid_by_idx, keep_ids, used_ids = [], set(), set()
         for i, s in enumerate(schemes):
-            dbe('INSERT INTO syn_scheme (dept_node_id, owner, name, columns, extra_members, is_display, '
-                "updated_at) VALUES (?,?,?,?,?,0,datetime('now','localtime'))",
-                (nid, username, s['name'], ','.join(s['cols']), ','.join(s['mems'])))
-            sid_by_idx.append(dbq('SELECT id FROM syn_scheme WHERE dept_node_id=? AND owner=? AND name=?',
-                                  (nid, username, s['name']))[0]['id'])
-        for r in old_sel:
+            sid = s['id'] if s['id'] in own_ids else 0
+            if not sid:
+                # 旧前端/未带 id：先按**同名**复用已有方案，避免触发
+                # UNIQUE(dept,owner,name) 而 500（也保证老前端改内容不换 id）
+                cand = [r['id'] for r in own_rows
+                        if r['name'] == s['name'] and r['id'] not in used_ids]
+                sid = cand[0] if cand else 0
+            if sid:
+                dbe('UPDATE syn_scheme SET name=?, columns=?, extra_members=?, is_display=0, '
+                    "updated_at=datetime('now','localtime') WHERE id=?",
+                    (s['name'], ','.join(s['cols']), ','.join(s['mems']), sid))
+            else:
+                cur = dbe('INSERT INTO syn_scheme (dept_node_id, owner, name, columns, extra_members, '
+                          "is_display, updated_at) VALUES (?,?,?,?,?,0,datetime('now','localtime'))",
+                          (nid, username, s['name'], ','.join(s['cols']), ','.join(s['mems'])))
+                sid = cur.lastrowid
+            keep_ids.add(sid)
+            used_ids.add(sid)
+            sid_by_idx.append(sid)
+        for gid in sorted(own_ids - keep_ids):
+            # 方案被删除：接收行一并清理；邀请保留但断开方案引用（历史可查）
+            dbe('DELETE FROM syn_scheme_member WHERE dept_node_id=? AND scheme_id=?', (nid, gid))
+            dbe('UPDATE syn_config_invite SET scheme_id=NULL WHERE dept_node_id=? AND scheme_id=?',
+                (nid, gid))
+            dbe('DELETE FROM syn_scheme WHERE id=?', (gid,))
+        # 兼容旧前端（不带 id）：老方案被重建后 id 变了 —— 按方案名把接收态重挂回新方案
+        for r in dbq("""SELECT sm.username, sm.status, s.name, sm.scheme_id FROM syn_scheme_member sm
+                        LEFT JOIN syn_scheme s ON s.id=sm.scheme_id
+                        WHERE sm.dept_node_id=? AND s.id IS NULL""", (nid,)):
             new = dbq('SELECT id FROM syn_scheme WHERE dept_node_id=? AND owner=? AND name=?',
                       (nid, username, r['name']))
             if new:
@@ -7350,6 +7377,20 @@ def _syn_my_schemes_payload(dept_node_id: int, username: str):
             received[r['id']] = {'id': r['id'], 'name': r['name'] or '', 'owner': username,
                                  'columns': r['columns'] or '',
                                  'status': 'exited'}
+    # T-248：历史数据自愈（**只影响展示、不写库**）—— 「已确认的邀请」+ 方案追加人员含本人，
+    # 但接收行缺失（旧版保存会重建方案、id 漂移，接收行成了孤儿，2026-11-26 用户现象：
+    # glh 与 admin 都邀请 wwn，选择弹窗只剩一个）。这里按邀请记录补回清单。
+    _confirmed_owners = {r['owner'] for r in dbq(
+        "SELECT DISTINCT owner FROM syn_config_invite WHERE dept_node_id=? AND member=? "
+        "AND status='confirmed'", (dept_node_id, username))}
+    if _confirmed_owners:
+        for r in dbq('SELECT id, name, owner, columns, extra_members FROM syn_scheme '
+                     'WHERE dept_node_id=?', (dept_node_id,)):
+            if r['id'] in received or r['owner'] == username or r['owner'] not in _confirmed_owners:
+                continue
+            if username in {x.strip() for x in (r['extra_members'] or '').split(',') if x.strip()}:
+                received[r['id']] = {'id': r['id'], 'name': r['name'] or '', 'owner': r['owner'],
+                                     'columns': r['columns'] or '', 'status': 'accepted'}
     if not received:
         # 旧归属兼容：syn_config_member 归属的配置人名下包含本人的方案
         m = dbq('SELECT owner FROM syn_config_member WHERE dept_node_id=? AND member=?',
