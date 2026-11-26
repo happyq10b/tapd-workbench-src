@@ -638,7 +638,8 @@ button{font-family:inherit}
 .btn-default:hover{border-color:var(--primary);color:var(--primary)}
 /* 【清空筛选】蓝色底色（2026-11-04 需求1）：与主操作同色系，但保持工具栏按钮尺寸 */
 /* 综合看板三按钮（T-212-ter）：形态参考【启用勾选】——白底描边常态，
-   综合模式进行中【普通看板】= 蓝底激活态（.on，同 .chk-mode-btn.on）。
+   综合模式进行中【综合看板】= 蓝底激活态（.on，同 .chk-mode-btn.on）。
+   T-241（2026-11-26）：按钮文案恒为【综合看板】，退出综合模式改走方案选择弹窗里的【普通看板】。
    尺寸沿用原 btn-primary 的 3px 12px / 12px，三颗等宽等距。 */
 .syn-band-btn{background:#fff;color:var(--text);border:1px solid var(--border);
   padding:3px 12px;border-radius:var(--radius-sm);font-size:12px;cursor:pointer;
@@ -1920,11 +1921,11 @@ function goLogin(){
                （管理员/超管 或 架构负责人及以上，与后端 POST /api/boards
                的 perm_check_arch_scope 同口径）；无权限用户不渲染。 -->
           <!-- T-211 综合看板（2026-11-24 用户需求）：位于【＋ 新建看板】左侧，样式一致。
-               非综合模式显示【综合看板】（进入该部门综合模式：展示本架构下全部看板的
-               全部板块）；综合模式下按钮变【普通看板】（退出），
+               按钮恒为【综合看板】（点击进入/重开方案选择弹窗：展示本架构下全部看板的
+               全部板块）；退出综合面板只走弹窗内的【普通看板】（T-241，不再外部切换）。
                左侧追加【综合配置】（仅默认可见人员可见，追加人员不可见）。 -->
           <!-- T-212-ter（2026-11-24 用户反馈）：三按钮统一【启用勾选】形态（白底描边，
-               综合模式进行中【普通看板】= 蓝底激活态 .on）；synEntry 去掉 margin-left:auto
+               综合模式进行中【综合看板】= 蓝底激活态 .on）；synEntry 去掉 margin-left:auto
                （双 auto 把按钮间距撑乱）→ 间距由 .tb-band-head gap 统一。 -->
           <span class="tb-band-head-entry" id="synEntry" style="display:none;gap:12px;margin-left:0">
             <button id="bandSynEditBtn" class="syn-band-btn" style="display:none"
@@ -2517,6 +2518,7 @@ function goLogin(){
     </div>
     <div class="modal-footer" style="display:flex;gap:8px;align-items:center">
       <span style="flex:1"></span>
+      <button class="btn-secondary" id="synMyNormalBtn" onclick="synMyToNormal()" title="退出综合看板模式，恢复普通看板选择">普通看板</button>
       <button class="btn-secondary" onclick="synMyCancel()">取消</button>
       <button class="btn-primary" onclick="synMyApply()">确定</button>
     </div>
@@ -3958,9 +3960,11 @@ var SYN_PREV_BOARDS=null;
 function applySynBtn(){
   var btn=document.getElementById('bandSynBtn'), ed=document.getElementById('bandSynEditBtn');
   if(!btn)return;
+  // T-241（2026-11-26 用户需求）：按钮文案恒为【综合看板】——模式中不再变【普通看板】；
+  // 退出综合模式统一走方案选择弹窗内的【普通看板】，外部不再有退出入口。
+  btn.textContent='综合看板';
   if(SYN_MODE){
-    btn.textContent='普通看板';
-    btn.title='退出综合看板模式，恢复普通看板选择';
+    btn.title='综合看板模式进行中：再点打开方案选择弹窗（弹窗内可切换方案，或点【普通看板】退出）';
     btn.classList.add('on');   // T-212-ter：综合模式进行中 = 蓝底激活态（同【启用勾选】开启形态）
     // 综合配置按钮（T-227）：单架构模式=直接配置该架构；多架构模式=任一选中架构
     // 可编辑即显示（点击进入架构选择器，各架构配置/追加人员相互独立）
@@ -3975,7 +3979,6 @@ function applySynBtn(){
       ?('选择要配置的架构（当前聚合：'+SYN_MODE.name+'）')
       :'配置当前架构的综合看板（板块白名单 + 追加人员）';
   }else{
-    btn.textContent='综合看板';
     btn.title='切换至综合看板模式：展示所选部门架构下全部看板中的全部板块';
     btn.classList.remove('on');
     // #129d：【综合配置】直接放出（不必先进综合看板）——显隐口径与【综合看板】一致
@@ -3985,7 +3988,16 @@ function applySynBtn(){
   }
 }
 async function toggleSynMode(){
-  if(SYN_MODE){exitSynMode();return}
+  // T-241（2026-11-26 用户需求）：【普通看板】移入方案选择弹窗 ——
+  // 模式中再点【综合看板】= 重新打开方案选择弹窗（切换/退出方案都在弹窗内完成）；
+  // 退出综合模式只走弹窗里的【普通看板】按钮，外部不再有切换语义。
+  if(SYN_MODE){
+    var nds=(SYN_MODE.nodeIds||[]).map(function(n,i){
+      return {name:(SYN_MODE.names||[])[i]||SYN_MODE.name,id:n};
+    });
+    await synPickAndEnter(nds);
+    return;
+  }
   // 锚定部门（T-225b）：恰好选中一个 → 用它；多选 → 按**最后单击**的架构进入；
   // 一个都没选 → 提示先选
   if(!ARCH_SEL||!ARCH_SEL.size){
@@ -4033,12 +4045,13 @@ async function synPickAndEnter(nodes){
 function synPaintMy(){
   var box=document.getElementById('synMyList');
   if(!box||!SYN_MY)return;
+  var keepTop=box.scrollTop||0;   // T-241：勾选重绘别把列表滚回顶部
   box.innerHTML=SYN_MY.items.map(function(it){
     return '<div style="margin-bottom:10px">'
       +'<div style="font-size:13px;font-weight:600;margin-bottom:4px">'+esc(it.dept_name)+'</div>'
       +it.schemes.map(function(s){
         var on=!!SYN_MY.pick[s.id];
-        return '<label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--border);'
+        return '<label class="syn-my-row" style="display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--border);'
           +'border-radius:6px;margin-bottom:4px;cursor:pointer;'+(on?'background:#f5f8ff;':'')+'">'
           +'<input type="checkbox"'+(on?' checked':'')+' onchange="synMyToggle('+s.id+',this.checked)">'
           +'<span style="flex:1;min-width:0;font-size:12.5px"><b>'+esc(s.name||('方案'+s.id))+'</b>'
@@ -4051,6 +4064,30 @@ function synPaintMy(){
           +'</label>';
       }).join('')+'</div>';
   }).join('');
+  box.scrollTop=keepTop;
+  synFitMyList();
+}
+// T-241：方案列表默认最多展示 5 行，超出部分滚动（用户需求）
+function synFitMyList(){
+  var box=document.getElementById('synMyList');
+  if(!box)return;
+  box.style.maxHeight='';
+  box.style.overflowY='';
+  var rows=box.querySelectorAll('.syn-my-row');
+  if(rows.length<=5)return;
+  // 用「组标题高 + 4 倍行距 + 行高」算高度：全部取 offset 度量，
+  // 不碰 getBoundingClientRect —— 弹窗垂直居中，改高度会让它在视口里位移，量出来会偏。
+  var head=box.firstElementChild&&box.firstElementChild.firstElementChild;
+  var headH=0;
+  if(head){
+    var hs=getComputedStyle(head);
+    headH=head.offsetHeight+(parseFloat(hs.marginBottom)||0);
+  }
+  var pitch=rows[1].offsetTop-rows[0].offsetTop;
+  if(!(pitch>0))pitch=rows[0].offsetHeight+4;
+  var h=rows[0].offsetHeight;
+  box.style.maxHeight=Math.max(60,Math.ceil(headH+4*pitch+h)+2)+'px';   // +2：留出第 5 行下边框，不被 overflow 裁掉
+  box.style.overflowY='auto';
 }
 function synMyToggle(sid,on){   // #129c 方案单选：同一时间只能适用一个
   if(!SYN_MY)return;
@@ -4072,7 +4109,14 @@ async function synMyExit(sid){
   }
   toast('已退出该方案');
 }
-function synMyCancel(){closeModal('synMyModal');}
+function synMyCancel(){closeModal('synMyModal');SYN_MY=null;}
+// T-241（2026-11-26 用户需求）：【普通看板】放进方案选择弹窗 —— 综合模式的唯一退出入口。
+// 模式中 = 关弹窗并退出综合模式；未在综合模式 = 等同取消（留在普通看板）。
+function synMyToNormal(){
+  closeModal('synMyModal');
+  SYN_MY=null;
+  if(SYN_MODE)exitSynMode();
+}
 async function synMyApply(){
   if(!SYN_MY)return;
   for(var i=0;i<SYN_MY.items.length;i++){
@@ -4094,7 +4138,8 @@ async function enterSynMode(dname,nid){
     var sb=await api('/api/syn-boards?dept_node_ids='+nids.join(','));
     var ids=(sb.boards||[]).map(function(b){return b.board_id});
     if(!ids.length){toast('「'+names.join(' + ')+'」综合看板下暂无可见看板');return}
-    SYN_PREV_BOARDS=curBoards;
+    // T-241：模式中重开弹窗再确定（切方案）时，别把当前综合看板集当成"进入前选择"覆盖掉
+    if(!SYN_MODE)SYN_PREV_BOARDS=curBoards;
     curBoards=new Set(ids);
     if(curBoard!==(ids[0]||''))curBoard=ids[0];
     // T-211-cis/T-226：cols = 各架构白名单**并集**；free = 空白名单架构的看板
