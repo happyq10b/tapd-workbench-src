@@ -2513,7 +2513,7 @@ function goLogin(){
     <div class="modal-body" style="padding:12px 16px;gap:10px">
       <div id="synMyList"></div>
       <div style="font-size:11.5px;color:var(--text3);line-height:1.7">
-        勾选 = 适用（综合视图按所选方案的白名单展示，<b>每个架构只能选一个方案，不同架构可同时各选一个</b>）；<b>退出</b>已选方案后可随时回来重新勾选。
+        勾选 = 适用（综合视图按所选方案的白名单展示，<b>每个架构只能选一个方案，不同架构可同时各选一个</b>）；<b>退出</b>已选方案后可随时回来重新勾选；<b>全部不选点【确定】= 返回普通看板</b>。
       </div>
     </div>
     <div class="modal-footer" style="display:flex;gap:8px;align-items:center">
@@ -3766,9 +3766,13 @@ function openModal(id){
   // #115：统一入口——清掉可能残留的 closing 类（170ms 淡出窗口内重开防隐形）
   const el=document.getElementById(id);
   if(!el)return;
+  // T-242 补（2026-11-26）：淡出定时器必须在这里取消 —— 否则「关窗后 170ms 内重开」
+  // 会被上一个 closeModal 的 setTimeout 再设回 display:none（弹窗打开又瞬间消失）。
+  if(MODAL_CLOSE_TIMERS[id]){clearTimeout(MODAL_CLOSE_TIMERS[id]);delete MODAL_CLOSE_TIMERS[id];}
   el.classList.remove('closing');
   el.style.display='flex';
 }
+const MODAL_CLOSE_TIMERS={};   // 各弹窗淡出定时器（openModal 里取消，防重开被旧定时器隐藏）
 const MODAL_CLOSE_HOOKS={};   // 弹窗关闭时的清理钩子（2026-11-12：释放编辑锁等）
 function closeModal(id){
   // #115：淡出后再隐藏——直接 display:none 会让遮罩「一闪而过」很生硬
@@ -3777,7 +3781,11 @@ function closeModal(id){
   // 关闭钩子（编辑锁释放等）：在淡出开始时执行，重复关闭会被上面的 closing 守卫拦住
   try{if(MODAL_CLOSE_HOOKS[id])MODAL_CLOSE_HOOKS[id]();}catch(e){}
   el.classList.add('closing');
-  setTimeout(function(){el.classList.remove('closing');el.style.display='none';},170);
+  if(MODAL_CLOSE_TIMERS[id])clearTimeout(MODAL_CLOSE_TIMERS[id]);
+  MODAL_CLOSE_TIMERS[id]=setTimeout(function(){
+    delete MODAL_CLOSE_TIMERS[id];
+    el.classList.remove('closing');el.style.display='none';
+  },170);
 }
 // 是否有任意弹窗处于打开状态（display 不为 none）
 function anyModalOpen(){
@@ -4111,8 +4119,14 @@ async function synMyApply(){
     catch(e){ toast(e.message||'保存失败'); return; }
     if(ids.length) sel.push(it);
   }
-  // T-212：没选任何方案就不进（避免"进了个空综合视图"）；选了几个架构就累加几个
-  if(!sel.length){ toast('请至少选择一个方案（每个架构最多一个）'); return; }
+  // T-242：没选任何方案 = 返回普通看板（用户 2026-11-26 15:1x 明确：「全部不选就相当于返回普通看板」）
+  if(!sel.length){
+    closeModal('synMyModal');
+    SYN_MY=null;
+    if(SYN_MODE)exitSynMode();
+    toast('未选择任何方案，已返回普通看板');
+    return;
+  }
   closeModal('synMyModal');
   var names=sel.map(function(x){return x.dept_name;});
   var nids=sel.map(function(x){return x.dept_node_id;});
