@@ -942,12 +942,11 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .cat-dot{display:inline-block;width:10px;height:10px;border-radius:50%;flex-shrink:0;border:1px solid rgba(0,0,0,.08)}
 .cat-dot1{background:#185fa5}.cat-dot2{background:#2e7d32}.cat-dot3{background:#6b4fc3}
 .cat-dot4{background:#d46b08}.cat-dot5{background:#c2185b}
-/* T-233 方案管理条：方案 chip（激活=描边蓝、外部显示方案=★ 黄底） */
+/* T-233 方案管理条：方案 chip（激活=描边蓝）；T-245 取消「外部显示方案」★ 标记 */
 .syn-scheme-chip{display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border:1px solid var(--border);
   border-radius:16px;font-size:12px;cursor:pointer;white-space:nowrap;background:#fff;color:var(--text);
   user-select:none;flex-shrink:0;line-height:1.4}
 .syn-scheme-chip.act{border-color:var(--primary);background:#eef5ff;color:var(--primary);font-weight:600}
-.syn-scheme-chip.disp{background:#fffbe6;box-shadow:inset 0 0 0 1px #ffe58f}
 /* 响应式适配（T-210）：格宽/行布局锁定（本站「需求5」约定：窄屏元素大小位置不变），
    窄屏时由 .cat-badge 的 max-width:100% + ellipsis 自然截断（不溢出不破版），
    完整类别名经父格 title 悬停可读。 */
@@ -2532,14 +2531,15 @@ function goLogin(){
     <div class="modal-header"><h2 style="white-space:nowrap">⚙️ 综合看板配置 <span id="syn_cfg_dept" style="font-size:13px;color:var(--text2)"></span></h2>
       <button class="modal-close" onclick="closeModal('synConfigModal')">✕</button></div>
     <div class="modal-body" style="padding-top:12px">
-      <!-- T-233 方案管理条：多方案持续配置；★=外部显示方案（点【综合看板】时生效）；
+      <!-- T-233 方案管理条：多方案持续配置（T-245：取消「外部显示方案」默认设置 ——
+           进入综合看板一律在方案选择弹窗里挑适用方案）；
            校验规则：同一配置人名下方案名唯一、同一追加人员只能适配一个方案 -->
       <div id="syn_scheme_bar" style="display:flex;align-items:center;gap:6px;padding:0 0 10px;flex-wrap:nowrap;overflow-x:auto">
         <b style="font-size:13px;white-space:nowrap;flex-shrink:0">方案</b>
         <span id="syn_scheme_chips" style="display:flex;gap:6px;flex-wrap:nowrap;overflow-x:auto;min-width:0"></span>
         <button class="icon-btn" style="padding:3px 10px;font-size:11.5px;white-space:nowrap;flex-shrink:0"
                 onclick="synSchemeAdd()" title="新建方案（保存后生效）">＋ 新方案</button>
-        <span style="margin-left:auto;font-size:11.5px;color:var(--text3);white-space:nowrap;flex-shrink:0">点 ★ 设为外部显示方案；同一追加人员只能适配一个方案</span>
+        <span style="margin-left:auto;font-size:11.5px;color:var(--text3);white-space:nowrap;flex-shrink:0">同一追加人员只能适配一个方案；进入综合看板时在方案弹窗里选择适用方案</span>
       </div>
       <div style="display:flex;gap:14px;align-items:stretch">
         <!-- 左：可见板块（看板折叠 → 板块级勾选；类别筛选 T-212-ter） -->
@@ -4177,9 +4177,10 @@ var SYN_BOARD_OPEN=new Set();           // 展开的看板（board_id）
 var SYN_CHECKED=new Set();              // 勾选的板块 col_key（= 当前激活方案的工作集）
 var SYN_MEM_CHECKED=new Set();          // 勾选的追加人员账号（= 当前激活方案的工作集）
 // ── T-233 多方案状态机 ──
-// SYN_SCHEMES=[{id?,name,cols:Set,mems:Set,disp:bool}] —— 编辑器内存模型；
+// SYN_SCHEMES=[{id?,name,cols:Set,mems:Set}] —— 编辑器内存模型；
 // cols 空集合 = 全部板块（与后端空白名单语义一致）；切换方案时先 flush 再装载。
 // 校验规则：方案名唯一；同一追加人员只能适配一个方案（保存前后端双重校验）。
+// T-245：取消「外部显示方案/默认方案」设置 —— 适用方案由用户在方案选择弹窗里挑。
 var SYN_SCHEMES=[];
 var SYN_SCHEME_IDX=0;
 function synFlushScheme(){              // 工作集 → 当前方案模型
@@ -4202,10 +4203,7 @@ function synPaintSchemes(){
   box.innerHTML=SYN_SCHEMES.map(function(s,i){
     var act=i===SYN_SCHEME_IDX;
     var cnt=s.cols.size?s.cols.size+'板块':'全部板块';
-    return '<span class="syn-scheme-chip'+(act?' act':'')+(s.disp?' disp':'')+'" onclick="synSchemeSwitch('+i+')">'
-      +(s.disp
-        ?'<span style="color:#d48806;flex-shrink:0;cursor:pointer" title="外部显示方案：点【综合看板】时生效（点击取消，改设其他方案）" onclick="event.stopPropagation();synSchemeSetDisplay('+i+')">★</span>'
-        :'<span style="color:var(--text3);flex-shrink:0;cursor:pointer" title="设为外部显示方案：点【综合看板】时生效" onclick="event.stopPropagation();synSchemeSetDisplay('+i+')">☆</span>')
+    return '<span class="syn-scheme-chip'+(act?' act':'')+'" onclick="synSchemeSwitch('+i+')">'
       +'<b style="max-width:120px;overflow:hidden;text-overflow:ellipsis">'+esc(s.name)+'</b>'
       +'<span style="color:var(--text3);font-size:10.5px;flex-shrink:0">'+cnt+'/'+s.mems.size+'人</span>'
       +(act?'<span onclick="event.stopPropagation();synSchemeRename()" title="重命名方案" style="cursor:pointer;flex-shrink:0">✎</span>'
@@ -4226,7 +4224,7 @@ function synSchemeAdd(){
   var n=SYN_SCHEMES.length+1, base='方案';
   var name=base+n, k=n;
   while(SYN_SCHEMES.some(function(s){return s.name===name})){k++;name=base+k}
-  SYN_SCHEMES.push({name:name,cols:new Set(),mems:new Set(),disp:!SYN_SCHEMES.some(function(s){return s.disp})});
+  SYN_SCHEMES.push({name:name,cols:new Set(),mems:new Set()});
   synLoadScheme(SYN_SCHEMES.length-1);   // 空白名单 = 全部板块（装载即全勾）
   synPaintSchemes();synPaintBoards();synPaintMembers();
 }
@@ -4243,16 +4241,9 @@ function synSchemeDel(){
   if(SYN_SCHEMES.length<=1){toast('至少保留一个方案（如需清空，请清空板块与人员后保存）');return}
   var s=SYN_SCHEMES[SYN_SCHEME_IDX];
   if(!confirm('确定删除方案「'+s.name+'」？保存后生效'))return;
-  var wasDisp=s.disp;
   SYN_SCHEMES.splice(SYN_SCHEME_IDX,1);
-  if(wasDisp)SYN_SCHEMES[0].disp=true;   // 显示方案被删 → 首个方案接管
   synLoadScheme(Math.min(SYN_SCHEME_IDX,SYN_SCHEMES.length-1));
   synPaintSchemes();synPaintBoards();synPaintMembers();
-}
-function synSchemeSetDisplay(i){
-  SYN_SCHEMES.forEach(function(s,j){s.disp=(j===i)});
-  synPaintSchemes();
-  toast(SYN_SCHEMES[i].name?('外部显示方案已设为「'+SYN_SCHEMES[i].name+'」（保存后生效）'):'');
 }
 function synCollectBoards(){            // 全部板块平铺 [{board_id,board_name,col_key,column_name,category}]
   var out=[];
@@ -4476,7 +4467,7 @@ var SYN_CFG_SNAP='';   // 装载时的配置快照（判断未保存修改）
 function synCfgSnapshot(){
   synFlushScheme();    // 工作集先落回模型，避免"改了板块没切方案"时判定为未修改
   return JSON.stringify(SYN_SCHEMES.map(function(s){
-    return [s.name,[...s.cols].sort(),[...s.mems].sort(),!!s.disp];
+    return [s.name,[...s.cols].sort(),[...s.mems].sort()];
   }));
 }
 async function synCfgSwitchTo(nid){
@@ -4518,14 +4509,14 @@ async function openSynConfigModal(nid){
     document.getElementById('syn_member_search').value='';
     SYN_BOARD_OPEN=new Set();
     // T-233：构建方案内存模型 —— 有方案按服务端；无方案用旧版字段构造草稿
-    //（cols 空集合 = 全部板块）；外部显示方案缺位时首方案接管
+    //（cols 空集合 = 全部板块）；T-245：无「默认方案」，编辑器停留在第一份方案
     var scs=SYN_CFG.schemes||[];
     if(scs.length){
       SYN_SCHEMES=scs.map(function(s){return {id:s.id,name:s.name||'方案',
-        cols:new Set(s.columns||[]),mems:new Set(s.extra_members||[]),disp:!!s.is_display};});
+        cols:new Set(s.columns||[]),mems:new Set(s.extra_members||[])};});
     }else{
       var draft={name:'方案1',cols:new Set(SYN_CFG.columns||[]),
-                 mems:new Set(SYN_CFG.extra_members||[]),disp:true};
+                 mems:new Set(SYN_CFG.extra_members||[])};
       SYN_SCHEMES=[draft];
     }
     // T-244：作用域收窄后的**装载裁剪** —— 中心级的范围不含部门节点，历史方案里
@@ -4539,8 +4530,7 @@ async function openSynConfigModal(nid){
       s.cols.forEach(function(k){if(scopeKeys.has(k))keep.add(k);else dropped++;});
       s.cols=keep;
     });
-    if(!SYN_SCHEMES.some(function(s){return s.disp}))SYN_SCHEMES[0].disp=true;
-    synLoadScheme(Math.max(0,SYN_SCHEMES.findIndex(function(s){return s.disp})));
+    synLoadScheme(0);   // T-245：固定从第一份方案开始编辑（无默认设置）
     synPaintSchemes();
     synPaintBoards();
     synPaintMembers();
@@ -4580,8 +4570,6 @@ async function saveSynConfig(){
       +SYN_SCHEMES[conflict.i].name+'」和「'+SYN_SCHEMES[conflict.j].name+'」中');
     return;
   }
-  var di=SYN_SCHEMES.findIndex(function(s){return s.disp});
-  if(di<0){SYN_SCHEMES[0].disp=true;di=0}
   var total=synCollectBoards().length;
   var payload=SYN_SCHEMES.map(function(s){
     var arr=[...s.cols];
@@ -4590,11 +4578,11 @@ async function saveSynConfig(){
     return {name:s.name, columns:colPayload, extra_members:[...s.mems].join(',')};
   });
   try{
-    var r=await api('/api/syn-config/'+SYN_CFG.dept_node_id,{method:'PUT',body:JSON.stringify({
+    // T-245：不再提交 display_index —— 默认/外部显示方案设置已取消
+    await api('/api/syn-config/'+SYN_CFG.dept_node_id,{method:'PUT',body:JSON.stringify({
       schemes:payload,
-      display_index:di,
     })});
-    toast('综合看板配置已保存（'+payload.length+' 个方案，外部显示方案「'+(r.display||SYN_SCHEMES[di].name)+'」，追加 '
+    toast('综合看板配置已保存（'+payload.length+' 个方案，追加 '
       +payload.reduce(function(n,s){return n+(s.extra_members?s.extra_members.split(',').filter(Boolean).length:0)},0)+' 人）'
       +'；弹窗保持打开，可继续调整或手动关闭');
     // T-244（2026-11-26 用户需求）：保存成功后**不自动关闭弹窗** —— 保留当前配置

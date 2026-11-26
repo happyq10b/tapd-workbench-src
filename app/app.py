@@ -6718,11 +6718,11 @@ def _syn_extra_depts(username: str) -> set:
 
 
 def _syn_cfg_for(username: str, nid: int):
-    """T-224/T-233/T-235：用户对某部门的**适用配置**。
+    """T-224/T-233/T-235/T-245：用户对某部门的**适用配置**。
 
-    · 配置人员（默认可见人员）→ 本人名下的**外部显示方案**（is_display=1；
-      未标记 → 第一份方案）。T-233 起支持多方案，配置人自己点【综合看板】
-      看到的就是这份。
+    · 配置人员（默认可见人员）→ 选择态优先，无选择行时取本人名下**第一份方案**
+      （T-245：默认/外部显示方案概念取消 —— 现在进综合看板必须先过方案选择弹窗，
+      不再有"默认看哪份"的设置）。
     · 追加成员（T-235 选择态优先）→ syn_scheme_member 中 status='active' 的
       **已接收方案**（可多个 —— 不同发起人邀请；白名单取**并集**，任一方案
       空白名单 = 全部板块放开）；owner 取第一个命中方案的配置人（可见口径）。
@@ -6735,11 +6735,11 @@ def _syn_cfg_for(username: str, nid: int):
     empty = {'columns': '', 'extra_members': '', 'owner': ''}
 
     def _rows_of(owner):
-        return dbq('SELECT id, name, columns, extra_members, is_display FROM syn_scheme '
+        return dbq('SELECT id, name, columns, extra_members FROM syn_scheme '
                    'WHERE dept_node_id=? AND owner=? ORDER BY id', (nid, owner))
 
     def _pick(rows):
-        r = ([x for x in rows if x['is_display']] or rows)[0]
+        r = rows[0]          # T-245：按方案建立顺序取第一份，不再有默认设置
         return {'columns': r['columns'] or '', 'extra_members': r['extra_members'] or ''}
 
     # T-237：用户选择态**优先**（含配置人勾选自己方案的接收行 —— 方案选择弹窗落库后生效）
@@ -6891,14 +6891,15 @@ def get_syn_config(dept_node_id: int, username: str = Depends(require_auth)):
                   dbq('SELECT member, status FROM syn_config_invite '
                       'WHERE dept_node_id=? AND owner=?', (dept_node_id, username))}
     # T-233：编辑者名下的**方案清单**（多方案管理；追加成员非编辑者不下发）
+    # T-245：不再下发 is_display —— 默认/外部显示方案概念取消（选择态由用户每次在
+    # 方案选择弹窗里决定，见 /api/syn-my-schemes 的 status）
     schemes = []
     if can_edit:
-        for r in dbq('SELECT id, name, columns, extra_members, is_display FROM syn_scheme '
+        for r in dbq('SELECT id, name, columns, extra_members FROM syn_scheme '
                      'WHERE dept_node_id=? AND owner=? ORDER BY id', (dept_node_id, username)):
             schemes.append({'id': r['id'], 'name': r['name'] or '',
                             'columns': [x for x in (r['columns'] or '').split(',') if x],
-                            'extra_members': [x for x in (r['extra_members'] or '').split(',') if x],
-                            'is_display': bool(r['is_display'])})
+                            'extra_members': [x for x in (r['extra_members'] or '').split(',') if x]})
     return {'dept_node_id': dept_node_id, 'dept_name': node['name'],
             'node_type': node['node_type'],
             'columns': [x for x in cfg['columns'].split(',') if x],
@@ -6919,10 +6920,10 @@ class SynSchemeIn(BaseModel):
 
 
 class SynConfigReq(BaseModel):
-    columns: str = ''          # 旧版单配置字段（兼容：schemes 为空时作为显示方案编辑）
+    columns: str = ''          # 旧版单配置字段（兼容：schemes 为空时编辑第一份方案）
     extra_members: str = ''
     schemes: List[SynSchemeIn] = []   # T-233 多方案（整体替换该配置人名下全部方案）
-    display_index: int = -1    # 外部显示方案下标（schemes 非空时生效；越界 → 第一个）
+    display_index: int = -1    # T-245 起**忽略**：默认/外部显示方案概念已取消（兼容旧前端保留字段）
 
 
 def _syn_save_member_mapping(nid: int, username: str, old_extra: set, new_extra: set,
@@ -6975,7 +6976,7 @@ def _syn_save_member_mapping(nid: int, username: str, old_extra: set, new_extra:
 
 def _syn_scheme_admit(nid: int, owner: str, member: str, scheme_id=None):
     """T-233：把成员写进 owner 名下指定方案的 extra_members（确认邀请/切换归属时用）。
-    scheme_id 缺省/失效 → 落到外部显示方案（无标记取第一份）。"""
+    scheme_id 缺省/失效 → 落到该配置人**第一份方案**（T-245：默认方案概念取消）。"""
     srow = None
     if scheme_id:
         r = dbq('SELECT * FROM syn_scheme WHERE id=?', (scheme_id,))
@@ -6983,7 +6984,7 @@ def _syn_scheme_admit(nid: int, owner: str, member: str, scheme_id=None):
             srow = r[0]
     if srow is None:
         r = dbq('SELECT * FROM syn_scheme WHERE dept_node_id=? AND owner=? '
-                'ORDER BY is_display DESC, id LIMIT 1', (nid, owner))
+                'ORDER BY id LIMIT 1', (nid, owner))
         srow = r[0] if r else None
     if srow is None:
         return
@@ -7044,17 +7045,19 @@ def _syn_feedback_notify(nid: int, member: str, owner: str, accept: bool):
 @app.put('/api/syn-config/{nid}')
 def save_syn_config(nid: int, req: SynConfigReq, username: str = Depends(require_auth),
                     request: Request = None):
-    """T-211/T-233 保存综合看板配置。权限：**默认可见人员**（追加人员 403）。
+    """T-211/T-233/T-245 保存综合看板配置。权限：**默认可见人员**（追加人员 403）。
 
     T-233 多方案：req.schemes 非空 → **整体替换**该配置人名下全部方案；
-    req.schemes 为空（旧版字段）→ 编辑外部显示方案（无方案 → 新建「默认方案」），
+    req.schemes 为空（旧版字段）→ 编辑第一份方案（无方案 → 新建「默认方案」），
     其余方案保持不动。校验规则：
       ① 方案名唯一（同一配置人同架构内）；
       ② 每个方案：追加人员 ⊆ 子树成员候选、板块白名单 ⊆ 作用域看板（防越权；
          T-244 起中心节点的作用域不含其下部门）；
       ③ **冲突校验：同一配置人名下，同一追加人员只能适配一个方案**（防止同一人
-         被两份不同白名单「适配」导致归属歧义）；
-      ④ 外部显示方案唯一（display_index 指定；越界回落第一个）。
+         被两份不同白名单「适配」导致归属歧义）。
+    T-245：**取消方案的默认设置**（原「外部显示方案」/display_index）—— 进综合看板
+    一律经方案选择弹窗挑"适用方案"，落 syn_scheme_member；保存不再标记任何默认，
+    `is_display` 列保留但统一写 0（历史值不再被读取）。
     """
     node = _org_node(nid)
     if not node or node['node_type'] not in ('dept', 'center'):
@@ -7099,7 +7102,7 @@ def save_syn_config(nid: int, req: SynConfigReq, username: str = Depends(require
                                              '同一配置人名下，同一追加人员只能适配一个方案'
                                              % (_member_display_name(m) or m, seen[m], s['name']))
                 seen[m] = s['name']
-        di = req.display_index if 0 <= req.display_index < len(schemes) else 0
+        # T-245：默认设置取消 —— 不再挑"显示方案"，is_display 统一写 0（列保留兼容）
         old_rows = dbq('SELECT extra_members FROM syn_scheme WHERE dept_node_id=? AND owner=?',
                        (nid, username))
         old_extra = set()
@@ -7117,9 +7120,8 @@ def save_syn_config(nid: int, req: SynConfigReq, username: str = Depends(require
         sid_by_idx = []
         for i, s in enumerate(schemes):
             dbe('INSERT INTO syn_scheme (dept_node_id, owner, name, columns, extra_members, is_display, '
-                "updated_at) VALUES (?,?,?,?,?,?,datetime('now','localtime'))",
-                (nid, username, s['name'], ','.join(s['cols']), ','.join(s['mems']),
-                 1 if i == di else 0))
+                "updated_at) VALUES (?,?,?,?,?,0,datetime('now','localtime'))",
+                (nid, username, s['name'], ','.join(s['cols']), ','.join(s['mems'])))
             sid_by_idx.append(dbq('SELECT id FROM syn_scheme WHERE dept_node_id=? AND owner=? AND name=?',
                                   (nid, username, s['name']))[0]['id'])
         for r in old_sel:
@@ -7139,15 +7141,16 @@ def save_syn_config(nid: int, req: SynConfigReq, username: str = Depends(require
             (lambda m: sid_by_idx[idx_of[m]]) if new_extra - old_extra else None)
         audit_log(username, client_ip(request), 'update', f'综合看板配置 {node["name"]}',
                   f'综合看板配置：{node["name"]}（{len(schemes)} 个方案'
-                  f'，外部显示方案「{schemes[di]["name"]}」，追加人员 {len(new_extra)} 人'
+                  f'，追加人员 {len(new_extra)} 人'
                   + ('，新发邀请 %d 份' % invited if invited else '') + '）', 'success')
-        return {'ok': True, 'invited': invited, 'schemes': len(schemes), 'display': schemes[di]['name']}
-    # ── 旧版单配置（兼容 t211 回归与既有前端语义）：编辑外部显示方案 ──
+        return {'ok': True, 'invited': invited, 'schemes': len(schemes)}
+    # ── 旧版单配置（兼容 t211 回归与既有前端语义）：编辑**第一份方案** ──
+    # T-245：不再有"显示方案"，缺省目标 = 该配置人第一份方案（按建立顺序）
     extra = [x.strip() for x in (req.extra_members or '').split(',') if x.strip()]
     cols = [x.strip() for x in (req.columns or '').split(',') if x.strip()]
     rows = dbq('SELECT * FROM syn_scheme WHERE dept_node_id=? AND owner=? ORDER BY id', (nid, username))
     if rows:
-        tgt = ([r for r in rows if r['is_display']] or rows)[0]
+        tgt = rows[0]
         _check_members(extra, tgt['name'] or '默认方案')
         _check_cols(cols, tgt['name'] or '默认方案')
         old_extra = {x.strip() for x in (tgt['extra_members'] or '').split(',') if x.strip()}
@@ -7159,7 +7162,7 @@ def save_syn_config(nid: int, req: SynConfigReq, username: str = Depends(require
         _check_cols(cols, '默认方案')
         old_extra = set()
         dbe('INSERT INTO syn_scheme (dept_node_id, owner, name, columns, extra_members, is_display, '
-            "updated_at) VALUES (?,?,?,?,?,1,datetime('now','localtime'))",
+            "updated_at) VALUES (?,?,?,?,?,0,datetime('now','localtime'))",
             (nid, username, '默认方案', ','.join(cols), ','.join(extra)))
         sid = dbq('SELECT id FROM syn_scheme WHERE dept_node_id=? AND owner=? AND name=?',
                   (nid, username, '默认方案'))[0]['id']
@@ -7203,9 +7206,9 @@ def syn_invite_list(username: str = Depends(require_auth)):
         if r['scheme_id']:
             s = dbq('SELECT name FROM syn_scheme WHERE id=?', (r['scheme_id'],))
             sname = s[0]['name'] if s else ''
-        if not sname:   # 旧邀请/方案已删 → 发起人的外部显示方案
+        if not sname:   # 旧邀请/方案已删 → 发起人的第一份方案（T-245：无默认设置）
             s = dbq('SELECT name FROM syn_scheme WHERE dept_node_id=? AND owner=? '
-                    'ORDER BY is_display DESC, id LIMIT 1', (r['dept_node_id'], r['owner']))
+                    'ORDER BY id LIMIT 1', (r['dept_node_id'], r['owner']))
             sname = s[0]['name'] if s else ''
         d['scheme_name'] = sname
         out.append(d)
@@ -7263,7 +7266,8 @@ def _syn_my_schemes_payload(dept_node_id: int, username: str):
     清单 = 已接收方案（syn_scheme_member 行 ∪ 旧归属路径中包含本人的方案）
     ∪ **自己提交的方案**（T-237 用户需求1：owner=本人，self=True）。
     status：active=适用（综合视图按其白名单并集）/ exited=已退出（不参与视图，
-    可重新选择）。自建方案无接收行时按「外部显示方案=适用、其余=已退出」取默认态。
+    可重新选择）。T-245：默认/外部显示方案概念取消 —— 自建方案**无接收行时一律
+    exited**（不再有"默认适用"那份，进综合看板必须自己勾选）。
     """
     node = _org_node(dept_node_id)
     if not node or node['node_type'] not in ('dept', 'center'):
@@ -7282,13 +7286,13 @@ def _syn_my_schemes_payload(dept_node_id: int, username: str):
                                         'status': r['status']}
     except Exception:
         pass
-    # T-237：自己提交的方案一并入列（接收行缺省 → 显示方案 active / 其余 exited 的默认态）
-    for r in dbq('SELECT id, name, columns, is_display FROM syn_scheme '
+    # T-237：自己提交的方案一并入列；T-245：无接收行时**没有默认适用**（一律 exited）
+    for r in dbq('SELECT id, name, columns FROM syn_scheme '
                  'WHERE dept_node_id=? AND owner=? ORDER BY id', (dept_node_id, username)):
         if r['id'] not in received:
             received[r['id']] = {'id': r['id'], 'name': r['name'] or '', 'owner': username,
                                  'columns': r['columns'] or '',
-                                 'status': 'active' if r['is_display'] else 'exited'}
+                                 'status': 'exited'}
     if not received:
         # 旧归属兼容：syn_config_member 归属的配置人名下包含本人的方案
         m = dbq('SELECT owner FROM syn_config_member WHERE dept_node_id=? AND member=?',
