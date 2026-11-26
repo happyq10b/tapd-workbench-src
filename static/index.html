@@ -4461,15 +4461,35 @@ function renderSynCfgDeptSel(curNid){
 }
 // T-227b：配置目标切换 —— 多架构模式仅切换弹窗的配置对象（聚合不变）；
 // 单架构模式同步把综合模式锚定到该架构（保存后刷新回到该架构的综合看板）
+// T-243（2026-11-26）：普通模式（#129d 后配置按钮常驻）下 SYN_MODE=null ——
+// 旧实现第一行就读 SYN_MODE.nodeIds → TypeError → 整个切换函数失效（选了没反应）。
+// 另外：切换会丢弃未保存修改，加显式确认；取消则把下拉重置回当前架构。
+var SYN_CFG_SNAP='';   // 装载时的配置快照（判断未保存修改）
+function synCfgSnapshot(){
+  synFlushScheme();    // 工作集先落回模型，避免"改了板块没切方案"时判定为未修改
+  return JSON.stringify(SYN_SCHEMES.map(function(s){
+    return [s.name,[...s.cols].sort(),[...s.mems].sort(),!!s.disp];
+  }));
+}
 async function synCfgSwitchTo(nid){
-  if(SYN_MODE.nodeIds&&SYN_MODE.nodeIds.length>1){openSynConfigModal(nid);return}
-  try{await ensureOrgTree(true);}catch(e){}   // T-227c：单架构模式 SYN_MODE 锚定切换需架构名
-  var F=(typeof ORG_FLAT!=='undefined')?ORG_FLAT:[];
-  var node=F.find(function(x){return x.id===nid&&['dept','center'].indexOf(x.node_type)>=0;});
-  if(!node){toast('未找到该架构节点');return}
-  SYN_MODE.names=[node.name];SYN_MODE.nodeIds=[nid];SYN_MODE.nodeId=nid;SYN_MODE.name=node.name;
-  applySynBtn();
-  openSynConfigModal(nid);
+  if(!nid)return;
+  var cur=SYN_CFG?SYN_CFG.dept_node_id:null;
+  if(nid===cur)return;
+  if(SYN_CFG_SNAP&&synCfgSnapshot()!==SYN_CFG_SNAP){
+    if(!confirm('切换架构会丢弃当前未保存的修改，确定继续？')){renderSynCfgDeptSel(cur);return}
+  }
+  // 单架构综合模式：顺带把锚定切到该架构（保存后刷新语义一致）；普通/多架构模式不动模式状态
+  var single=(typeof SYN_MODE!=='undefined'&&SYN_MODE&&SYN_MODE.nodeIds&&SYN_MODE.nodeIds.length===1);
+  if(single){
+    try{await ensureOrgTree(true);}catch(e){}
+    var F=(typeof ORG_FLAT!=='undefined')?ORG_FLAT:[];
+    var node=F.find(function(x){return x.id===nid&&['dept','center'].indexOf(x.node_type)>=0;});
+    if(node){
+      SYN_MODE.names=[node.name];SYN_MODE.nodeIds=[nid];SYN_MODE.nodeId=nid;SYN_MODE.name=node.name;
+      applySynBtn();
+    }
+  }
+  await openSynConfigModal(nid);
 }
 async function openSynConfigModal(nid){
   // T-227：nid 可选 —— 多架构模式经架构选择器传入要配置的架构；
@@ -4505,6 +4525,7 @@ async function openSynConfigModal(nid){
     synPaintSchemes();
     synPaintBoards();
     synPaintMembers();
+    SYN_CFG_SNAP=synCfgSnapshot();   // T-243：记下装载态，切架构时判断有没有未保存修改
     openModal('synConfigModal');
   }catch(e){toast(e.message||'配置读取失败')}
 }
