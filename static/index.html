@@ -4042,7 +4042,7 @@ function synPaintMy(){
           +'<input type="checkbox"'+(on?' checked':'')+' onchange="synMyToggle('+s.id+',this.checked)">'
           +'<span style="flex:1;min-width:0;font-size:12.5px"><b>'+esc(s.name||('方案'+s.id))+'</b>'
           +(s.self?'<span style="color:#2e7d32;font-size:11px;flex-shrink:0">　我提交</span>'
-                  :'<span style="color:var(--text3);font-size:11px">　发起人：'+esc(s.owner_name||s.owner)+'</span>')
+                  :'<span style="color:var(--text3);font-size:11px">　邀请人：'+esc(s.owner_name||s.owner)+'</span>')
           +'<span style="color:var(--text3);font-size:11px">　·　'+(s.cols_count?s.cols_count+' 个板块':'全部板块')+'</span></span>'
           +(s.status==='active'?'<span style="color:#d48806;font-size:11px;flex-shrink:0">适用中</span>':'')
           +(!s.self?'<span onclick="event.stopPropagation();synMyExit('+s.id+')" title="退出该方案：不再适用于你的综合视图（可随时回来重新勾选）" '
@@ -4394,7 +4394,7 @@ async function openSynInviteModal(){
     document.getElementById('syn_invite_list').innerHTML=list.map(function(x){
       return '<div style="display:flex;align-items:center;gap:10px;padding:10px 6px;border-bottom:1px dashed var(--border)">'
         +'<div style="flex:1;min-width:0"><div style="font-size:13px"><b>'+esc(x.dept_name)+'</b> 综合看板</div>'
-        +'<div style="font-size:11.5px;color:var(--text3)">发起人：'+esc(x.owner_name||x.owner)
+        +'<div style="font-size:11.5px;color:var(--text3)">邀请人：'+esc(x.owner_name||x.owner)
         +(x.scheme_name?(' · 方案：'+esc(x.scheme_name)):'')+'</div></div>'
         +'<button class="btn-primary" style="padding:4px 14px;flex-shrink:0" onclick="decideSynInvite('+x.id+',true)">确认</button>'
         +'<button class="btn-default" style="padding:4px 14px;flex-shrink:0" onclick="decideSynInvite('+x.id+',false)">拒绝</button></div>';

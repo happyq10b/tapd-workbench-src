@@ -6717,6 +6717,23 @@ def _syn_extra_depts(username: str) -> set:
     return out
 
 
+def _syn_owner_display(account: str) -> str:
+    """T-246：方案发起人的**显示名**（方案选择弹窗 / 邀请弹窗 / 通知用）。
+
+    规则（用户 2026-11-26 16:30：邀请来的方案要显示邀请人的姓名）：
+      · 账号绑定了成员档案 → 成员姓名；
+      · 内置超管 admin 无成员档案 → 「管理员」；
+      · 其余没有档案的账号 → 原样回账号（不编造姓名）。
+    """
+    acc = (account or '').strip()
+    if not acc:
+        return ''
+    name = _member_display_name(acc)
+    if name:
+        return name
+    return '管理员' if acc == SUPER_ADMIN else acc
+
+
 def _syn_cfg_for(username: str, nid: int):
     """T-224/T-233/T-235/T-245：用户对某部门的**适用配置**。
 
@@ -7201,7 +7218,7 @@ def syn_invite_list(username: str = Depends(require_auth)):
     out = []
     for r in rows:
         d = dict(r)
-        d['owner_name'] = _member_display_name(r['owner']) or r['owner']
+        d['owner_name'] = _syn_owner_display(r['owner'])
         sname = ''
         if r['scheme_id']:
             s = dbq('SELECT name FROM syn_scheme WHERE id=?', (r['scheme_id'],))
@@ -7308,7 +7325,7 @@ def _syn_my_schemes_payload(dept_node_id: int, username: str):
     for s in received.values():
         out.append({'id': s['id'], 'name': s['name'],
                     'owner': s['owner'],
-                    'owner_name': _member_display_name(s['owner']) or s['owner'],
+                    'owner_name': _syn_owner_display(s['owner']),
                     'self': s['owner'] == username,          # T-237：我提交的方案
                     'cols_count': len([x for x in s['columns'].split(',') if x]),
                     'status': s['status']})
