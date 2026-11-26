@@ -55,7 +55,7 @@ LOGIN_LOCK_THRESHOLD = 10
 SUPER_ADMIN = 'admin'   # 内置超级管理员（不可删/改密码/改角色/换绑）
 
 # T-194 建库期遗留测试账号（2026-08-18 与 admin 同批创建的空密码测试号：
-# 从未登录、无成员绑定、业务表零引用；docs/TAPD工作台迁移方案.md 有记载）。
+# 从未登录、无成员绑定、业务表零引用；docs/archive/TAPD工作台迁移方案.md 有记载）。
 # 人员清单中仅超级管理员可见（本地库已于 2026-11-12 清除，此过滤保护
 # 尚存这些账号的开发/生产服务器，防止同步/恢复后再次出现在管理界面）。
 LEGACY_TEST_ACCOUNTS = ('zhangsan', 'lisi', 'testerB', 'accB', 'accC')
