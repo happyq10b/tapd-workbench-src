@@ -535,25 +535,42 @@ def _leader_boards(username: str):
 
 
 def _org_leader_nodes(username):
-    """该成员在【架构管理】中担任负责人的节点列表（来自 org_appointments）。
+    """该成员担任「架构负责人」的节点列表 —— **两来源并集**（#228 T-020 合并，
+    与 perm._arch_leader_nodes 同口径）：
 
-    负责人岗位：group_leader(组长) / dept_head(部门长) / center_head(中心负责人)
-    / gm(总经理)。返回 [{'id','parent_id','node_type','wg_id'}]；
+    来源 B：org_appointments 岗位任命（group_leader/dept_head/center_head/gm）；
+    来源 A：org_nodes.owner 显式配置（账号与成员姓名双口径，与任命一致的匹配方式）。
+
+    ⚠️ 语义对齐：owner-only 配置者此前在 perm 层是架构负责人（LV_ARCH_OWNER、
+    可新建看板），但负责范围看板（_leader_scope_boards）与协作部门授权
+    （_collab_dept_boards）只认任命 → 「能过权限检查却看不到负责范围数据」。
+    合并后四条消费链路（可见性/协作授权/管理范围/诊断）与 perm 层口径一致。
+
+    返回 [{'id','parent_id','node_type','wg_id'}]；
     节点绑定的看板由 _node_bound_boards() 按节点类型派生（不再直接读 workgroups.boards）。
     """
     candidates = [username]
     row = dbq('SELECT name FROM team_members WHERE account=?', (username,))
     if row and row[0]['name'] and row[0]['name'] != username:
         candidates.append(row[0]['name'])
-    marks = ','.join('?' * len(candidates))
+    all_names = list(dict.fromkeys(list(candidates) + [username]))
+    marks = ','.join('?' * len(all_names))
     rows = dbq(f"SELECT DISTINCT n.id, n.parent_id, n.node_type, n.wg_id"
-                   f" FROM org_appointments a"
-                   f" JOIN org_nodes n ON n.id = a.node_id"
-                   f" JOIN team_members m ON m.id = a.member_id"
-                   f" WHERE a.role_key IN ('group_leader','dept_head','center_head','gm')"
-                   f" AND (m.account IN ({marks}) OR m.name IN ({marks}) OR m.account=? OR m.name=?)",
-                 list(candidates) + list(candidates) + [username, username])
-    return [dict(r) for r in rows]
+               f" FROM org_appointments a"
+               f" JOIN org_nodes n ON n.id = a.node_id"
+               f" JOIN team_members m ON m.id = a.member_id"
+               f" WHERE a.role_key IN ('group_leader','dept_head','center_head','gm')"
+               f" AND (m.account IN ({marks}) OR m.name IN ({marks}) OR m.account=? OR m.name=?)",
+                 all_names + all_names + [username, username])
+    out = [dict(r) for r in rows]
+    seen = {r['id'] for r in out}
+    # 来源 A：org_nodes.owner 显式配置（与 perm 同口径；节点可能同时有任命 → 去重）
+    for r in dbq(f'SELECT id, parent_id, node_type, wg_id FROM org_nodes'
+                 f' WHERE owner IN ({marks})', all_names):
+        if r['id'] not in seen:
+            out.append(dict(r))
+            seen.add(r['id'])
+    return out
 
 
 # ---------------- 归属部门（架构层级）与板块归属 ----------------
