@@ -7237,10 +7237,8 @@ def syn_invite_decide(iid: int, req: SynInviteDecideReq, username: str = Depends
     return {'ok': True}
 
 
-@app.get('/api/syn-my-schemes')
-def syn_my_schemes(dept_node_id: int, username: str = Depends(require_auth)):
-    """T-235/T-237：当前用户在指定架构下的**方案选择清单**（含选择态）——
-    综合看板选择弹窗数据源。
+def _syn_my_schemes_payload(dept_node_id: int, username: str):
+    """T-235/T-237：**单个架构**的方案选择清单（GET 主体；T-212 多架构复用）。
 
     清单 = 已接收方案（syn_scheme_member 行 ∪ 旧归属路径中包含本人的方案）
     ∪ **自己提交的方案**（T-237 用户需求1：owner=本人，self=True）。
@@ -7293,6 +7291,26 @@ def syn_my_schemes(dept_node_id: int, username: str = Depends(require_auth)):
     out.sort(key=lambda x: x['id'])
     return {'dept_node_id': dept_node_id, 'dept_name': node['name'],
             'can_edit': dept_node_id in dedit, 'schemes': out}
+
+
+@app.get('/api/syn-my-schemes')
+def syn_my_schemes(dept_node_id: int = None, username: str = Depends(require_auth)):
+    """T-212（2026-11-26 用户需求）：方案选择清单。
+
+    - 带 `dept_node_id`：只返回该架构（旧口径，保持兼容）；
+    - **不带**：一次返回该用户在**全部可选架构**下的清单 `{items:[...]}` ——
+      综合看板入口不再要求先选架构，弹窗直接按架构分组展示、各架构独立单选。
+    """
+    if dept_node_id:
+        return _syn_my_schemes_payload(dept_node_id, username)
+    allowed = sorted(set(_syn_default_depts(username)) | set(_syn_extra_depts(username)))
+    items = []
+    for nid in allowed:
+        try:
+            items.append(_syn_my_schemes_payload(nid, username))
+        except HTTPException:
+            continue
+    return {'items': items}
 
 
 class SynMySchemesReq(BaseModel):

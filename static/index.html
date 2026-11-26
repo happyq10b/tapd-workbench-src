@@ -2513,7 +2513,7 @@ function goLogin(){
     <div class="modal-body" style="padding:12px 16px;gap:10px">
       <div id="synMyList"></div>
       <div style="font-size:11.5px;color:var(--text3);line-height:1.7">
-        勾选 = 适用（综合视图按所选方案的白名单展示，<b>同一时间只能适用一个方案</b>）；<b>退出</b>已选方案后可随时回来重新勾选。
+        勾选 = 适用（综合视图按所选方案的白名单展示，<b>每个架构只能选一个方案，不同架构可同时各选一个</b>）；<b>退出</b>已选方案后可随时回来重新勾选。
       </div>
     </div>
     <div class="modal-footer" style="display:flex;gap:8px;align-items:center">
@@ -3988,55 +3988,33 @@ function applySynBtn(){
   }
 }
 async function toggleSynMode(){
-  // T-241（2026-11-26 用户需求）：【普通看板】移入方案选择弹窗 ——
-  // 模式中再点【综合看板】= 重新打开方案选择弹窗（切换/退出方案都在弹窗内完成）；
-  // 退出综合模式只走弹窗里的【普通看板】按钮，外部不再有切换语义。
-  if(SYN_MODE){
-    var nds=(SYN_MODE.nodeIds||[]).map(function(n,i){
-      return {name:(SYN_MODE.names||[])[i]||SYN_MODE.name,id:n};
-    });
-    await synPickAndEnter(nds);
-    return;
-  }
-  // 锚定部门（T-225b）：恰好选中一个 → 用它；多选 → 按**最后单击**的架构进入；
-  // 一个都没选 → 提示先选
-  if(!ARCH_SEL||!ARCH_SEL.size){
-    toast('请先在上方架构区单击选中一个部门（再次单击进入该部门的综合看板）');return;
-  }
-  var dnames=[...ARCH_SEL];   // T-226：多选架构**累加**进入（顺序=单击顺序）
-  // 架构名 → 节点 id（ORG_FLAT 平铺，wgFlat 摊平 ORG_TREE）。
-  // ⚠️ ORG_FLAT 是懒加载（主界面不拉架构树）→ 先 ensureOrgTree，否则恒为空数组
-  //    必然报「未找到该部门的架构节点」（用户实测 bug，T-211-bis）。
-  try{ await ensureOrgTree(false); }catch(e){}
-  var nodes=[],miss=[];
-  dnames.forEach(function(dn){
-    var node=(typeof ORG_FLAT!=='undefined'?ORG_FLAT:[]).find(function(x){return x.name===dn;});
-    if(node&&node.id!==null&&node.id!==undefined)nodes.push({name:dn,id:node.id});
-    else miss.push(dn);
-  });
-  if(miss.length){
-    var avail=(typeof ORG_FLAT!=='undefined'?ORG_FLAT:[]).filter(function(x){return x.node_type==='dept'||x.node_type==='center';}).map(function(x){return x.name;});
-    toast('未找到「'+miss.join('、')+'」的架构节点（架构树部门：'+(avail.join('、')||'无')+'）；若刚改过部门名请刷新页面后重试');
-    return;
-  }
-  // T-235（2026-11-25 用户需求1）：已接收方案的架构 → 先弹方案选择弹窗
-  //（勾选适用方案 / 退出已选方案）；无接收方案（纯配置人看自己的显示方案）→ 直接进入
-  await synPickAndEnter(nodes);
+  // T-212（2026-11-26 用户需求2）：**不再要求先在上方架构区选中部门** ——
+  // 有了方案选择弹窗（按架构分组、各架构独立单选），「先选架构」这一步已无意义；
+  // 模式中再点【综合看板】= 重开弹窗（切换/退出都在弹窗内完成，退出走【普通看板】）。
+  await synPickAndEnter();
 }
-// ── T-235 方案选择弹窗 ──
-var SYN_MY=null;   // {names:[],nids:[],items:[{nid,dept_name,schemes:[{id,name,owner_name,cols_count,status}]}],pick:{sid:bool}}
-async function synPickAndEnter(nodes){
-  var names=nodes.map(function(x){return x.name;}), nids=nodes.map(function(x){return x.id;});
-  var received=[];
-  for(var i=0;i<nids.length;i++){
-    try{
-      var d=await api('/api/syn-my-schemes?dept_node_id='+nids[i]);
-      if(d&&d.schemes&&d.schemes.length)received.push({nid:nids[i],dept_name:d.dept_name,schemes:d.schemes});
-    }catch(e){/* 403/无接收 → 该架构直接按原口径进入 */}
+// ── T-235 方案选择弹窗（T-212：改为「全部架构 × 各选一个」） ──
+// SYN_MY = {items:[{dept_node_id, dept_name, can_edit, schemes:[...]}], pick:{sid:bool}}
+// 不再接收"先选好架构"的入参：自取全部可选架构，弹窗按架构分组展示。
+var SYN_MY=null;
+function synNodeName(nid){
+  var n=(typeof ORG_FLAT!=='undefined'?ORG_FLAT:[]).find(function(x){return x.id===nid;});
+  return n?n.name:('架构'+nid);
+}
+async function synPickAndEnter(){
+  var d=null;
+  try{ d=await api('/api/syn-my-schemes'); }
+  catch(e){ toast(e.message||'读取方案失败'); return; }
+  var items=((d&&d.items)||[]).filter(function(it){return it.schemes&&it.schemes.length;});
+  if(!items.length){
+    // 一个方案都没有（纯追加 / 无接收行）→ 保持旧兜底：按可见架构直接进
+    var nids=((ME&&ME.syn_depts)||[]).slice();
+    if(!nids.length){ toast('当前没有可进入的综合看板架构'); return; }
+    enterSynMode(nids.map(synNodeName), nids);
+    return;
   }
-  if(!received.length){enterSynMode(names,nids);return}
-  SYN_MY={names:names,nids:nids,items:received,pick:{}};
-  received.forEach(function(it){
+  SYN_MY={items:items,pick:{}};
+  items.forEach(function(it){
     it.schemes.forEach(function(s){SYN_MY.pick[s.id]=(s.status==='active');});
   });
   synPaintMy();
@@ -4089,11 +4067,17 @@ function synFitMyList(){
   box.style.maxHeight=Math.max(60,Math.ceil(headH+4*pitch+h)+2)+'px';   // +2：留出第 5 行下边框，不被 overflow 裁掉
   box.style.overflowY='auto';
 }
-function synMyToggle(sid,on){   // #129c 方案单选：同一时间只能适用一个
+function synMyToggle(sid,on){   // T-212：**同一架构内单选**，不同架构可同时各选一个
   if(!SYN_MY)return;
   SYN_MY.pick[sid]=on;
   if(on){
-    for(var k in SYN_MY.pick){ if(k!==String(sid)&&SYN_MY.pick[k])SYN_MY.pick[k]=false; }
+    SYN_MY.items.forEach(function(it){
+      var inThis=it.schemes.some(function(s){return String(s.id)===String(sid);});
+      if(!inThis)return;
+      it.schemes.forEach(function(s){
+        if(String(s.id)!==String(sid))SYN_MY.pick[s.id]=false;
+      });
+    });
     synPaintMy();
   }
 }
@@ -4105,7 +4089,7 @@ async function synMyExit(sid){
   for(var i=0;i<SYN_MY.items.length;i++){
     var it=SYN_MY.items[i];
     var ids=it.schemes.filter(function(s){return SYN_MY.pick[s.id];}).map(function(s){return s.id;});
-    try{ await api('/api/syn-my-schemes/'+it.nid,{method:'POST',body:JSON.stringify({scheme_ids:ids})}); }catch(e){}
+    try{ await api('/api/syn-my-schemes/'+it.dept_node_id,{method:'POST',body:JSON.stringify({scheme_ids:ids})}); }catch(e){}
   }
   toast('已退出该方案');
 }
@@ -4119,13 +4103,19 @@ function synMyToNormal(){
 }
 async function synMyApply(){
   if(!SYN_MY)return;
+  var sel=[];
   for(var i=0;i<SYN_MY.items.length;i++){
     var it=SYN_MY.items[i];
     var ids=it.schemes.filter(function(s){return SYN_MY.pick[s.id];}).map(function(s){return s.id;});
-    try{ await api('/api/syn-my-schemes/'+it.nid,{method:'POST',body:JSON.stringify({scheme_ids:ids})}); }catch(e){toast(e.message||'保存失败');return}
+    try{ await api('/api/syn-my-schemes/'+it.dept_node_id,{method:'POST',body:JSON.stringify({scheme_ids:ids})}); }
+    catch(e){ toast(e.message||'保存失败'); return; }
+    if(ids.length) sel.push(it);
   }
+  // T-212：没选任何方案就不进（避免"进了个空综合视图"）；选了几个架构就累加几个
+  if(!sel.length){ toast('请至少选择一个方案（每个架构最多一个）'); return; }
   closeModal('synMyModal');
-  var names=SYN_MY.names,nids=SYN_MY.nids;
+  var names=sel.map(function(x){return x.dept_name;});
+  var nids=sel.map(function(x){return x.dept_node_id;});
   SYN_MY=null;
   enterSynMode(names,nids);
 }
