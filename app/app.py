@@ -7304,6 +7304,7 @@ def syn_my_schemes_select(nid: int, req: SynMySchemesReq, username: str = Depend
                           request: Request = None):
     """T-235/T-237：保存用户的方案选择/退出 —— 勾选的方案 status='active'（适用），
     其余已接收方案 status='exited'（退出，可随时重新勾选）。
+    #129c 方案单选：同一时间只能适用一个方案（多个入选收敛为第一个）。
     T-237：自己提交的方案同样参与选择（mine 含 owner=本人的方案）。"""
     node = _org_node(nid)
     if not node or node['node_type'] not in ('dept', 'center'):
@@ -7322,7 +7323,10 @@ def syn_my_schemes_select(nid: int, req: SynMySchemesReq, username: str = Depend
             for r in dbq('SELECT id FROM syn_scheme WHERE dept_node_id=? AND owner=?',
                          (nid, m[0]['owner'])):
                 mine.add(r['id'])
-    want = {x for x in (req.scheme_ids or []) if x in mine}
+    want_list = [x for x in (req.scheme_ids or []) if x in mine]
+    if len(want_list) > 1:   # #129c 方案单选：多个入选时仅保留第一个（前端单选兜底）
+        want_list = want_list[:1]
+    want = set(want_list)
     for sid in mine:
         _syn_scheme_receive(nid, username, sid, 'active' if sid in want else 'exited')
     audit_log(username, client_ip(request), 'update', '综合看板方案选择',
