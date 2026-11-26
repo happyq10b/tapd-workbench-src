@@ -596,15 +596,9 @@ def _board_dept_pool_accounts(bid: str):
     dept = (row[0]['dept'] or '').strip()
     if not dept:
         return None
-    node = None
-    nid = row[0]['dept_node_id'] or 0
-    if nid:
-        n = dbq('SELECT node_type FROM org_nodes WHERE id=?', (nid,))
-        node = n[0] if n else None
-    if not node:   # dept_node_id 未配置时按名称兜底解析
-        n = dbq("SELECT node_type FROM org_nodes WHERE name=? "
-                "AND node_type IN ('center','dept') ORDER BY sort, id LIMIT 1", (dept,))
-        node = n[0] if n else None
+    nid = _dept_node_of_board(dept, row[0]['dept_node_id'])
+    n = dbq('SELECT node_type FROM org_nodes WHERE id=?', (nid,)) if nid else []
+    node = n[0] if n else None
     if node and node['node_type'] == 'center':
         return None
     accs = set()
@@ -785,11 +779,50 @@ def _dept_order():
 
 
 
+def _dept_node_of_board(dept, dept_node_id, nmap=None):
+    """看板归属节点 id。**归属部门名称是回退依据**：id 失效（节点已被删）时按名解析。
+
+    T-247（2026-11-26 用户指出）：board_config.dept_node_id 可能残留**已删除架构节点**的 id
+    （例：「展示案例」dept='财务中心'、dept_node_id=970199，而该节点早已不存在）。
+    只按裸 id 归组 → 看板掉进幻影桶：既不在任何架构作用域（方案配置里看不到），
+    又被判成「未配置架构」（当公共看板）。所以凡是"按归属归组/判权限"的地方都走这里。
+
+    返回 0 = 真正未配置（id 与名称都解析不到任何节点）。
+    同名节点时优先中心 → 部门 → 小组 → 专项组，再按最小 id。
+    """
+    if nmap is None:
+        nmap = {r['id']: dict(r) for r in dbq('SELECT id, name, node_type FROM org_nodes')}
+    try:
+        nid = int(dept_node_id or 0)
+    except (TypeError, ValueError):
+        nid = 0
+    if nmap.get(nid):
+        # id 真实存在就照用 —— 看板也可能挂在小组 / 专项组节点上（t244 夹具口径），
+        # 这里只负责"失效 id"的回退，不替业务层决定谁能挂看板。
+        return nid
+    name = (dept or '').strip()
+    if not name:
+        return 0
+    cands = [i for i, x in nmap.items() if x['name'] == name]
+    if not cands:
+        return 0
+    _order = {'center': 0, 'dept': 1, 'group': 2, 'special': 3}
+    cands.sort(key=lambda i: (_order.get(nmap[i]['node_type'], 9), i))
+    return cands[0]
+
+
 def _dept_owned_boards():
-    """{部门节点 id: set(board_id)} —— 看板按「归属部门」的归属关系。"""
+    """{架构节点 id: set(board_id)} —— 看板按「归属部门」的归属关系。
+
+    T-247：dept_node_id 失效时按归属部门名回退（_dept_node_of_board），
+    否则看板会算进一个不存在的节点：方案配置 / 综合看板 / 架构树都看不到它。
+    """
     out = defaultdict(set)
-    for r in dbq('SELECT board_id, dept_node_id FROM board_config WHERE dept_node_id > 0'):
-        out[r['dept_node_id']].add(r['board_id'])
+    nmap = {r['id']: dict(r) for r in dbq('SELECT id, name, node_type FROM org_nodes')}
+    for r in dbq('SELECT board_id, dept, dept_node_id FROM board_config'):
+        nid = _dept_node_of_board(r['dept'], r['dept_node_id'], nmap)
+        if nid:
+            out[nid].add(r['board_id'])
     return out
 
 
@@ -967,8 +1000,10 @@ def _dept_stage_boards(username):
     """
     all_ids = _all_board_ids()
     owner = {}                          # board_id → 归属部门节点 id
-    for r in dbq('SELECT board_id, dept_node_id FROM board_config'):
-        owner[r['board_id']] = r['dept_node_id']
+    _nmap_u = {r['id']: dict(r) for r in dbq('SELECT id, name, node_type FROM org_nodes')}
+    for r in dbq('SELECT board_id, dept, dept_node_id FROM board_config'):
+        # T-247：id 失效时按归属部门名回退，否则中心看板会被当成「未配置」公共看板
+        owner[r['board_id']] = _dept_node_of_board(r['dept'], r['dept_node_id'], _nmap_u)
     public = set()                      # 公共看板：**未归属部门**的看板
     # ⚠️ 2026-11-05 用户规则修订：归属中心（财务中心）的看板**不再全员可见** ——
     #    「当用户既不是看板负责人也不是参与人时，该看板对用户不可见」。
@@ -2698,7 +2733,8 @@ def me(username: str = Depends(require_auth)):
     allb = _apply_board_order(allb, username)
     # 归属部门（board_config）：目录树按部门分组折叠用。
     # 未在「看板管理」里配置归属的看板 dept=''，前端归入「未配置」节点，不会丢失。
-    dept_map = {r['board_id']: (r['dept'], r['dept_node_id'])
+    _nmap_me = {r['id']: dict(r) for r in dbq('SELECT id, name, node_type FROM org_nodes')}
+    dept_map = {r['board_id']: (r['dept'], _dept_node_of_board(r['dept'], r['dept_node_id'], _nmap_me))
                 for r in dbq('SELECT board_id, dept, dept_node_id FROM board_config')}
     # 人员选择层级约束（2026-11-04）：板块弹窗的选人池 = **所属看板**的负责人与参与人
     # → /api/me 每看板下发 owner / participants（boards 表字段，_all_boards 不查这两列）
@@ -4247,8 +4283,8 @@ def _can_seal_board(username: str, board_id: str) -> bool:
     未配置归属部门 fail-closed 仅管理员/超管）。"""
     if username == SUPER_ADMIN or is_admin(username):
         return True
-    cfg = dbq('SELECT dept_node_id FROM board_config WHERE board_id=?', (board_id,))
-    node_id = (cfg[0]['dept_node_id'] or 0) if cfg else 0
+    cfg = dbq('SELECT dept, dept_node_id FROM board_config WHERE board_id=?', (board_id,))
+    node_id = _dept_node_of_board(cfg[0]['dept'], cfg[0]['dept_node_id']) if cfg else 0
     if not node_id:
         return False
     try:
@@ -4334,8 +4370,8 @@ async def archive_board(board_id: str, req: BoardArchiveReq,
     # 归属部门取 board_config.dept_node_id；未配置归属部门的看板 fail-closed：
     # 仅超级管理员/管理员可操作（架构负责人角色本身不足以封存无归属看板）。
     # 看板负责人（boards.owner）无此权限 —— 负责人=管理权，不放大到封存级。
-    cfg = dbq('SELECT dept_node_id FROM board_config WHERE board_id=?', (board_id,))
-    node_id = (cfg[0]['dept_node_id'] or 0) if cfg else 0
+    cfg = dbq('SELECT dept, dept_node_id FROM board_config WHERE board_id=?', (board_id,))
+    node_id = _dept_node_of_board(cfg[0]['dept'], cfg[0]['dept_node_id']) if cfg else 0
     if username == SUPER_ADMIN or is_admin(username):
         pass                       # 管理员/超管放行（任意看板）
     elif not node_id:
@@ -6865,9 +6901,13 @@ def _syn_scope_board_ids(nid: int):
         stack.extend(kids.get(x, []))
     if not scope:
         return set()
-    marks = ','.join('?' * len(scope))
-    return {r['board_id'] for r in
-            dbq(f'SELECT board_id FROM board_config WHERE dept_node_id IN ({marks})', tuple(scope))}
+    # T-247：走统一归属解析（dept_node_id 失效时按归属部门名回退），
+    # 否则「归属财务中心」但 id 残留失效的看板会被这条 IN 查询漏掉。
+    owned = _dept_owned_boards()
+    out = set()
+    for x in scope:
+        out |= owned.get(x, set())
+    return out
 
 
 @app.get('/api/syn-config')
@@ -8149,8 +8189,10 @@ def get_org_tree(username: str = Depends(require_auth)):
     # 或指向不存在的架构节点。删除走 DELETE /api/boards/{bid}（看板负责人及以上，
     # 后端强校验），此处 can_delete 与 /api/board-config 能力位完全同口径。
     _valid_dept_ids = {n['id'] for n in nodes if n['node_type'] in ('center', 'dept')}
-    _cfg_dept = {r['board_id']: r['dept_node_id']
-                 for r in dbq('SELECT board_id, dept_node_id FROM board_config')}
+    _nmap_t = {n['id']: {'id': n['id'], 'name': n['name'], 'node_type': n['node_type']} for n in nodes}
+    # T-247：失效 id 按归属部门名回退，避免把「归属财务中心」的看板误判成未配置
+    _cfg_dept = {r['board_id']: _dept_node_of_board(r['dept'], r['dept_node_id'], _nmap_t)
+                 for r in dbq('SELECT board_id, dept, dept_node_id FROM board_config')}
     _unassigned = []
     for r in dbq('SELECT board_id, board_name FROM boards WHERE archived=0 ORDER BY board_name'):
         _dn = _cfg_dept.get(r['board_id'], 0)
