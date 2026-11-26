@@ -7175,9 +7175,15 @@ def save_syn_config(nid: int, req: SynConfigReq, username: str = Depends(require
         # 其他发起人邀请来的成员的接收行（syn_scheme_member）与邀请（syn_config_invite）
         # 就指向已删方案 → 选择弹窗里"只剩一个方案"。现在按 id 原地更新：
         #   带 id 且属于本人 → UPDATE；无 id → INSERT；本配置人名下未出现的 → 删除并清理。
-        own_rows = dbq('SELECT id, name FROM syn_scheme WHERE dept_node_id=? AND owner=?',
-                       (nid, username))
+        own_rows = dbq('SELECT id, name, extra_members FROM syn_scheme '
+                       'WHERE dept_node_id=? AND owner=?', (nid, username))
         own_ids = {r['id'] for r in own_rows}
+        # T-249：改名前快照（旧名 + 旧成员），用于判断"改名"并只通知老成员
+        old_meta = {r['id']: {'name': r['name'] or '',
+                              'mems': {x.strip() for x in (r['extra_members'] or '').split(',')
+                                       if x.strip()}}
+                    for r in own_rows}
+        rename_events = []          # [(sid, 旧名, 新名)]
         sid_by_idx, keep_ids, used_ids = [], set(), set()
         for i, s in enumerate(schemes):
             sid = s['id'] if s['id'] in own_ids else 0
@@ -7188,6 +7194,9 @@ def save_syn_config(nid: int, req: SynConfigReq, username: str = Depends(require
                         if r['name'] == s['name'] and r['id'] not in used_ids]
                 sid = cand[0] if cand else 0
             if sid:
+                _old = old_meta.get(sid) or {}
+                if _old.get('name') and _old['name'] != s['name']:
+                    rename_events.append((sid, _old['name'], s['name']))
                 dbe('UPDATE syn_scheme SET name=?, columns=?, extra_members=?, is_display=0, '
                     "updated_at=datetime('now','localtime') WHERE id=?",
                     (s['name'], ','.join(s['cols']), ','.join(s['mems']), sid))
@@ -7216,6 +7225,15 @@ def save_syn_config(nid: int, req: SynConfigReq, username: str = Depends(require
                     'VALUES (?,?,?,?) ON CONFLICT(dept_node_id, username, scheme_id) '
                     'DO UPDATE SET status=excluded.status, updated_at=datetime(\'now\',\'localtime\')',
                     (nid, r['username'], new[0]['id'], r['status']))
+        # T-249：方案改名 → 单站内通知（只通知改名前的成员、且仍在该方案里的）
+        renamed_notified = 0
+        for sid, old_name, new_name in rename_events:
+            cur_mems = {x.strip() for x in
+                        (dbq('SELECT extra_members FROM syn_scheme WHERE id=?', (sid,))[0]['extra_members']
+                         or '').split(',') if x.strip()}
+            for m in sorted((old_meta.get(sid) or {}).get('mems', set()) & cur_mems):
+                _syn_rename_notify(nid, m, username, old_name, new_name)
+                renamed_notified += 1
         idx_of = {}
         for i, s in enumerate(schemes):
             for m in s['mems']:
@@ -7226,8 +7244,10 @@ def save_syn_config(nid: int, req: SynConfigReq, username: str = Depends(require
         audit_log(username, client_ip(request), 'update', f'综合看板配置 {node["name"]}',
                   f'综合看板配置：{node["name"]}（{len(schemes)} 个方案'
                   f'，追加人员 {len(new_extra)} 人'
-                  + ('，新发邀请 %d 份' % invited if invited else '') + '）', 'success')
-        return {'ok': True, 'invited': invited, 'schemes': len(schemes)}
+                  + ('，新发邀请 %d 份' % invited if invited else '')
+                  + ('，改名通知 %d 人' % renamed_notified if renamed_notified else '') + '）', 'success')
+        return {'ok': True, 'invited': invited, 'schemes': len(schemes),
+                'renamed': len(rename_events), 'renamed_notified': renamed_notified}
     # ── 旧版单配置（兼容 t211 回归与既有前端语义）：编辑**第一份方案** ──
     # T-245：不再有"显示方案"，缺省目标 = 该配置人第一份方案（按建立顺序）
     extra = [x.strip() for x in (req.extra_members or '').split(',') if x.strip()]
@@ -7271,6 +7291,20 @@ def _syn_invite_notify(nid: int, member: str, owner: str):
         sname = '（方案：%s）' % s[0]['name'] if s else ''
     content = ('「%s」综合看板：%s 邀请您作为追加人员%s（多位发起人已选择您），'
                '请前往【综合看板】处理邀请') % (dname, _member_display_name(owner) or owner, sname)
+    dbe('INSERT INTO messages (receiver, sender, card_id, kind, content) VALUES (?,?,?,?,?)',
+        (member, owner, '', 'system', content))
+
+
+def _syn_rename_notify(nid: int, member: str, owner: str, old_name: str, new_name: str):
+    """T-249（2026-11-26 用户需求）：**方案改名 → 单向通知追加人员**。
+
+    单向 = 只发站内消息告知，成员无需确认/操作；只通知改名**之前**就在该方案里的成员
+    （本次新加入的成员由邀请通知覆盖，不重复打扰）。"""
+    node = _org_node(nid)
+    dname = node['name'] if node else ('节点 %d' % nid)
+    content = ('「%s」综合看板：%s 把方案「%s」改名为「%s」，'
+               '您接收的方案名称已同步更新（无需操作）') % (
+        dname, _syn_owner_display(owner), old_name or '（未命名）', new_name)
     dbe('INSERT INTO messages (receiver, sender, card_id, kind, content) VALUES (?,?,?,?,?)',
         (member, owner, '', 'system', content))
 
