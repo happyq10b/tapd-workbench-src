@@ -2563,7 +2563,7 @@ function goLogin(){
             </span>
           </div>
           <div id="syn_cfg_boards" style="height:340px;overflow:auto;padding:6px 10px"></div>
-          <div style="padding:6px 12px;font-size:11.5px;color:var(--text3);border-top:1px solid var(--border)">勾选的板块进入综合看板；全部勾选（默认）= 展示本架构下全部板块。</div>
+          <div id="syn_scope_note" style="padding:6px 12px;font-size:11.5px;color:var(--text3);border-top:1px solid var(--border)">勾选的板块进入综合看板；全部勾选（默认）= 展示本架构下全部板块。</div>
         </div>
         <!-- 右：追加可见人员 -->
         <div style="flex:1;min-width:0;display:flex;flex-direction:column;border:1px solid var(--border);border-radius:10px;overflow:hidden">
@@ -2582,7 +2582,7 @@ function goLogin(){
         </div>
       </div>
     </div>
-    <div class="modal-footer"><button class="btn-default" onclick="closeModal('synConfigModal')">取消</button><button class="btn-primary" onclick="saveSynConfig()">保存配置</button></div>
+    <div class="modal-footer"><button class="btn-default" onclick="closeModal('synConfigModal')">关闭</button><button class="btn-primary" onclick="saveSynConfig()">保存配置</button></div>
   </div>
 </div>
 
@@ -4133,15 +4133,17 @@ async function synMyApply(){
   SYN_MY=null;
   enterSynMode(names,nids);
 }
-async function enterSynMode(dname,nid){
+async function enterSynMode(dname,nid,opts){
   // T-226：多架构累加 —— dname/nid 可为「数组」（多选架构各自过滤后并集）；
   // 单值入参（保存配置后的刷新路径）自动包装为单元素数组，行为不变。
+  // T-244：opts.silent —— 保存配置后弹窗仍开着，主界面静默刷新，不弹「已进入」提示。
+  var silent=!!(opts&&opts.silent);
   var names=Array.isArray(dname)?dname:[dname];
   var nids=Array.isArray(nid)?nid:[nid];
   try{
     var sb=await api('/api/syn-boards?dept_node_ids='+nids.join(','));
     var ids=(sb.boards||[]).map(function(b){return b.board_id});
-    if(!ids.length){toast('「'+names.join(' + ')+'」综合看板下暂无可见看板');return}
+    if(!ids.length){if(!silent)toast('「'+names.join(' + ')+'」综合看板下暂无可见看板');return}
     // T-241：模式中重开弹窗再确定（切方案）时，别把当前综合看板集当成"进入前选择"覆盖掉
     if(!SYN_MODE)SYN_PREV_BOARDS=curBoards;
     curBoards=new Set(ids);
@@ -4154,7 +4156,7 @@ async function enterSynMode(dname,nid){
               cols:(sb.col_whitelist&&sb.col_whitelist.length)?new Set(sb.col_whitelist):null,
               free:new Set(sb.free_boards||[])};
     applySynBtn();
-    toast('已进入「'+names.join(' + ')+'」综合看板（'+ids.length+' 个看板'+(nids.length>1?'，多架构累加':'')+'）');
+    if(!silent)toast('已进入「'+names.join(' + ')+'」综合看板（'+ids.length+' 个看板'+(nids.length>1?'，多架构累加':'')+'）');
     renderTabs();reload(1);renderProgress();
   }catch(e){toast(e.message||'进入综合看板失败')}
 }
@@ -4443,11 +4445,17 @@ function renderSynCfgDeptSel(curNid){
   // 单架构模式下切换会同步锚定该架构（保存后刷新语义一致，见 synCfgSwitchTo）。
   var F=(typeof ORG_FLAT!=='undefined')?ORG_FLAT:[];
   var opts='', seen={}, editableCount=0;
+  // T-244：中心级节点标注「（中心级）」—— 其配置范围为**除部门节点外**的架构
+  // （中心本级看板），部门看板由各部门自己的配置负责，不再一并纳入
+  function _scopeLabel(id,nm){
+    var n=F.find(function(x){return x.id===id;});
+    return (n&&n.node_type==='center')?(nm+'（中心级）'):nm;
+  }
   function addOpt(id,nm,can){
     if(seen[id])return; seen[id]=1;
     if(can)editableCount++;
     opts+='<option value="'+id+'"'+(id===curNid?' selected':'')+(can?'':' disabled')
-      +'>'+esc(nm)+(can?'':'（无配置权限）')+'</option>';
+      +'>'+esc(_scopeLabel(id,nm))+(can?'':'（无配置权限）')+'</option>';
   }
   editSet.forEach(function(id){       // T-227c：默认直列本人**全部可编辑架构**（无确认步骤）
     var node=F.find(function(x){return x.id===id;});
@@ -4520,13 +4528,33 @@ async function openSynConfigModal(nid){
                  mems:new Set(SYN_CFG.extra_members||[]),disp:true};
       SYN_SCHEMES=[draft];
     }
+    // T-244：作用域收窄后的**装载裁剪** —— 中心级的范围不含部门节点，历史方案里
+    // 仍可能留着部门下的板块 col_key（旧口径保存的），这里剔除；被剔空的方案回落
+    // 「全部板块」语义（= 本作用域内全部板块），并提示剔了多少，不静默改数。
+    var scopeKeys=new Set(synCollectBoards().map(function(c){return c.col_key}));
+    var dropped=0;
+    SYN_SCHEMES.forEach(function(s){
+      if(!s.cols.size)return;
+      var keep=new Set();
+      s.cols.forEach(function(k){if(scopeKeys.has(k))keep.add(k);else dropped++;});
+      s.cols=keep;
+    });
     if(!SYN_SCHEMES.some(function(s){return s.disp}))SYN_SCHEMES[0].disp=true;
     synLoadScheme(Math.max(0,SYN_SCHEMES.findIndex(function(s){return s.disp})));
     synPaintSchemes();
     synPaintBoards();
     synPaintMembers();
+    // T-244：左下角说明随架构类型变化（中心级 / 部门级）
+    var note=document.getElementById('syn_scope_note');
+    if(note){
+      note.textContent=(SYN_CFG.node_type==='center'
+        ? '本架构为「中心级」：范围 = 除部门节点外的组织架构（中心本级看板；部门看板由各部门自行配置）。'
+        : '本架构为「部门级」：范围 = 该部门及其下属小组。')
+        +'勾选的板块进入综合看板；全部勾选（默认）= 展示本架构下全部板块。';
+    }
     SYN_CFG_SNAP=synCfgSnapshot();   // T-243：记下装载态，切架构时判断有没有未保存修改
     openModal('synConfigModal');
+    if(dropped)toast('「'+SYN_CFG.dept_name+'」范围已剔除 '+dropped+' 个不在本架构内的板块（部门看板由各部门单独配置）');
   }catch(e){toast(e.message||'配置读取失败')}
 }
 async function saveSynConfig(){
@@ -4567,10 +4595,15 @@ async function saveSynConfig(){
       display_index:di,
     })});
     toast('综合看板配置已保存（'+payload.length+' 个方案，外部显示方案「'+(r.display||SYN_SCHEMES[di].name)+'」，追加 '
-      +payload.reduce(function(n,s){return n+(s.extra_members?s.extra_members.split(',').filter(Boolean).length:0)},0)+' 人）');
-    closeModal('synConfigModal');
-    // 保存后按当前模式刷新：单架构=该架构；多架构=全部选中架构重新聚合（T-227）
-    if(SYN_MODE)enterSynMode(SYN_MODE.names||[SYN_MODE.name],SYN_MODE.nodeIds||[SYN_MODE.nodeId]);
+      +payload.reduce(function(n,s){return n+(s.extra_members?s.extra_members.split(',').filter(Boolean).length:0)},0)+' 人）'
+      +'；弹窗保持打开，可继续调整或手动关闭');
+    // T-244（2026-11-26 用户需求）：保存成功后**不自动关闭弹窗** —— 保留当前配置
+    // 界面与内存状态（方案条/勾选/人员），用户点 ✕ 或「关闭」才关。
+    // 只把装载快照刷新为「已保存」态，避免随后切换架构被误判成有未保存修改。
+    SYN_CFG_SNAP=synCfgSnapshot();
+    // 主界面在弹窗背后按当前模式刷新（单架构=该架构；多架构=重新聚合，T-227）；
+    // silent：不弹「已进入…」提示，避免盖掉保存提示。
+    if(SYN_MODE)enterSynMode(SYN_MODE.names||[SYN_MODE.name],SYN_MODE.nodeIds||[SYN_MODE.nodeId],{silent:true});
   }catch(e){toast(e.message||'保存失败')}
 }
 // ---------- T-213 板块结存弹窗（2026-11-24）：勾选=结存，取消勾选=解封 ----------

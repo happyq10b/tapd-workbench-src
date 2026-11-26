@@ -6632,11 +6632,13 @@ def _syn_grant(username: str, nids):
         cfg = _syn_cfg_for(username, nid)
         owner = cfg['owner'] or username
         ob, _oc = user_allowed(owner)          # 配置人可见口径
-        subtree = _syn_subtree_board_ids(nid)
+        subtree = _syn_scope_board_ids(nid)    # T-244：中心不含部门节点
         bset = subtree
         if ob is not None:
             bset = bset & ob                    # 只授配置人自己能看到的看板
-        wl = [x for x in cfg['columns'].split(',') if x]
+        # T-244：历史白名单里可能留着**作用域外**的板块（旧口径按中心整棵子树保存的）
+        # → 先按作用域剔除，剔空的按「空白名单 = 本作用域全部看板」处理，与前端装载一致
+        wl = [x for x in cfg['columns'].split(',') if x and x.split('::')[0] in bset]
         if wl:
             wl_boards = {x.split('::')[0] for x in wl}
             bset = bset & wl_boards
@@ -6813,26 +6815,42 @@ def _syn_subtree_member_candidates(nid: int):
     return [{'account': a, 'name': n} for a, n in sorted(out.items(), key=lambda x: x[1])]
 
 
-def _syn_subtree_board_ids(nid: int):
-    """T-211：节点子树下挂载的看板（board_config.dept_node_id ∈ 子树）。
+def _syn_scope_board_ids(nid: int):
+    """T-244（2026-11-26 用户需求）：综合配置/综合看板的**看板作用域**。
 
-    用于 PUT 保存时校验板块白名单不越出本部门架构。
+    作用域 = 「除部门节点外的组织架构」范围内挂载的看板（board_config.dept_node_id）：
+      · 部门（dept）→ 该部门 + 其下属小组，原口径不变；
+      · 中心（center）→ **只含中心本级**（及直属专项小组），**跳过其下各部门**
+        （dept）及其下属小组 —— 选「财务中心」不再等于选中整个财务中心；
+        部门看板由各部门自己的综合配置负责，避免同一批看板被中心与部门重复配置。
+
+    调用点（四处必须一致，否则弹窗可选项/保存校验/实际聚合三者会打架）：
+      GET /api/syn-config（弹窗可勾选清单）、PUT /api/syn-config（白名单越界校验）、
+      _syn_grant（综合模式可见权授予）、GET /api/syn-boards（实际聚合看板）。
     """
-    rows = [dict(r) for r in dbq('SELECT id, parent_id FROM org_nodes')]
-    nmap = {r['id'] for r in rows}
+    node = _org_node(nid)
+    if not node:
+        return set()
+    rows = [dict(r) for r in dbq('SELECT id, parent_id, node_type FROM org_nodes')]
+    ntype = {r['id']: r['node_type'] for r in rows}
     kids = defaultdict(list)
     for r in rows:
         kids[r['parent_id']].append(r['id'])
-    subtree, stack = set(), [nid]
+    skip_dept = node['node_type'] == 'center'
+    scope, stack = set(), [nid]
     while stack:
         x = stack.pop()
-        if x not in nmap or x in subtree:
+        if x not in ntype or x in scope:
             continue
-        subtree.add(x)
+        if skip_dept and x != nid and ntype[x] == 'dept':
+            continue              # 中心作用域跳过部门节点（其下级小组成员也不再下探）
+        scope.add(x)
         stack.extend(kids.get(x, []))
-    marks = ','.join('?' * len(subtree))
+    if not scope:
+        return set()
+    marks = ','.join('?' * len(scope))
     return {r['board_id'] for r in
-            dbq(f'SELECT board_id FROM board_config WHERE dept_node_id IN ({marks})', tuple(subtree))}
+            dbq(f'SELECT board_id FROM board_config WHERE dept_node_id IN ({marks})', tuple(scope))}
 
 
 @app.get('/api/syn-config')
@@ -6851,12 +6869,13 @@ def get_syn_config(dept_node_id: int, username: str = Depends(require_auth)):
         raise HTTPException(403, '你无权查看该部门的综合看板')
     cfg = _syn_cfg_for(username, dept_node_id)   # T-224：编辑者=自己那份；追加成员=归属配置人员的
     can_edit = dept_node_id in default_depts
-    # 弹窗勾选清单：子树可见看板 → **板块级**清单（T-211-cis 用户反馈颗粒度：
-    # 看板选项下折叠展开板块，按板块勾选）。columns 白名单语义随之改为 col_key 集合。
+    # 弹窗勾选清单：**作用域**内可见看板 → 板块级清单（T-211-cis 用户反馈颗粒度：
+    # 看板选项下折叠展开板块，按板块勾选）。columns 白名单语义随之改为 col_key 集合；
+    # T-244：中心节点的作用域不含其下部门（见 _syn_scope_board_ids）。
     all_boards = []
     if can_edit:
         boards_v, _cv = user_allowed(username)
-        subtree_boards = _syn_subtree_board_ids(dept_node_id)
+        subtree_boards = _syn_scope_board_ids(dept_node_id)
         for r in dbq('SELECT board_id, board_name FROM boards WHERE archived=0 ORDER BY sort, board_id'):
             if r['board_id'] not in subtree_boards:
                 continue
@@ -7031,7 +7050,8 @@ def save_syn_config(nid: int, req: SynConfigReq, username: str = Depends(require
     req.schemes 为空（旧版字段）→ 编辑外部显示方案（无方案 → 新建「默认方案」），
     其余方案保持不动。校验规则：
       ① 方案名唯一（同一配置人同架构内）；
-      ② 每个方案：追加人员 ⊆ 子树成员候选、板块白名单 ⊆ 子树看板（防越权）；
+      ② 每个方案：追加人员 ⊆ 子树成员候选、板块白名单 ⊆ 作用域看板（防越权；
+         T-244 起中心节点的作用域不含其下部门）；
       ③ **冲突校验：同一配置人名下，同一追加人员只能适配一个方案**（防止同一人
          被两份不同白名单「适配」导致归属歧义）；
       ④ 外部显示方案唯一（display_index 指定；越界回落第一个）。
@@ -7042,7 +7062,7 @@ def save_syn_config(nid: int, req: SynConfigReq, username: str = Depends(require
     if nid not in _syn_default_depts(username):
         raise HTTPException(403, '只有部门长/总经理/中心负责人/管理员/超管可以配置综合看板')
     cand = {c['account'] for c in _syn_subtree_member_candidates(nid)}
-    allowed_boards = _syn_subtree_board_ids(nid)
+    allowed_boards = _syn_scope_board_ids(nid)   # T-244：中心作用域不含部门节点
 
     def _check_members(mems, sname):
         bad = [x for x in mems if x not in cand]
@@ -7359,7 +7379,8 @@ def syn_boards(dept_node_id: int = None, dept_node_ids: str = '',
 
     dept_node_ids = 逗号分隔多节点（新）：各节点按该用户**适用配置**各自过滤后
     取**并集**聚合 —— 每架构：白名单非空 → 只含白名单板块；空白名单 → 该架构
-    子树全部看板且不受白名单列限制（free_boards 下发，前端据此放行全部板块列）。
+    作用域内全部看板且不受白名单列限制（free_boards 下发，前端据此放行全部板块列）。
+    作用域见 _syn_scope_board_ids（T-244：中心节点不含其下部门）。
     T-229：追加成员同步**邀请人配置内看板**的可见权（可见即可评论保持）。
     """
     raw = (dept_node_ids or '').strip() or (str(dept_node_id) if dept_node_id else '')
@@ -7390,11 +7411,13 @@ def syn_boards(dept_node_id: int = None, dept_node_ids: str = '',
         owner = cfg['owner'] or username
         # T-229：看板清单以**配置人可见口径**为准（追加成员同步邀请人配置内看板的可见权）
         ob, _oc = user_allowed(owner)
-        wl = [x for x in cfg['columns'].split(',') if x]
-        subtree = _syn_subtree_board_ids(nid)
+        subtree = _syn_scope_board_ids(nid)    # T-244：中心不含部门节点的看板
         use = subtree
         if ob is not None:
             use = use & ob                     # 只列配置人自己能看到的看板
+        # T-244：历史白名单里落在**作用域外**的板块先剔除；剔空 → 视为「本作用域全部看板」，
+        # 与配置弹窗装载时的裁剪口径一致（否则中心旧配置会让综合看板直接空掉）
+        wl = [x for x in cfg['columns'].split(',') if x and x.split('::')[0] in use]
         if wl:
             wl_boards = {x.split('::')[0] for x in wl}
             use = use & wl_boards
