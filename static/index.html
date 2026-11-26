@@ -3978,7 +3978,10 @@ function applySynBtn(){
     btn.textContent='综合看板';
     btn.title='切换至综合看板模式：展示所选部门架构下全部看板中的全部板块';
     btn.classList.remove('on');
-    if(ed)ed.style.display='none';
+    // #129d：【综合配置】直接放出（不必先进综合看板）——显隐口径与【综合看板】一致
+    //（ME.syn_depts 非空）；无编辑权限者（纯追加人员）点击时按既有 can_edit 拦截提示
+    if(ed)ed.style.display=(ME.syn_depts&&ME.syn_depts.length)?'':'none';
+    if(ed)ed.title='配置综合看板：多方案管理、可见板块与追加可见人员（标题处下拉可切换架构）';
   }
 }
 async function toggleSynMode(){
@@ -4423,8 +4426,12 @@ async function openSynConfigModal(nid){
   // T-227：nid 可选 —— 多架构模式经架构选择器传入要配置的架构；
   // 单架构模式缺省 = 当前架构（SYN_MODE.nodeId）。配置内容按 (架构, 配置人员)
   // 维度加载（T-224 固化隔离），各架构配置/追加人员相互独立。
-  if(!SYN_MODE){toast('请先进入综合看板模式');return}
-  var target=(nid!==undefined&&nid!==null)?nid:SYN_MODE.nodeId;
+  // #129d：普通模式也可直接打开（按钮常驻）——缺省 target = 第一个可编辑架构；
+  // 综合模式缺省 = 当前架构。弹窗标题下拉可切换全部可编辑架构（T-227c）。
+  var target=(nid!==undefined&&nid!==null)?nid
+            :(SYN_MODE?SYN_MODE.nodeId
+            :((ME&&ME.syn_edit_depts&&ME.syn_edit_depts.length)?ME.syn_edit_depts[0]:null));
+  if(target===null||target===undefined){toast('暂无可配置的架构');return}
   try{await ensureOrgTree(true);}catch(e){}   // T-227c：下拉需要架构名
   try{
     SYN_CFG=await api('/api/syn-config?dept_node_id='+target);
