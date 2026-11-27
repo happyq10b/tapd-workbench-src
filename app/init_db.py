@@ -221,10 +221,10 @@ CREATE INDEX IF NOT EXISTS idx_org_appt_member ON org_appointments(member_id);
 -- 「节点内唯一槽位」岗位的强约束：同一节点同一 unique_slot 岗位只能有一个人。
 -- ⚠️ SQLite 的 partial index 的 WHERE 子句**不允许子查询**（不能引用 org_roles），
 --    因此这里把唯一槽位岗位键写死。与 org_roles 中的 unique_slot=1 集合保持一致
---    （中心负责人 / 总经理 / 部门长 / 组长），改岗位表时必须同步改这里。
+--    （中心负责人 / 总经理 / 中心文书 / 部门长 / 部门文书 / 组长），改岗位表时必须同步改这里。
 CREATE UNIQUE INDEX IF NOT EXISTS ux_org_unique_slot
     ON org_appointments(node_id, role_key)
-    WHERE role_key IN ('center_head','gm','dept_head','group_leader');
+    WHERE role_key IN ('center_head','gm','center_clerk','dept_head','dept_clerk','group_leader');
 
 
 -- 部门主页：文化展示区（标语 / 职能介绍 / 团队合照）
@@ -351,6 +351,48 @@ CREATE TABLE IF NOT EXISTS card_week_progress (
     updated_by  TEXT NOT NULL DEFAULT '',
     updated_at  TEXT NOT NULL DEFAULT (datetime('now','localtime')),
     PRIMARY KEY (card_id, week)
+);
+
+-- 周报集成（T-250）：按组织层级逐层上推的独立周报体系
+-- 组员→组长→部门文书→部门长→中心文书→总经理→中心负责人，与事项工作台完全隔离（快照副本，零回写）
+CREATE TABLE IF NOT EXISTS weekly_reports (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    week         TEXT NOT NULL,                -- 周数标签「2026年第48周」（ISO 自然周口径）
+    username     TEXT NOT NULL,                -- 填报人（登录账号）
+    name         TEXT NOT NULL DEFAULT '',     -- 填报人姓名
+    level        INTEGER NOT NULL DEFAULT 1,   -- 链上层级：1组员 2组长 3部门文书 4部门长 5中心文书 6总经理 7中心负责人
+    role_key     TEXT NOT NULL DEFAULT '',     -- 填报角色（org_appointments.role_key）
+    node_id      INTEGER NOT NULL DEFAULT 0,   -- 填报锚点节点（组/部门/中心）
+    status       TEXT NOT NULL DEFAULT 'draft',-- draft/submitted/reviewed/archived（驳回回到 draft）
+    content      TEXT NOT NULL DEFAULT '{}',   -- 模板数据 JSON（拉取快照副本，与 cards 零关联）
+    extras       TEXT NOT NULL DEFAULT '',     -- 本级附加栏（重点工作/风险协调等，按层级模板）
+    submitted_at TEXT NOT NULL DEFAULT '',
+    updated_at   TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    UNIQUE(week, username, level)
+);
+CREATE TABLE IF NOT EXISTS weekly_report_items (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    report_id INTEGER NOT NULL,
+    seq       INTEGER NOT NULL DEFAULT 0,      -- 行序
+    category  TEXT NOT NULL DEFAULT '',        -- 类别（五枚举）
+    board     TEXT NOT NULL DEFAULT '',        -- 板块名（快照）
+    item      TEXT NOT NULL DEFAULT '',        -- 事项名（快照）
+    progress  TEXT NOT NULL DEFAULT ''         -- 每周进展（快照）
+);
+CREATE TABLE IF NOT EXISTS weekly_report_flows (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    report_id INTEGER NOT NULL,
+    reviewer  TEXT NOT NULL DEFAULT '',        -- 审核人账号
+    action    TEXT NOT NULL DEFAULT '',        -- approve/reject/edit
+    comment   TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+CREATE TABLE IF NOT EXISTS weekly_report_reminds (
+    week     TEXT NOT NULL,
+    target   TEXT NOT NULL,                    -- 被催促人账号
+    count    INTEGER NOT NULL DEFAULT 0,
+    last_at  TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (week, target)
 );
 
 -- 消息中心：@ 提及与相关消息的收件箱
@@ -872,8 +914,10 @@ def _migrate_org(conn):
         ('center',  'center_head',    '中心负责人', 1, 1),
         ('center',  'gm',             '总经理',     1, 2),
         ('center',  'center_backbone','中心骨干',   0, 3),
+        ('center',  'center_clerk',   '中心文书',   1, 4),   # T-250 周报集成：中心负责人/总经理指定
         ('dept',    'dept_head',      '部门长',     1, 1),
         ('dept',    'dept_backbone',  '部门骨干',   0, 2),
+        ('dept',    'dept_clerk',     '部门文书',   1, 3),   # T-250 周报集成：部门长指定
         ('group',   'group_leader',   '组长',       1, 1),
         ('group',   'member',         '组员',       0, 2),
         ('special', 'group_leader',   '组长',       1, 1),
@@ -1015,6 +1059,13 @@ def init_db(force_import=False):
     conn = sqlite3.connect(DB_FILE)
     conn.executescript(SCHEMA)
     _migrate_schema(conn)
+    # T-250 周报集成：ux_org_unique_slot 索引扩入文书岗位（幂等——旧索引 WHERE 缺 clerk 则重建）
+    _ix = conn.execute("SELECT sql FROM sqlite_master WHERE name='ux_org_unique_slot'").fetchone()
+    if _ix and 'clerk' not in (_ix[0] or ''):
+        conn.execute('DROP INDEX IF EXISTS ux_org_unique_slot')
+        conn.execute("""CREATE UNIQUE INDEX ux_org_unique_slot
+            ON org_appointments(node_id, role_key)
+            WHERE role_key IN ('center_head','gm','center_clerk','dept_head','dept_clerk','group_leader')""")
     # 个人界面：users 表补 avatar / photo / status_text 列（幂等）
     ucols = [r[1] for r in conn.execute('PRAGMA table_info(users)').fetchall()]
     if 'avatar' not in ucols:

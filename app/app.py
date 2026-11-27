@@ -7829,6 +7829,9 @@ _APPOINT_RULES = {
     'dept_head':     (('center_head', 'gm'), '部门长仅可由中心负责人/总经理（或管理员）任命'),
     'group_leader':  (('dept_head',),        '组长仅可由部门长（或管理员）任命'),
     'member':        (('dept_head',),        '组员仅可由部门长（或管理员）任命'),
+    # T-250 周报集成：文书岗位的指定分级（流程岗，不进架构负责人口径 —— 见 #228）
+    'dept_clerk':    (('dept_head',),        '部门文书仅可由部门长（或管理员）指定'),
+    'center_clerk':  (('center_head', 'gm'), '中心文书仅可由中心负责人/总经理（或管理员）指定'),
 }
 
 
@@ -11572,6 +11575,460 @@ def static_asset(filename: str):
     if not os.path.isfile(path):
         raise HTTPException(404, '资源不存在')
     return FileResponse(path, headers={'Cache-Control': 'public, max-age=86400'})
+
+# ==================== 周报集成（T-250） ====================
+# 独立体系，与事项工作台零耦合：组员按周拉取板块事项生成**快照副本**，
+# 不回写 cards / card_week_progress / board_columns。
+# 上推链：组员→组长→部门文书→部门长→中心文书→总经理→中心负责人。
+
+_WEEKLY_LEVELS = [(1, 'member', '组员'), (2, 'group_leader', '组长'), (3, 'dept_clerk', '部门文书'),
+                  (4, 'dept_head', '部门长'), (5, 'center_clerk', '中心文书'), (6, 'gm', '总经理'),
+                  (7, 'center_head', '中心负责人')]
+_WEEKLY_LVL = {rk: lv for lv, rk, _nm in _WEEKLY_LEVELS}
+_WEEKLY_ROLE_NAME = {rk: nm for _lv, rk, nm in _WEEKLY_LEVELS}
+_WEEK_OK_RE = re.compile(r'^\d{4}年第\d{1,2}周$')
+
+
+class WeeklySaveReq(BaseModel):
+    week: str = ''
+    content: List[dict] = []
+    extras: str = ''
+
+
+class WeeklySubmitReq(BaseModel):
+    week: str = ''
+    content: List[dict] = []
+    extras: str = ''
+
+
+class WeeklyReviewReq(BaseModel):
+    week: str = ''
+    target: str
+    action: str            # approve / reject
+    comment: str = ''
+
+
+class WeeklyRemindReq(BaseModel):
+    week: str = ''
+    targets: List[str] = []
+
+
+def _wk_now():
+    return datetime.now().strftime('%Y-%m-%d %H:%M')
+
+
+def _wk_default_week():
+    return week_label(_date.today().isoformat())
+
+
+def _wk_norm_week(week):
+    week = (week or '').strip()
+    if not _WEEK_OK_RE.match(week):
+        raise HTTPException(400, '周数格式应为「2026年第48周」')
+    return week
+
+
+def _wk_member_name(username):
+    r = dbq('SELECT name FROM team_members WHERE account=?', (username,))
+    return ((r[0]['name'] if r else '') or username)
+
+
+def _wk_ancestor_chain(node_id):
+    out, seen, cur = [], set(), node_id
+    while cur and cur not in seen:
+        out.append(cur)
+        seen.add(cur)
+        r = dbq('SELECT parent_id FROM org_nodes WHERE id=?', (cur,))
+        cur = r[0]['parent_id'] if r else 0
+    return out
+
+
+def _wk_appt_on(node_id, role_key):
+    rows = dbq('''SELECT a.node_id AS node_id, a.role_key AS role_key, m.account AS account, m.name AS name
+                  FROM org_appointments a JOIN team_members m ON m.id=a.member_id
+                  WHERE a.node_id=? AND a.role_key=?''', (node_id, role_key))
+    if not rows:
+        return None
+    d = dict(rows[0])
+    d['level'] = _WEEKLY_LVL.get(d['role_key'], 0)
+    return d
+
+
+def _wk_find_reviewer(start_node_id, prefer):
+    """沿祖先链（含起点）按岗位优先序找审核人"""
+    for nid in _wk_ancestor_chain(start_node_id):
+        for rk in prefer:
+            hit = _wk_appt_on(nid, rk)
+            if hit:
+                return hit
+    return None
+
+
+def _weekly_context(username):
+    """当前用户的周报链上下文（多角色取最高层级，原型口径）。"""
+    rows = dbq('''SELECT a.node_id AS node_id, a.role_key AS role_key, n.name AS node_name
+                  FROM org_appointments a JOIN org_nodes n ON n.id=a.node_id
+                  JOIN team_members m ON m.id=a.member_id WHERE m.account=?''', (username,))
+    best = None
+    for r in rows:
+        lv = _WEEKLY_LVL.get(r['role_key'])
+        if lv and (best is None or lv > best['level']):
+            best = dict(r)
+            best['level'] = lv
+    if not best:
+        return None
+    nid, lv = best['node_id'], best['level']
+    if lv == 1:      # 组员 → 组长（无组长则沿链上溯）
+        reviewer = _wk_appt_on(nid, 'group_leader') or \
+            _wk_find_reviewer(nid, ['dept_clerk', 'dept_head', 'center_clerk', 'gm', 'center_head'])
+    elif lv == 2:    # 组长 → 部门文书 → 部门长 → …
+        reviewer = _wk_find_reviewer(nid, ['dept_clerk', 'dept_head', 'center_clerk', 'gm', 'center_head'])
+    elif lv == 3:    # 部门文书 → 部门长 → …
+        reviewer = _wk_appt_on(nid, 'dept_head') or \
+            _wk_find_reviewer(nid, ['center_clerk', 'gm', 'center_head'])
+    elif lv == 4:    # 部门长 → 中心文书 → 总经理 → …
+        reviewer = _wk_find_reviewer(nid, ['center_clerk', 'gm', 'center_head'])
+    elif lv == 5:    # 中心文书 → 总经理 → 中心负责人
+        reviewer = _wk_find_reviewer(nid, ['gm', 'center_head'])
+    elif lv == 6:    # 总经理 → 中心负责人
+        reviewer = _wk_find_reviewer(nid, ['center_head'])
+    else:
+        reviewer = None
+    if reviewer:
+        reviewer['role_name'] = _WEEKLY_ROLE_NAME.get(reviewer['role_key'], '')
+    best['reviewer'] = reviewer
+    best['role_name'] = _WEEKLY_ROLE_NAME.get(best['role_key'], '')
+    return best
+
+
+def _wk_report_of(week, username):
+    rows = dbq('''SELECT * FROM weekly_reports WHERE week=? AND username=? ORDER BY level DESC, id DESC LIMIT 1''',
+               (week, username))
+    return dict(rows[0]) if rows else None
+
+
+def _wk_status_of(week, username):
+    r = _wk_report_of(week, username)
+    return r['status'] if r else ''
+
+
+def _wk_children(username, ctx, week):
+    """下一级填报人清单（状态看板）。is_chain=1 表示其审核人就是我（解锁门槛）。"""
+    lv, nid = ctx['level'], ctx['node_id']
+    out, seen = [], set()
+
+    def _add(acc, rk, chain):
+        if not acc or acc in seen or acc == username:
+            return
+        seen.add(acc)
+        out.append({'account': acc, 'name': _wk_member_name(acc), 'role_key': rk,
+                    'role_name': _WEEKLY_ROLE_NAME.get(rk, ''),
+                    'level': _WEEKLY_LVL.get(rk, 0), 'is_chain': 1 if chain else 0,
+                    'status': _wk_status_of(week, acc)})
+
+    if lv == 2:                     # 组长 → 本组成员
+        for r in dbq('''SELECT m.account AS account FROM org_appointments a
+                        JOIN team_members m ON m.id=a.member_id
+                        WHERE a.node_id=? AND a.role_key='member' ''', (nid,)):
+            _add(r['account'], 'member', True)
+    elif lv in (3, 4):              # 部门文书/部门长 → 部门子树内的组长与组员
+        sub = _org_node_descendants(nid) | {nid}
+        marks = ','.join('?' * len(sub))
+        for r in dbq(f'''SELECT a.node_id AS node_id, a.role_key AS role_key, m.account AS account
+                         FROM org_appointments a JOIN team_members m ON m.id=a.member_id
+                         WHERE a.node_id IN ({marks}) AND a.role_key IN ('group_leader','member','dept_clerk')
+                         ORDER BY a.node_id''', list(sub)):
+            rk = r['role_key']
+            if rk == 'dept_clerk' and lv == 4:
+                _add(r['account'], rk, True)        # 部门长的链下级 = 部门文书
+            elif rk == 'group_leader':
+                _add(r['account'], rk, lv == 3)     # 文书的链下级 = 组长
+            elif rk == 'member':
+                _add(r['account'], rk, False)
+    elif lv == 5:                   # 中心文书 → 各部门长
+        for r in dbq('''SELECT m.account AS account FROM org_appointments a
+                        JOIN team_members m ON m.id=a.member_id
+                        JOIN org_nodes n ON n.id=a.node_id
+                        WHERE n.parent_id=? AND n.node_type='dept' AND a.role_key='dept_head' ''', (nid,)):
+            _add(r['account'], 'dept_head', True)
+    elif lv == 6:                   # 总经理 → 本中心的中心文书
+        for r in dbq('''SELECT m.account AS account FROM org_appointments a
+                        JOIN team_members m ON m.id=a.member_id
+                        WHERE a.node_id=? AND a.role_key='center_clerk' ''', (nid,)):
+            _add(r['account'], 'center_clerk', True)
+    elif lv == 7:                   # 中心负责人 → 本中心的总经理
+        for r in dbq('''SELECT m.account AS account FROM org_appointments a
+                        JOIN team_members m ON m.id=a.member_id
+                        WHERE a.node_id=? AND a.role_key='gm' ''', (nid,)):
+            _add(r['account'], 'gm', True)
+    return out
+
+
+def _wk_admin_board(week):
+    """管理员全景：各中心 → 部门的提交状态聚合"""
+    out = []
+    for cn in dbq("SELECT id, name FROM org_nodes WHERE node_type='center' ORDER BY sort, id"):
+        c = {'name': cn['name'], 'clerk': None, 'depts': []}
+        ck = _wk_appt_on(cn['id'], 'center_clerk')
+        if ck:
+            c['clerk'] = {'name': ck['name'], 'status': _wk_status_of(week, ck['account'])}
+        for dn in dbq("SELECT id, name FROM org_nodes WHERE parent_id=? AND node_type='dept' ORDER BY sort, id",
+                      (cn['id'],)):
+            d = {'name': dn['name'], 'head': None, 'clerk': None, 'members': 0, 'submitted': 0}
+            sub = _org_node_descendants(dn['id']) | {dn['id']}
+            marks = ','.join('?' * len(sub))
+            for r in dbq(f'''SELECT a.role_key AS rk, m.account AS account, m.name AS name
+                             FROM org_appointments a JOIN team_members m ON m.id=a.member_id
+                             WHERE a.node_id IN ({marks}) AND a.role_key IN
+                             ('dept_head','dept_clerk','group_leader','member')''', list(sub)):
+                st = _wk_status_of(week, r['account'])
+                if r['rk'] == 'dept_head' and not d['head']:
+                    d['head'] = {'name': r['name'], 'status': st}
+                elif r['rk'] == 'dept_clerk' and not d['clerk']:
+                    d['clerk'] = {'name': r['name'], 'status': st}
+                elif r['rk'] in ('member', 'group_leader'):
+                    d['members'] += 1
+                    if st in ('submitted', 'reviewed', 'archived'):
+                        d['submitted'] += 1
+            c['depts'].append(d)
+        out.append(c)
+    return out
+
+
+def _wk_upsert_report(week, username, ctx, status):
+    """创建/更新周报主行（UNIQUE(week,username,level)）"""
+    nm = _wk_member_name(username)
+    row = _wk_report_of(week, username)
+    if row:
+        dbe('UPDATE weekly_reports SET name=?, level=?, role_key=?, node_id=?, status=?, updated_at=? WHERE id=?',
+            (nm, ctx['level'], ctx['role_key'], ctx['node_id'], status, _wk_now(), row['id']))
+        return row['id']
+    cur = dbe('INSERT INTO weekly_reports (week, username, name, level, role_key, node_id, status) VALUES (?,?,?,?,?,?,?)',
+              (week, username, nm, ctx['level'], ctx['role_key'], ctx['node_id'], status))
+    return cur.lastrowid
+
+
+def _wk_replace_items(rid, content):
+    dbe('DELETE FROM weekly_report_items WHERE report_id=?', (rid,))
+    for i, it in enumerate(content or []):
+        dbe('''INSERT INTO weekly_report_items (report_id, seq, category, board, item, progress)
+               VALUES (?,?,?,?,?,?)''',
+            (rid, i, (it.get('category') or '')[:40], (it.get('board') or '')[:80],
+             (it.get('item') or '')[:200], (it.get('progress') or '')[:2000]))
+
+
+def _wk_notify(receiver, sender, kind, content):
+    dbe('INSERT INTO messages (receiver, sender, card_id, kind, content) VALUES (?,?,?,?,?)',
+        (receiver, sender, '', kind, content))
+
+
+@app.get('/api/weekly/info')
+def weekly_info(week: str = '', username: str = Depends(require_auth)):
+    """我的周报上下文：层级 / 审核人 / 解锁状态 / 我的报告 / 下一级状态"""
+    week = _wk_norm_week(week or _wk_default_week())
+    ctx = _weekly_context(username)
+    my = _wk_report_of(week, username)
+    children, unlocked, chain_pend = [], True, []
+    if ctx:
+        children = _wk_children(username, ctx, week)
+        chain = [c for c in children if c['is_chain']]
+        chain_pend = [c['name'] for c in chain if c['status'] not in ('submitted', 'reviewed', 'archived')]
+        unlocked = not chain_pend
+    reject = ''
+    flows = []
+    if my:
+        flows = [dict(r) for r in dbq('SELECT reviewer, action, comment, created_at FROM weekly_report_flows'
+                                      ' WHERE report_id=? ORDER BY id DESC LIMIT 10', (my['id'],))]
+        rej = next((f for f in flows if f['action'] == 'reject'), None)
+        reject = rej['comment'] if rej else ''
+    return {'week': week, 'ctx': ctx, 'my': my, 'children': children, 'unlocked': unlocked,
+            'chain_pend': chain_pend, 'reject': reject, 'flows': flows,
+            'today': _date.today().isoformat()}
+
+
+@app.get('/api/weekly/pull')
+def weekly_pull(week: str = '', username: str = Depends(require_auth)):
+    """组员按周拉取本人相关的板块事项 → **快照副本**（与 cards 零关联，不回写）"""
+    week = _wk_norm_week(week or _wk_default_week())
+    nm = _wk_member_name(username)
+    rows = dbq('''SELECT cd.card_id AS card_id, cd.card_name AS item, cd.owner AS owner, cd.cc AS cc,
+                         b.board_name AS board, b.archived AS archived, bc.category AS category,
+                         bc.column_name AS column_name
+                  FROM cards cd JOIN boards b ON b.board_id=cd.board_id
+                  JOIN board_columns bc ON bc.column_id=cd.column_id
+                  WHERE cd.deleted=0 AND IFNULL(cd.parent_id,'')='' AND cd.week_no LIKE ?''',
+               ('%' + week + '%',))
+    out = []
+    for r in rows:
+        if r['archived']:
+            continue
+        names = set()
+        for f in ('owner', 'cc'):
+            for x in (r[f] or '').replace('；', ';').replace(',', ';').split(';'):
+                x = x.strip()
+                if x:
+                    names.add(x)
+        if nm not in names:
+            continue
+        pr = dbq('SELECT content FROM card_week_progress WHERE card_id=? AND week=?', (r['card_id'], week))
+        out.append({'category': r['category'] or '其他重点工作', 'board': r['board'],
+                    'column_name': r['column_name'], 'item': r['item'],
+                    'progress': pr[0]['content'] if pr else ''})
+    out.sort(key=lambda x: (x['category'], x['board'], x['item']))
+    return {'week': week, 'rows': out, 'snapshot': True,
+            'note': '以上为快照副本，修改不会同步回事项工作台'}
+
+
+@app.post('/api/weekly/save')
+def weekly_save(req: WeeklySaveReq, username: str = Depends(require_auth), request: Request = None):
+    week = _wk_norm_week(req.week or _wk_default_week())
+    ctx = _weekly_context(username)
+    if not ctx and not is_admin(username):
+        raise HTTPException(403, '您暂未列入周报链（无架构任命），请联系管理员')
+    my = _wk_report_of(week, username)
+    if my and my['status'] in ('submitted', 'reviewed', 'archived'):
+        raise HTTPException(409, '本周周报已提交，如需修改请联系上级驳回')
+    rid = _wk_upsert_report(week, username, ctx, 'draft')
+    _wk_replace_items(rid, req.content)
+    dbe('UPDATE weekly_reports SET extras=?, updated_at=? WHERE id=?', (req.extras or '', _wk_now(), rid))
+    audit_log(username, client_ip(request), 'weekly_save', week, f'保存周报草稿（{len(req.content or [])} 行）')
+    return {'ok': True, 'report_id': rid}
+
+
+@app.post('/api/weekly/submit')
+def weekly_submit(req: WeeklySaveReq, username: str = Depends(require_auth), request: Request = None):
+    week = _wk_norm_week(req.week or _wk_default_week())
+    ctx = _weekly_context(username)
+    if not ctx:
+        raise HTTPException(403, '您暂未列入周报链（无架构任命），请联系管理员')
+    my = _wk_report_of(week, username)
+    if my and my['status'] in ('submitted', 'reviewed', 'archived'):
+        raise HTTPException(409, '本周周报已提交，请勿重复提交')
+    children = _wk_children(username, ctx, week)
+    pend = [c['name'] for c in children if c['is_chain'] and c['status'] not in ('submitted', 'reviewed', 'archived')]
+    if pend:
+        raise HTTPException(409, '以下下级尚未提交周报，无法上推：' + '、'.join(pend[:8]))
+    status = 'archived' if ctx['level'] >= 7 else 'submitted'
+    rid = _wk_upsert_report(week, username, ctx, status)
+    _wk_replace_items(rid, req.content)
+    dbe('UPDATE weekly_reports SET extras=?, submitted_at=?, updated_at=? WHERE id=?',
+        (req.extras or '', _wk_now(), _wk_now(), rid))
+    if ctx.get('reviewer'):
+        rv = ctx['reviewer']
+        _wk_notify(rv['account'], username, 'weekly_submit',
+                   f'{_wk_member_name(username)} 已提交 {week} 周报（{_WEEKLY_ROLE_NAME.get(ctx["role_key"], "")}），待您审核')
+    audit_log(username, client_ip(request), 'weekly_submit', week,
+              f'提交周报（层级 {ctx["level"]}，状态 {status}）')
+    return {'ok': True, 'status': status}
+
+
+@app.get('/api/weekly/view')
+def weekly_view(week: str = '', target: str = '', username: str = Depends(require_auth)):
+    """上级查看下级提交的周报内容（快照只读）"""
+    week = _wk_norm_week(week or _wk_default_week())
+    rep = _wk_report_of(week, target)
+    if not rep:
+        raise HTTPException(404, '该成员本周暂无周报')
+    if not is_admin(username):
+        ctx = _weekly_context(username)
+        tctx = _weekly_context(target)
+        if not ctx or not tctx or not tctx.get('reviewer') or tctx['reviewer']['account'] != username:
+            raise HTTPException(403, '您不是该成员的周报审核人，无权查看')
+    items = [dict(r) for r in dbq('SELECT seq, category, board, item, progress FROM weekly_report_items'
+                                  ' WHERE report_id=? ORDER BY seq', (rep['id'],))]
+    flows = [dict(r) for r in dbq('SELECT reviewer, action, comment, created_at FROM weekly_report_flows'
+                                  ' WHERE report_id=? ORDER BY id DESC LIMIT 10', (rep['id'],))]
+    return {'report': rep, 'items': items, 'flows': flows}
+
+
+@app.post('/api/weekly/review')
+def weekly_review(req: WeeklyReviewReq, username: str = Depends(require_auth), request: Request = None):
+    week = _wk_norm_week(req.week or _wk_default_week())
+    rep = _wk_report_of(week, req.target)
+    if not rep or rep['status'] != 'submitted':
+        raise HTTPException(409, '该成员本周无待审核的周报')
+    tctx = _weekly_context(req.target)
+    if not is_admin(username):
+        ctx = _weekly_context(username)
+        if not tctx or not tctx.get('reviewer') or tctx['reviewer']['account'] != username:
+            raise HTTPException(403, '您不是该成员的周报审核人')
+    action = req.action if req.action in ('approve', 'reject') else None
+    if not action:
+        raise HTTPException(400, 'action 应为 approve / reject')
+    new_status = 'reviewed' if action == 'approve' else 'draft'
+    dbe('UPDATE weekly_reports SET status=?, updated_at=? WHERE id=?', (new_status, _wk_now(), rep['id']))
+    dbe('INSERT INTO weekly_report_flows (report_id, reviewer, action, comment) VALUES (?,?,?,?)',
+        (rep['id'], username, action, req.comment or ''))
+    _wk_notify(req.target, username, 'weekly_reject' if action == 'reject' else 'weekly_approve',
+               (f'{_wk_member_name(username)} 驳回了您的 {week} 周报：{req.comment}' if action == 'reject'
+                else f'{_wk_member_name(username)} 已审核通过您的 {week} 周报'))
+    audit_log(username, client_ip(request), 'weekly_review', week,
+              f'{action} {req.target} 的周报' + (f'：{req.comment}' if req.comment else ''))
+    return {'ok': True, 'status': new_status}
+
+
+@app.get('/api/weekly/board')
+def weekly_board(week: str = '', username: str = Depends(require_auth)):
+    """填报状态看板：上一级查看下一级已提交/未提交人员"""
+    week = _wk_norm_week(week or _wk_default_week())
+    ctx = _weekly_context(username)
+    if ctx:
+        children = _wk_children(username, ctx, week)
+        done = sum(1 for c in children if c['status'] in ('submitted', 'reviewed', 'archived'))
+        return {'mode': 'chain', 'week': week, 'level': ctx['level'], 'role_name': ctx['role_name'],
+                'children': children, 'summary': {'total': len(children), 'submitted': done}}
+    if is_admin(username):
+        return {'mode': 'admin', 'week': week, 'centers': _wk_admin_board(week)}
+    return {'mode': 'none', 'week': week, 'children': [], 'summary': {'total': 0, 'submitted': 0}}
+
+
+@app.post('/api/weekly/remind')
+def weekly_remind(req: WeeklyRemindReq, username: str = Depends(require_auth), request: Request = None):
+    """催促未填报的下级（同一周同一人 24h 内只发一次，防轰炸）"""
+    week = _wk_norm_week(req.week or _wk_default_week())
+    sent, skipped = [], []
+    for t in req.targets or []:
+        r = dbq('SELECT count, last_at FROM weekly_report_reminds WHERE week=? AND target=?', (week, t))
+        if r and r[0]['last_at']:
+            try:
+                el = (datetime.now() - datetime.strptime(r[0]['last_at'], '%Y-%m-%d %H:%M')).total_seconds()
+                if el < 86400:
+                    skipped.append({'account': t, 'reason': '24小时内已催促过'})
+                    continue
+            except ValueError:
+                pass
+        _wk_notify(t, username, 'weekly_remind', f'{_wk_member_name(username)} 催促您尽快提交 {week} 周报')
+        if r:
+            dbe('UPDATE weekly_report_reminds SET count=count+1, last_at=? WHERE week=? AND target=?',
+                (_wk_now(), week, t))
+        else:
+            dbe('INSERT INTO weekly_report_reminds (week, target, count, last_at) VALUES (?,?,1,?)',
+                (week, t, _wk_now()))
+        sent.append(t)
+    audit_log(username, client_ip(request), 'weekly_remind', week, f'催促 {len(sent)} 人')
+    return {'ok': True, 'sent': sent, 'skipped': skipped}
+
+
+@app.get('/api/weekly/todos')
+def weekly_todos(week: str = '', username: str = Depends(require_auth)):
+    """我的待办：被驳回的草稿 + 等我审核的下级周报"""
+    week = _wk_norm_week(week or _wk_default_week())
+    ctx = _weekly_context(username)
+    mine = _wk_report_of(week, username)
+    to_fill = []
+    if mine and mine['status'] == 'draft':
+        rej = dbq("SELECT comment, created_at FROM weekly_report_flows WHERE report_id=? AND action='reject'"
+                  ' ORDER BY id DESC LIMIT 1', (mine['id'],))
+        to_fill.append({'week': week, 'reason': '被驳回' if rej else '待提交',
+                        'comment': rej[0]['comment'] if rej else ''})
+    review = []
+    if ctx:
+        for c in _wk_children(username, ctx, week):
+            if c['status'] == 'submitted':
+                review.append({'name': c['name'], 'account': c['account'], 'role_name': c['role_name']})
+    return {'week': week, 'to_fill': to_fill, 'review': review}
+
+# ==================== 周报集成结束 ====================
 
 # ---------------- 启动初始化：确保数据表存在（含 workgroups 表） ----------------
 try:
