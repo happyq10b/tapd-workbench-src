@@ -1838,11 +1838,8 @@ function goLogin(){
               onclick="switchPage('workbench')" title="事项工作台：架构 / 看板 / 事项管理（当前全部功能）">
         <span class="pt-ico">📋</span>事项工作台</button>
       <button class="page-tab" id="ptabWeekly" role="tab" aria-selected="false"
-              onclick="switchPage('weekly')" title="周报集成：按组织层级逐层上推（填报 / 状态看板 / 催促）">
-        <span class="pt-ico">📊</span>周报集成</button>
-      <button class="page-tab" id="ptabHist" role="tab" aria-selected="false"
-              onclick="switchPage('history')" title="周报历史：跨周多选回看您提交的周报">
-        <span class="pt-ico">🗂️</span>周报历史</button>
+              onclick="switchPage('weekly')" title="周报工作台：按组织层级逐层上推（周报集成 / 周报历史）">
+        <span class="pt-ico">📊</span>周报工作台</button>
     </nav>
   </div>
   <div class="header-actions">
@@ -2196,28 +2193,35 @@ function goLogin(){
 <!-- ═══ 周报集成（T-214 预留位 → T-250 真实界面）：页签即功能 ——
      填报（组员按周拉取快照 / 上级汇总+附加栏）/ 状态看板（下一级逐人状态+催促）/ 待办。
      与事项工作台零耦合：wk* JS 命名空间 + wk-* CSS，切换走 switchPage（工作台 DOM 常驻零状态丢失）。 -->
+<!-- ═══ 周报工作台（T-214 预留位 → T-250 真实界面 → T-250l 整合）：
+     内层双页签 = 周报集成（单页三区：填报/状态看板/待办，周数单选联动）+ 周报历史（跨周多选回看）。
+     与事项工作台零耦合：wk* JS 命名空间 + wk-* CSS，切换走 switchPage（工作台 DOM 常驻零状态丢失）。 -->
 <div class="wrap" id="pageWeekly" hidden>
   <div id="weeklyView" style="display:flex;flex-direction:column;min-height:72vh">
     <div class="wk-top" style="border:1px solid var(--border);border-radius:var(--radius);margin-bottom:12px">
-      <b style="font-size:15px;color:var(--text)">📋 周报集成</b>
-      <select id="wkWeek" class="wk-week" onchange="wkReload()"></select>
+      <b style="font-size:15px;color:var(--text)">📋 周报工作台</b>
+      <div class="wk-tabs">
+        <button class="wk-tab on" id="wktInt" onclick="wkShow('int')" title="按周填报 / 状态看板 / 待办（周数单选）">周报集成</button>
+        <button class="wk-tab" id="wktHis" onclick="wkShow('his')" title="跨周多选回看您提交的周报">周报历史</button>
+      </div>
       <span id="wkCtxBadge" class="wk-badge" hidden></span>
       <span style="flex:1"></span>
-      <span class="wk-hint">下方同屏：我的填报 → 状态看板 → 待办（均随左侧周数筛选联动）</span>
       <button class="header-btn" onclick="switchPage('workbench')" title="返回事项工作台">✕</button>
     </div>
+    <div class="wk-top" id="wkWeekBar" style="border:1px solid var(--border);border-radius:var(--radius);margin-bottom:12px;padding:8px 18px;background:var(--bg,#fafbfd)">
+      <span class="wk-hint" style="font-size:12.5px;color:var(--text)"><b>周数筛选</b></span>
+      <select id="wkWeek" class="wk-week" onchange="wkReload()"></select>
+      <span class="wk-hint">同屏联动：我的填报 → 状态看板 → 待办</span>
+    </div>
     <div class="wk-body" id="wkBody" style="padding:0"></div>
+    <div id="wkHisBody" style="display:none">
+      <div class="wk-top" style="border:1px solid var(--border);border-radius:var(--radius);margin-bottom:12px;padding:8px 18px;background:var(--bg,#fafbfd)">
+        <span class="wk-hint" style="font-size:12.5px;color:var(--text)"><b>周数多选筛选</b></span>
+        <span id="histChips" style="display:flex;gap:6px;flex-wrap:wrap;flex:1"></span>
+      </div>
+      <div id="histBody"></div>
+    </div>
   </div>
-</div>
-
-<!-- 周报历史（T-250k 独立界面）：跨周多选筛选回看本人提交的周报 -->
-<div class="wrap" id="pageWeeklyHist" hidden>
-  <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px">
-    <b style="font-size:15px;color:var(--text)">🗂️ 周报历史</b>
-    <span class="wk-hint">周数多选筛选：</span>
-    <span id="histChips" style="display:flex;gap:6px;flex-wrap:wrap;flex:1"></span>
-  </div>
-  <div id="histBody"></div>
 </div>
 
 <!-- 部门文化编辑弹窗（仅管理员）：标语 / 职能介绍 / 团队合照 / 标杆与模范 -->
@@ -3750,7 +3754,7 @@ async function openMessage(id){
   // T-250e：周报类消息 → 进入周报对应界面（week 存于 card_id 字段）
   if(kind&&kind.indexOf('weekly_')===0){
     closeMsgPanel();
-    switchPage('weekly');                          // openWeekly 填充周选项（此时才能设值）
+    wkShow('int');                                 // 周报消息 → 工作台的「周报集成」视图（填报/看板同屏）
     if(cardId){                                    // 选项就绪后再设目标周
       const sel=document.getElementById('wkWeek');
       if(sel&&[...sel.options].some(o=>o.value===cardId)){sel.value=cardId;}
@@ -12019,17 +12023,13 @@ var CUR_PAGE='workbench';
 function switchPage(name){
   if(CUR_PAGE===name)return;
   CUR_PAGE=name;
-  var wb=document.getElementById('pageWorkbench'), wk=document.getElementById('pageWeekly'),
-      wh=document.getElementById('pageWeeklyHist');
+  var wb=document.getElementById('pageWorkbench'), wk=document.getElementById('pageWeekly');
   if(wb)wb.style.display=(name==='workbench')?'':'none';
   if(wk)wk.hidden=(name!=='weekly');
-  if(wh)wh.hidden=(name!=='history');
   // T-250c：周报页签即真实功能 —— 切入时装载（周选项/链上下文/看板/待办）
   if(name==='weekly'&&typeof openWeekly==='function')openWeekly();
-  // T-250k：周报历史独立界面 —— 切入时装载（跨周多选筛选）
-  if(name==='history'&&typeof openWeeklyHist==='function')openWeeklyHist();
-  ['workbench','weekly','history'].forEach(function(nm){
-    var t=document.getElementById(nm==='workbench'?'ptabWorkbench':(nm==='weekly'?'ptabWeekly':'ptabHist'));
+  ['workbench','weekly'].forEach(function(nm){
+    var t=document.getElementById(nm==='workbench'?'ptabWorkbench':'ptabWeekly');
     if(t){t.classList.toggle('on',nm===name);t.setAttribute('aria-selected',nm===name);}
   });
   // 回到工作台：隐藏期间若有数据刷新，弹性高度（看板带/统计带对齐）需重算
@@ -16454,7 +16454,7 @@ var WK_CATS=['年度重点工作','业财融合工作','财务数智化工作','
 var WK_ST={draft:['⬜ 未提交',0],submitted:['📨 已提交',1],reviewed:['✅ 已审核',2],archived:['🔒 已归档',3]};
 function wkEsc(s){return esc(String(s==null?'':s));}
 function openWeekly(){
-  // T-250c：周报界面已并入导航页签（pageWeekly 容器）——本函数只负责装载数据
+  // T-250l：周报工作台——周选项填充 + 按内层视图装载（集成/历史状态各自保留）
   var sel=document.getElementById('wkWeek');
   if(!sel.options.length){                     // 近 6 周（ISO 自然周）
     var d=new Date();
@@ -16468,7 +16468,18 @@ function openWeekly(){
     }
   }
   WK.week=sel.value;
-  wkLoadPage();
+  if(WK_VIEW==='his')openWeeklyHist();else wkLoadPage();
+}
+// 内层视图切换：集成 / 历史（各自 DOM 常驻，切换零状态丢失）
+var WK_VIEW='int';
+function wkShow(v){
+  WK_VIEW=v;
+  document.getElementById('wktInt').classList.toggle('on',v==='int');
+  document.getElementById('wktHis').classList.toggle('on',v==='his');
+  document.getElementById('wkWeekBar').style.display=(v==='int')?'':'none';
+  document.getElementById('wkBody').style.display=(v==='int')?'':'none';
+  document.getElementById('wkHisBody').style.display=(v==='his')?'':'none';
+  if(v==='his')openWeeklyHist();else wkLoadPage();
 }
 function closeWeekly(){switchPage('workbench')}   // T-250c：✕ = 回到事项工作台页签
 function wkReload(){WK.week=document.getElementById('wkWeek').value;wkLoadPage()}
