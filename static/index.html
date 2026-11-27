@@ -2204,6 +2204,7 @@ function goLogin(){
         <button class="wk-tab on" id="wktFill" onclick="wkTab('fill')">填报</button>
         <button class="wk-tab" id="wktBoard" onclick="wkTab('board')">状态看板</button>
         <button class="wk-tab" id="wktTodo" onclick="wkTab('todo')">待办<span id="wkTodoN" class="wk-badge" hidden></span></button>
+        <button class="wk-tab" id="wktHist" onclick="wkTab('hist')">历史周报</button>
       </div>
       <button class="header-btn" onclick="switchPage('workbench')" title="返回事项工作台">✕</button>
     </div>
@@ -16457,7 +16458,7 @@ function wkReload(){WK.week=document.getElementById('wkWeek').value;wkTab(WK.tab
 function wkTab(t,keep){
   WK.tab=t;
   var seq=++WK.seq;   // T-250e：请求序号守卫——消息跳转等场景双 fetch 时，过期响应丢弃
-  ['fill','board','todo'].forEach(function(x){
+  ['fill','board','todo','hist'].forEach(function(x){
     document.getElementById('wkt'+x.charAt(0).toUpperCase()+x.slice(1)).classList.toggle('on',x===t);
   });
   var body=document.getElementById('wkBody');
@@ -16470,6 +16471,7 @@ function wkTab(t,keep){
     else{cb.hidden=false;cb.textContent='未列入周报链'+(ME.role==='admin'?'（管理员全景）':'')}
     if(t==='fill')wkRenderFill(body,info,keep);
     else if(t==='board')wkRenderBoard(body);
+    else if(t==='hist')wkRenderHist(body);
     else wkRenderTodo(body);
   }).catch(function(e){body.innerHTML='<div class="wk-sec">加载失败：'+wkEsc(e.message||e)+'</div>'});
 }
@@ -16730,6 +16732,48 @@ function wkRemindDo(targets){
   api('/api/weekly/remind',{method:'POST',body:JSON.stringify({week:WK.week,targets:targets})}).then(function(r){
     toast('已催促 '+r.sent.length+' 人'+(r.skipped.length?'；'+r.skipped.length+' 人 24h 内已催过（跳过）':''));
   }).catch(function(e){toast(e.message||'催促失败')});
+}
+/* ---------- 历史周报（T-250j）：我的跨周提交记录，可回看每周内容 ---------- */
+var WK_ROLES={member:'组员',group_leader:'组长',dept_clerk:'部门文书',dept_head:'部门长',
+              center_clerk:'中心文书',gm:'总经理',center_head:'中心负责人'};
+function wkRenderHist(body){
+  api('/api/weekly/history').then(function(r){
+    var rs=r.reports||[];
+    var h='<div class="wk-sec"><h4>🗂️ 我的周报历史</h4>';
+    if(!rs.length)h+='<div class="wk-hint">暂无周报记录——提交后可在此回看每周提交的周报</div>';
+    rs.forEach(function(x,i){
+      var st=WK_ST[x.status]||WK_ST.draft;
+      h+='<div class="wk-child"><b>'+wkEsc(x.week)+'</b><span class="wk-badge">'+wkEsc(WK_ROLES[x.role_key]||'')+'</span>'
+        +wkStBadge(x.status)
+        +'<span class="wk-hint">提交：'+wkEsc((x.submitted_at||'—').slice(0,16))+'</span>'
+        +'<span style="flex:1"></span>'
+        +'<button class="wk-btn" onclick="wkHistView('+i+')">查看内容</button></div>'
+        +'<div id="whv_'+i+'"></div>';
+    });
+    h+='</div>';
+    WK._hist=rs;
+    body.innerHTML=h;
+  }).catch(function(e){body.innerHTML='<div class="wk-sec">加载失败：'+wkEsc(e.message||e)+'</div>'});
+}
+function wkHistView(i){
+  var el=document.getElementById('whv_'+i);
+  if(!el)return;
+  if(el.innerHTML){el.innerHTML='';return}
+  var x=WK._hist[i];
+  api('/api/weekly/view?week='+encodeURIComponent(x.week)+'&target='+encodeURIComponent(ME.username)).then(function(r){
+    var it=(r.items||[]).map(function(row){
+      return '<tr><td>'+wkEsc(row.category)+'</td><td>'+wkEsc(row.board)+'</td><td>'+wkEsc(row.item)+'</td><td>'+wkEsc(row.progress)+'</td>'
+        +'<td style="text-align:center">'+(row.src_card?'<span class="wk-jump" title="打开事项详情（工作台）" onclick="wkOpenCard(\''+wkEsc(row.src_card)+'\')">🔗</span>':'<span style="color:var(--text3)">—</span>')+'</td></tr>';
+    }).join('');
+    var fl=(r.flows||[]).filter(function(f){return f.action!=='edit';})
+      .map(function(f){return '<div class="wk-hint">'+wkEsc(f.created_at)+' · '+wkEsc(f.reviewer)+' · '
+        +({approve:'审核通过',reject:'驳回',unreview:'反审核打回'}[f.action]||f.action)
+        +(f.comment?'（'+wkEsc(f.comment)+'）':'')+'</div>';}).join('');
+    el.innerHTML='<div class="wk-view"><table class="wk-tbl"><tr><th>类别</th><th>板块</th><th>事项</th><th>每周进展</th><th style="width:44px">事项</th></tr>'+it+'</table>'
+      +(r.report.extras?'<div style="margin-top:6px"><b>附加说明：</b>'+wkEsc(r.report.extras)+'</div>':'')
+      +(fl?'<div style="margin-top:8px"><b>审核留痕：</b>'+fl+'</div>':'')
+      +'</div>';
+  }).catch(function(e){el.innerHTML='<div class="wk-view">'+wkEsc(e.message||'查看失败')+'</div>'});
 }
 /* ---------- 待办 ---------- */
 function wkRenderTodo(body,info){

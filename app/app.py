@@ -11933,17 +11933,17 @@ def weekly_submit(req: WeeklySaveReq, username: str = Depends(require_auth), req
 
 @app.get('/api/weekly/view')
 def weekly_view(week: str = '', target: str = '', username: str = Depends(require_auth)):
-    """上级查看下级提交的周报内容（快照只读）"""
+    """查看周报内容（快照只读）：审核人看下级；**本人看自己**（T-250j 历史周报）；管理员任意"""
     week = _wk_norm_week(week or _wk_default_week())
     rep = _wk_report_of(week, target)
     if not rep:
         raise HTTPException(404, '该成员本周暂无周报')
-    if not is_admin(username):
+    if not is_admin(username) and target != username:
         ctx = _weekly_context(username)
         tctx = _weekly_context(target)
         if not ctx or not tctx or not tctx.get('reviewer') or tctx['reviewer']['account'] != username:
             raise HTTPException(403, '您不是该成员的周报审核人，无权查看')
-    items = [dict(r) for r in dbq('SELECT seq, category, board, item, progress FROM weekly_report_items'
+    items = [dict(r) for r in dbq('SELECT seq, category, board, item, progress, src_card FROM weekly_report_items'
                                   ' WHERE report_id=? ORDER BY seq', (rep['id'],))]
     flows = [dict(r) for r in dbq('SELECT reviewer, action, comment, created_at FROM weekly_report_flows'
                                   ' WHERE report_id=? ORDER BY id DESC LIMIT 10', (rep['id'],))]
@@ -12007,7 +12007,7 @@ def weekly_board(week: str = '', username: str = Depends(require_auth)):
 
 @app.post('/api/weekly/remind')
 def weekly_remind(req: WeeklyRemindReq, username: str = Depends(require_auth), request: Request = None):
-    """催促未填报的下级（同一周同一人 24h 内只发一次，防轰炸）"""
+    """催促未填报的下级（同一周同一人 **半小时** 内只发一次，防轰炸——T-250j 用户口径）"""
     week = _wk_norm_week(req.week or _wk_default_week())
     sent, skipped = [], []
     for t in req.targets or []:
@@ -12015,8 +12015,8 @@ def weekly_remind(req: WeeklyRemindReq, username: str = Depends(require_auth), r
         if r and r[0]['last_at']:
             try:
                 el = (datetime.now() - datetime.strptime(r[0]['last_at'], '%Y-%m-%d %H:%M')).total_seconds()
-                if el < 86400:
-                    skipped.append({'account': t, 'reason': '24小时内已催促过'})
+                if el < 1800:
+                    skipped.append({'account': t, 'reason': '半小时内已催促过'})
                     continue
             except ValueError:
                 pass
@@ -12031,6 +12031,14 @@ def weekly_remind(req: WeeklyRemindReq, username: str = Depends(require_auth), r
         sent.append(t)
     audit_log(username, client_ip(request), 'weekly_remind', week, f'催促 {len(sent)} 人')
     return {'ok': True, 'sent': sent, 'skipped': skipped}
+
+
+@app.get('/api/weekly/history')
+def weekly_history(username: str = Depends(require_auth)):
+    """我的全部周报（跨周历史）—— T-250j：提交后可回看每周提交的周报"""
+    rows = [dict(r) for r in dbq('''SELECT week, level, role_key, status, extras, submitted_at, updated_at
+                                    FROM weekly_reports WHERE username=? ORDER BY id DESC''', (username,))]
+    return {'reports': rows}
 
 
 @app.get('/api/weekly/todos')
