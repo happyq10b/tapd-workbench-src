@@ -1454,7 +1454,11 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-sec{background:#fff;border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px;margin-bottom:14px}
 .wk-sec h4{font-size:13.5px;color:var(--text);margin-bottom:8px}
 .wk-hint{font-size:12px;color:var(--text3);margin-top:6px}
-.wk-cat{font-size:12.5px;font-weight:600;color:#2563eb;background:#eef3fb;border:1px solid #c9dbf5;border-radius:var(--radius-sm);padding:3px 10px;margin:10px 0 6px;display:inline-block}
+.wk-cat{font-size:12.5px;font-weight:600;color:#2563eb;background:#eef3fb;border:1px solid #c9dbf5;border-radius:var(--radius-sm);padding:3px 10px;margin:10px 0 6px;display:inline-block;cursor:pointer;user-select:none}
+.wk-cat:hover{border-color:#2563eb;background:#e3edfa}
+.wk-foldico{display:inline-block;width:12px;font-size:10px;color:#5b83c4}
+.wk-addline{margin:-2px 0 10px}
+.wk-catwrap.folded .wk-tbl,.wk-catwrap.folded .wk-addline{display:none}
 .wk-tbl{width:100%;border-collapse:collapse;font-size:12.5px}
 .wk-tbl th{background:#f4f6fa;color:var(--text2);padding:6px 8px;border:1px solid var(--border);text-align:left;font-weight:600}
 .wk-tbl td{padding:4px 6px;border:1px solid var(--border)}
@@ -16450,7 +16454,7 @@ function clampAllPersonBoxes(root){
 
 // ==================== 周报集成（T-250） ====================
 // 全屏独立视图，与事项工作台零耦合：WK* 命名空间，不触碰看板/事项任何渲染逻辑。
-var WK={week:'',info:null,tab:'fill',rows:[],extras:'',viewAcc:'',seq:0,asmSel:{},asmDone:false};
+var WK={week:'',info:null,tab:'fill',rows:[],extras:'',viewAcc:'',seq:0,asmSel:{},asmDone:false,fold:{}};
 var WK_CATS=['年度重点工作','业财融合工作','财务数智化工作','其他重点工作','文化及团队建设'];
 var WK_ST={draft:['⬜ 未提交',0],submitted:['📨 已提交',1],reviewed:['✅ 已审核',2],archived:['🔒 已归档',3]};
 function wkEsc(s){return esc(String(s==null?'':s));}
@@ -16581,7 +16585,10 @@ function wkRowsHtml(){
   WK.rows.forEach(function(r,i){(cats[r.category]=cats[r.category]||[]).push({r:r,i:i})});
   var h='';
   WK_CATS.forEach(function(cat){
-    h+='<div class="wk-cat">'+wkEsc(cat)+'</div><table class="wk-tbl"><tr><th style="width:16%">板块</th><th style="width:26%">事项</th><th>每周进展</th>'+(hasSrc?'<th style="width:70px">来源</th>':'')+'<th style="width:44px">事项</th><th style="width:30px"></th></tr>';
+    var folded=!!WK.fold[cat];   // T-250p：类别折叠态（重渲染保留）
+    h+='<div class="wk-catwrap'+(folded?' folded':'')+'">'
+      +'<div class="wk-cat" onclick="wkToggleCat(\''+cat+'\')" title="点击折叠 / 展开该类别"><span class="wk-foldico">'+(folded?'▸':'▾')+'</span>'+wkEsc(cat)+(folded?'　·　'+(cats[cat]||[]).length+' 行（已折叠）':'')+'</div>'
+      +'<table class="wk-tbl"><tr><th style="width:16%">板块</th><th style="width:26%">事项</th><th>每周进展</th>'+(hasSrc?'<th style="width:70px">来源</th>':'')+'<th style="width:44px">事项</th><th style="width:30px"></th></tr>';
     (cats[cat]||[]).forEach(function(e){
       var r=e.r;
       h+='<tr><td><input value="'+wkEsc(r.board)+'" onchange="wkSetField('+e.i+',\'board\',this.value)"></td>'
@@ -16592,9 +16599,14 @@ function wkRowsHtml(){
         +'<td style="text-align:center">'+(r.src_card?'<span class="wk-jump" title="打开事项详情（工作台）" onclick="wkOpenCard(\''+wkEsc(r.src_card)+'\')">🔗</span>':'<span style="color:var(--text3)">—</span>')+'</td>'
         +'<td><span class="wk-rowdel" title="删除此行（可撤回）" onclick="wkDelRow('+e.i+')">✕</span></td></tr>';
     });
-    h+='</table><span class="wk-add" onclick="wkAddRow(\''+cat+'\')">＋手工增加</span>';
+    h+='</table><div class="wk-addline"><span class="wk-add" onclick="wkAddRow(\''+cat+'\')">＋手工增加</span></div></div>';
   });
   return h;
+}
+/* T-250p：折叠 / 展开某类别（wk-catwrap.folded 由 CSS 隐藏表格与加行入口） */
+function wkToggleCat(cat){
+  WK.fold[cat]=!WK.fold[cat];
+  wkRefreshRows();
 }
 /* T-250o2：集成完全手动——先勾选下级（仅✅已审核可勾），单击按钮才执行 */
 function _wkItemRow(x){return {category:x.category,board:x.board,item:x.item,progress:x.progress,src_card:x.src_card||'',src_name:x.src_name||''}}
