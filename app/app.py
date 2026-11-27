@@ -11875,7 +11875,8 @@ def weekly_pull(week: str = '', username: str = Depends(require_auth)):
         out.append({'category': r['category'] or '其他重点工作', 'board': r['board'],
                     'column_name': r['column_name'], 'item': r['item'],
                     'progress': pr[0]['content'] if pr else '',
-                    'src_card': r['card_id']})   # T-250d：来源 id 仅作跳转导航（快照仍零回写）
+                    'src_card': r['card_id'],          # T-250d：来源 id 仅作跳转导航（快照仍零回写）
+                    'src_name': nm})                   # T-250t：拉取行来源=本人姓名
     out.sort(key=lambda x: (x['category'], x['board'], x['item']))
     return {'week': week, 'rows': out, 'snapshot': True,
             'note': '仅拉取您作为负责人的事项；快照副本的修改不会同步回事项工作台'}

@@ -16633,9 +16633,24 @@ function _wkItemRow(x){return {category:x.category,board:x.board,item:x.item,pro
 function wkAsmSel(acc,on){WK.asmSel[acc]=on}
 function wkAsmBtns(){
   var c=document.getElementById('wkAsmClearBtn');
-  if(c)c.hidden=!WK.rows.some(function(x){return x.src_name});              // 有集成行才显示【清空集成】
+  if(c)c.hidden=!WK.rows.some(_wkIsAsmRow);      // 有集成行才显示【清空集成】
   var p=document.getElementById('wkPullClearBtn');
-  if(p)p.hidden=!WK.rows.some(function(x){return x.src_card&&!x.src_name}); // 有拉取行才显示【剔除拉取】
+  if(p)p.hidden=!WK.rows.some(_wkIsPullRow);     // 有拉取行才显示【剔除拉取】
+}
+/* T-250t：拉取行=有事项链接且来源为本人（或旧数据无来源）；集成行=来源为下级他人 */
+function _wkMyNameList(){
+  var out=[];
+  if(typeof bcMemberName==='function'){var n=bcMemberName(ME.username||'');if(n)out.push(n);}
+  if(ME.display_name&&out.indexOf(ME.display_name)<0)out.push(ME.display_name);
+  return out;
+}
+function _wkIsPullRow(x){
+  if(!x.src_card)return false;
+  if(!x.src_name)return true;                    // 旧数据：拉取行无来源标注
+  return _wkMyNameList().indexOf(x.src_name)>=0;
+}
+function _wkIsAsmRow(x){
+  return !!x.src_name&&!_wkIsPullRow(x);
 }
 function _wkAsmClearSel(){
   WK.asmSel={};                                                  // T-250q：集成/追加后清空勾选框
@@ -16671,21 +16686,21 @@ function wkAssemble(){
 }
 /* T-250q：清空集成——剔除全部集成行（本级行与拉取行保留，撤回栈保护） */
 function wkAsmClear(){
-  var n=WK.rows.filter(function(x){return x.src_name}).length;
+  var n=WK.rows.filter(_wkIsAsmRow).length;
   if(!n){toast('当前表格中没有集成数据');return}
   if(!confirm('确定清空全部集成数据（共 '+n+' 行）？\n本级行与拉取行保留；可用撤回恢复。'))return;
   wkPushHist();
-  WK.rows=WK.rows.filter(function(x){return !x.src_name});
+  WK.rows=WK.rows.filter(function(x){return !_wkIsAsmRow(x)});
   wkRefreshRows();
   toast('已清空 '+n+' 行集成数据（可撤回）');
 }
-/* T-250s：剔除拉取——仅移除拉取产生的行（有 src_card 且无来源人），集成数据与本级行保留 */
+/* T-250s：剔除拉取——仅移除拉取产生的行（来源=本人），集成数据与本级行保留 */
 function wkAsmClearPull(){
-  var n=WK.rows.filter(function(x){return x.src_card&&!x.src_name}).length;
+  var n=WK.rows.filter(_wkIsPullRow).length;
   if(!n){toast('当前表格中没有拉取产生的数据');return}
   if(!confirm('确定剔除全部拉取数据（共 '+n+' 行）？\n集成数据与本级行保留；可用撤回恢复。'))return;
   wkPushHist();
-  WK.rows=WK.rows.filter(function(x){return !(x.src_card&&!x.src_name)});
+  WK.rows=WK.rows.filter(function(x){return !_wkIsPullRow(x)});
   wkRefreshRows();
   toast('已剔除 '+n+' 行拉取数据（可撤回）');
 }
