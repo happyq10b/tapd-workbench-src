@@ -1466,6 +1466,8 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-tbl input:focus{border-color:#9db8e8;background:#fff;outline:none}
 .wk-tbl textarea{width:100%;border:1px solid transparent;background:transparent;padding:4px 6px;font-size:12.5px;color:var(--text);border-radius:4px;min-height:34px;resize:vertical;font-family:inherit}
 .wk-tbl textarea:focus{border-color:#9db8e8;background:#fff;outline:none}
+.wk-linkdel{color:var(--text3);cursor:pointer;font-size:10px;margin-left:3px;vertical-align:middle}
+.wk-linkdel:hover{color:var(--danger)}
 .wk-rowdel{color:var(--danger);cursor:pointer;font-size:12px;padding:0 4px}
 .wk-jump{cursor:pointer;font-size:14px;color:#2563eb}
 .wk-jump:hover{opacity:.7}
@@ -16555,7 +16557,7 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
       +'<button class="wk-btn d" id="wkAsmClearBtn" hidden onclick="wkAsmClear()" title="清空全部集成数据，回退到集成前（本级手工/拉取行保留，可撤回）">🗑 清空当前</button>'
       +'<button class="wk-btn" id="wkUndoBtn" onclick="wkUndo()" title="撤回上一步行级操作（Ctrl+Z）">⟲ 撤回</button>'
       +'<button class="wk-btn" id="wkRedoBtn" onclick="wkRedo()" title="前进（Ctrl+Y）">⏭ 前进</button>'
-      +'<span class="wk-hint" style="margin-left:6px">先勾选下级（仅✅已审核可勾选）→ 点【集成】拼接进表格；【追加集成】保存草稿后可用、不覆盖已有内容；【✂️ 剔除集成】按人移除已集成行</span></div>';
+      +'</div>';
     h+='<div id="wkChildrenBrief"></div>';
     h+='<div id="wkRows">'+wkRowsHtml()+'</div>';
     h+='<div style="margin-top:8px"><b style="font-size:12.5px">本级附加说明</b><textarea id="wkExtras" class="wk-tbl" style="width:100%;min-height:56px;border:1px solid var(--border);margin-top:4px" placeholder="本周重点工作 / 风险与协调事项…">'+wkEsc(info.my?info.my.extras:'')+'</textarea></div>';
@@ -16595,14 +16597,29 @@ function wkRowsHtml(){
       h+='<tr><td><input value="'+wkEsc(r.board)+'" onchange="wkSetField('+e.i+',\'board\',this.value)"></td>'
         +'<td><input value="'+wkEsc(r.item)+'" onchange="wkSetField('+e.i+',\'item\',this.value)"></td>'
         +'<td><textarea onchange="wkSetField('+e.i+',\'progress\',this.value)">'+wkEsc(r.progress)+'</textarea></td>'
-        +(hasSrc?'<td style="text-align:center">'+(r.src_name?'<span class="wk-badge" title="该行来自下级「'+wkEsc(r.src_name)+'」的周报">'+wkEsc(r.src_name)+'</span>':'<span style="color:var(--text3)">—</span>')+'</td>':'')
-        /* T-250i：末列跳转来源事项（仅拉取行有 src_card；手工行无来源显示 —） */
-        +'<td style="text-align:center">'+(r.src_card?'<span class="wk-jump" title="打开事项详情（工作台）" onclick="wkOpenCard(\''+wkEsc(r.src_card)+'\')">🔗</span>':'<span style="color:var(--text3)">—</span>')+'</td>'
+        +(hasSrc?'<td style="text-align:center">'+(r.src_name?'<span class="wk-badge" style="cursor:pointer" title="点击修改 / 清除来源标注（清空=本级行）" onclick="wkEditSrc('+e.i+')">'+wkEsc(r.src_name)+'</span>':'<span style="color:var(--text3);cursor:pointer" title="点击设置来源标注" onclick="wkEditSrc('+e.i+')">—</span>')+'</td>':'')
+        /* T-250i：末列跳转来源事项（仅拉取行有 src_card；手工行无来源显示 —）；T-250r：链接可移除 */
+        +'<td style="text-align:center">'+(r.src_card?'<span class="wk-jump" title="打开事项详情（工作台）" onclick="wkOpenCard(\''+wkEsc(r.src_card)+'\')">🔗</span><span class="wk-linkdel" title="移除事项链接" onclick="wkDelLink('+e.i+')">✕</span>':'<span style="color:var(--text3)">—</span>')+'</td>'
         +'<td><span class="wk-rowdel" title="删除此行（可撤回）" onclick="wkDelRow('+e.i+')">✕</span></td></tr>';
     });
     h+='</table><div class="wk-addline"><span class="wk-add" onclick="wkAddRow(\''+cat+'\')">＋手工增加</span></div></div>';
   });
   return h;
+}
+/* T-250r：来源标注可删改（prompt 编辑；清空 = 本级行），事项链接可移除（撤回栈保护） */
+function wkEditSrc(i){
+  if(!WK.rows[i])return;
+  var cur=WK.rows[i].src_name||'';
+  var v=prompt('来源人标注（清空 = 该行按本级内容处理）：', cur);
+  if(v===null)return;
+  wkSetField(i,'src_name',v.trim());
+  wkRefreshRows();                               // hasSrc 列可能增减，需重绘
+}
+function wkDelLink(i){
+  if(!WK.rows[i]||!WK.rows[i].src_card)return;
+  wkSetField(i,'src_card','');
+  wkRefreshRows();
+  toast('已移除该行的事项链接（可撤回）');
 }
 /* T-250p：折叠 / 展开某类别（wk-catwrap.folded 由 CSS 隐藏表格与加行入口） */
 function wkToggleCat(cat){

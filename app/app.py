@@ -11914,7 +11914,7 @@ def weekly_assemble(week: str = '', accounts: str = '', username: str = Depends(
                          'src_card': r['src_card'] or '', 'src_name': r['src_name'] or c['name']})
             n += 1
         sources.append({'account': c['account'], 'name': c['name'], 'status': c['status'], 'rows': n})
-    rows.sort(key=lambda x: (order.get(x['category'], 9), x['src_name'], x['board'], x['item']))
+    rows.sort(key=lambda x: (order.get(x['category'], 9), x['board'], x['item'], x['src_name']))
     return {'week': week, 'rows': rows, 'sources': sources, 'pend': pend,
             'note': '已按类别与来源人排序拼接到编辑表格，可增删改后保存/提交为本级周报'}
 
