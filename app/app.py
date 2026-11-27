@@ -5615,9 +5615,12 @@ def get_messages(username: str = Depends(require_auth)):
         if r['name'] and r['name'] not in names:
             names.append(r['name'])
     marks = ','.join('?' * len(names))
-    msgs = dbq(f'''SELECT id, receiver, sender, card_id, kind, content, read_at, created_at
-                    FROM messages WHERE receiver IN ({marks}) ORDER BY id DESC LIMIT 200''', tuple(names))
-    unread = dbq(f'SELECT COUNT(*) c FROM messages WHERE receiver IN ({marks}) AND read_at=\'\'', tuple(names))
+    msgs = dbq(f'''SELECT g.id, g.receiver, g.sender, g.card_id, g.kind, g.content, g.read_at, g.created_at,
+                          IFNULL(m.name, g.sender) AS sender_name
+                    FROM messages g
+                    LEFT JOIN team_members m ON m.account = g.sender
+                    WHERE g.receiver IN ({marks}) ORDER BY g.id DESC LIMIT 200''', tuple(names))
+    unread = dbq(f'SELECT COUNT(*) c FROM messages g WHERE g.receiver IN ({marks}) AND read_at=\'\'', tuple(names))
     return {'messages': [dict(r) for r in msgs], 'unread': unread[0]['c'] if unread else 0}
 
 @app.post('/api/messages/{mid}/read')
@@ -11861,9 +11864,10 @@ def _wk_replace_items(rid, content):
              (it.get('src_card') or it.get('card_id') or '')[:80]))
 
 
-def _wk_notify(receiver, sender, kind, content):
+def _wk_notify(receiver, sender, kind, week, content):
+    """站内通知；week 存入 card_id 字段（消息点击按 kind 跳转周报对应界面）"""
     dbe('INSERT INTO messages (receiver, sender, card_id, kind, content) VALUES (?,?,?,?,?)',
-        (receiver, sender, '', kind, content))
+        (receiver, sender, week or '', kind, content))
 
 
 @app.get('/api/weekly/info')
@@ -11935,13 +11939,16 @@ def weekly_save(req: WeeklySaveReq, username: str = Depends(require_auth), reque
     if not ctx and not is_admin(username):
         raise HTTPException(403, '您暂未列入周报链（无架构任命），请联系管理员')
     my = _wk_report_of(week, username)
-    if my and my['status'] in ('submitted', 'reviewed', 'archived'):
-        raise HTTPException(409, '本周周报已提交，如需修改请联系上级驳回')
-    rid = _wk_upsert_report(week, username, ctx, 'draft')
+    if my and my['status'] in ('reviewed', 'archived'):
+        raise HTTPException(409, '周报已审核，如需修改请联系上级反审核打回')
+    # T-250e：submitted（上级未审核）也允许保存——覆盖原内容，保持待审核态
+    st = 'submitted' if (my and my['status'] == 'submitted') else 'draft'
+    rid = _wk_upsert_report(week, username, ctx, st)
     _wk_replace_items(rid, req.content)
     dbe('UPDATE weekly_reports SET extras=?, updated_at=? WHERE id=?', (req.extras or '', _wk_now(), rid))
-    audit_log(username, client_ip(request), 'weekly_save', week, f'保存周报草稿（{len(req.content or [])} 行）')
-    return {'ok': True, 'report_id': rid}
+    audit_log(username, client_ip(request), 'weekly_save', week,
+              f'保存周报（状态 {st}，{len(req.content or [])} 行）' + ('，覆盖已提交内容' if st == 'submitted' else ''))
+    return {'ok': True, 'report_id': rid, 'status': st}
 
 
 @app.post('/api/weekly/submit')
@@ -11951,12 +11958,16 @@ def weekly_submit(req: WeeklySaveReq, username: str = Depends(require_auth), req
     if not ctx:
         raise HTTPException(403, '您暂未列入周报链（无架构任命），请联系管理员')
     my = _wk_report_of(week, username)
-    if my and my['status'] in ('submitted', 'reviewed', 'archived'):
-        raise HTTPException(409, '本周周报已提交，请勿重复提交')
+    if my and my['status'] in ('reviewed', 'archived'):
+        raise HTTPException(409, '周报已审核，如需修改请联系上级反审核打回')
+    # T-250e：上级未审核（submitted）→ 下级可重新提交并覆盖原内容
+    resub = bool(my and my['status'] == 'submitted')
     children = _wk_children(username, ctx, week)
-    pend = [c['name'] for c in children if c['is_chain'] and c['status'] not in ('submitted', 'reviewed', 'archived')]
+    pend = [c for c in children if c['is_chain'] and c['status'] not in ('submitted', 'reviewed', 'archived')]
     if pend:
-        raise HTTPException(409, '以下下级尚未提交周报，无法上推：' + '、'.join(pend[:8]))
+        names = '、'.join(c['name'] for c in pend[:8])
+        more = ' 等 %d 人' % len(pend) if len(pend) > 8 else ''
+        raise HTTPException(409, '以下下级尚未提交周报，无法上推（可一键催促）：' + names + more)
     status = 'archived' if ctx['level'] >= 7 else 'submitted'
     rid = _wk_upsert_report(week, username, ctx, status)
     _wk_replace_items(rid, req.content)
@@ -11964,11 +11975,13 @@ def weekly_submit(req: WeeklySaveReq, username: str = Depends(require_auth), req
         (req.extras or '', _wk_now(), _wk_now(), rid))
     if ctx.get('reviewer'):
         rv = ctx['reviewer']
-        _wk_notify(rv['account'], username, 'weekly_submit',
-                   f'{_wk_member_name(username)} 已提交 {week} 周报（{_WEEKLY_ROLE_NAME.get(ctx["role_key"], "")}），待您审核')
+        _wk_notify(rv['account'], username, 'weekly_submit', week,
+                   (f'{_wk_member_name(username)} 重新提交了 {week} 周报（{_WEEKLY_ROLE_NAME.get(ctx["role_key"], "")}，内容已覆盖原稿），待您审核'
+                    if resub else
+                    f'{_wk_member_name(username)} 已提交 {week} 周报（{_WEEKLY_ROLE_NAME.get(ctx["role_key"], "")}），待您审核'))
     audit_log(username, client_ip(request), 'weekly_submit', week,
-              f'提交周报（层级 {ctx["level"]}，状态 {status}）')
-    return {'ok': True, 'status': status}
+              f'{"重新" if resub else ""}提交周报（层级 {ctx["level"]}，状态 {status}）')
+    return {'ok': True, 'status': status, 'resubmitted': resub}
 
 
 @app.get('/api/weekly/view')
@@ -11994,23 +12007,37 @@ def weekly_view(week: str = '', target: str = '', username: str = Depends(requir
 def weekly_review(req: WeeklyReviewReq, username: str = Depends(require_auth), request: Request = None):
     week = _wk_norm_week(req.week or _wk_default_week())
     rep = _wk_report_of(week, req.target)
-    if not rep or rep['status'] != 'submitted':
-        raise HTTPException(409, '该成员本周无待审核的周报')
     tctx = _weekly_context(req.target)
     if not is_admin(username):
         ctx = _weekly_context(username)
         if not tctx or not tctx.get('reviewer') or tctx['reviewer']['account'] != username:
             raise HTTPException(403, '您不是该成员的周报审核人')
-    action = req.action if req.action in ('approve', 'reject') else None
+    action = req.action if req.action in ('approve', 'reject', 'unreview') else None
     if not action:
-        raise HTTPException(400, 'action 应为 approve / reject')
-    new_status = 'reviewed' if action == 'approve' else 'draft'
+        raise HTTPException(400, 'action 应为 approve / reject / unreview')
+    # 状态机（T-250e）：submitted → approve(reviewed)/reject(draft)；reviewed → unreview(draft 打回)
+    if action == 'unreview':
+        if rep['status'] != 'reviewed':
+            raise HTTPException(409, '该周报尚未审核，无需反审核（未审核的周报请用「驳回」）')
+        new_status = 'draft'
+    elif rep['status'] != 'submitted':
+        raise HTTPException(409, '该成员本周无待审核的周报' +
+                            ('；如需撤回已审核的周报请用「反审核」' if rep['status'] == 'reviewed' else ''))
+    else:
+        new_status = 'reviewed' if action == 'approve' else 'draft'
     dbe('UPDATE weekly_reports SET status=?, updated_at=? WHERE id=?', (new_status, _wk_now(), rep['id']))
     dbe('INSERT INTO weekly_report_flows (report_id, reviewer, action, comment) VALUES (?,?,?,?)',
         (rep['id'], username, action, req.comment or ''))
-    _wk_notify(req.target, username, 'weekly_reject' if action == 'reject' else 'weekly_approve',
-               (f'{_wk_member_name(username)} 驳回了您的 {week} 周报：{req.comment}' if action == 'reject'
-                else f'{_wk_member_name(username)} 已审核通过您的 {week} 周报'))
+    if action == 'approve':
+        _wk_notify(req.target, username, 'weekly_approve', week,
+                   f'{_wk_member_name(username)} 已审核通过您的 {week} 周报')
+    elif action == 'reject':
+        _wk_notify(req.target, username, 'weekly_reject', week,
+                   f'{_wk_member_name(username)} 驳回了您的 {week} 周报：{req.comment or "请修改后重新提交"}')
+    else:
+        _wk_notify(req.target, username, 'weekly_unreview', week,
+                   f'{_wk_member_name(username)} 反审核并打回了您的 {week} 周报'
+                   + (f'：{req.comment}' if req.comment else '，请修改后重新提交'))
     audit_log(username, client_ip(request), 'weekly_review', week,
               f'{action} {req.target} 的周报' + (f'：{req.comment}' if req.comment else ''))
     return {'ok': True, 'status': new_status}
@@ -12046,7 +12073,8 @@ def weekly_remind(req: WeeklyRemindReq, username: str = Depends(require_auth), r
                     continue
             except ValueError:
                 pass
-        _wk_notify(t, username, 'weekly_remind', f'{_wk_member_name(username)} 催促您尽快提交 {week} 周报')
+        _wk_notify(t, username, 'weekly_remind', week,
+                   f'{_wk_member_name(username)} 催促您尽快提交 {week} 周报')
         if r:
             dbe('UPDATE weekly_report_reminds SET count=count+1, last_at=? WHERE week=? AND target=?',
                 (_wk_now(), week, t))

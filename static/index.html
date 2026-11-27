@@ -3721,15 +3721,20 @@ function renderMsgList(list){
   }
   box.innerHTML=list.map(m=>{
     const unread=!m.read_at;
+    // T-250e：抬头显示姓名（后端 sender_name；未绑定回退账号）；周报类消息专属标题
+    const _sname=m.sender_name||((typeof bcMemberName==='function')?(bcMemberName(m.sender||'')||m.sender||'系统'):(m.sender||'系统'));
     const title=m.kind==='mention'
       ?`<b>${esc(m.sender||'系统')}</b> 提及了你`
-      :`<b>${esc(m.sender||'系统')}</b> 的消息`;
-    return `<div class="msg-item ${unread?'unread':'read'}" data-id="${m.id}" data-card="${esc(m.card_id||'')}" title="${unread?'未读 · 点击查看并标记已读':'点击查看详情'}">
+      :(m.kind&&m.kind.indexOf('weekly_')===0
+        ?`<b>${esc(_sname)}</b> · 周报`
+        :`<b>${esc(_sname)}</b> 的消息`);
+    const weekly=m.kind&&m.kind.indexOf('weekly_')===0;
+    return `<div class="msg-item ${unread?'unread':'read'}" data-id="${m.id}" data-card="${esc(m.card_id||'')}" data-kind="${esc(m.kind||'')}" title="${unread?'未读 · 点击查看并标记已读':(weekly?'点击进入周报对应界面':'点击查看详情')}">
       <span class="msg-dot"></span>
       <div class="mi-body">
         <div class="mi-title">${title}</div>
         <div class="mi-text">${esc(m.content||'')}</div>
-        <div class="mi-meta">${esc(m.created_at||'')}${m.card_id?' · 点击跳转对应事项':''}</div>
+        <div class="mi-meta">${esc(m.created_at||'')}${weekly?' · 点击进入周报':(m.card_id&&!weekly?' · 点击跳转对应事项':'')}</div>
       </div>
     </div>`;
   }).join('');
@@ -3738,12 +3743,25 @@ function renderMsgList(list){
 async function openMessage(id){
   const el=document.querySelector(`.msg-item[data-id="${id}"]`);
   const cardId=el?el.getAttribute('data-card'):'';
+  const kind=el?el.getAttribute('data-kind'):'';
   try{await api('/api/messages/'+id+'/read',{method:'POST'})}catch(e){}
   await refreshMessages();
   if(MSG_LOADED){
     const box=document.getElementById('msgList');
     const row=box.querySelector(`.msg-item[data-id="${id}"]`);
     if(row)row.classList.remove('unread');
+  }
+  // T-250e：周报类消息 → 进入周报对应界面（week 存于 card_id 字段）
+  if(kind&&kind.indexOf('weekly_')===0){
+    closeMsgPanel();
+    switchPage('weekly');                          // openWeekly 填充周选项（此时才能设值）
+    if(cardId){                                    // 选项就绪后再设目标周
+      const sel=document.getElementById('wkWeek');
+      if(sel&&[...sel.options].some(o=>o.value===cardId)){sel.value=cardId;}
+      WK.week=cardId;
+    }
+    wkTab(kind==='weekly_submit'?'board':'fill');   // 提交类→审核者看状态看板；驳回/反审核/催促→填报（seq 守卫丢弃旧响应）
+    return;
   }
   if(cardId){
     closeMsgPanel();
@@ -16468,7 +16486,7 @@ function clampAllPersonBoxes(root){
 
 // ==================== 周报集成（T-250） ====================
 // 全屏独立视图，与事项工作台零耦合：WK* 命名空间，不触碰看板/事项任何渲染逻辑。
-var WK={week:'',info:null,tab:'fill',rows:[],extras:'',viewAcc:''};
+var WK={week:'',info:null,tab:'fill',rows:[],extras:'',viewAcc:'',seq:0};
 var WK_CATS=['年度重点工作','业财融合工作','财务数智化工作','其他重点工作','文化及团队建设'];
 var WK_ST={draft:['⬜ 未提交',0],submitted:['📨 已提交',1],reviewed:['✅ 已审核',2],archived:['🔒 已归档',3]};
 function wkEsc(s){return esc(String(s==null?'':s));}
@@ -16493,12 +16511,14 @@ function closeWeekly(){switchPage('workbench')}   // T-250c：✕ = 回到事项
 function wkReload(){WK.week=document.getElementById('wkWeek').value;wkTab(WK.tab,true)}
 function wkTab(t,keep){
   WK.tab=t;
+  var seq=++WK.seq;   // T-250e：请求序号守卫——消息跳转等场景双 fetch 时，过期响应丢弃
   ['fill','board','todo'].forEach(function(x){
     document.getElementById('wkt'+x.charAt(0).toUpperCase()+x.slice(1)).classList.toggle('on',x===t);
   });
   var body=document.getElementById('wkBody');
   body.innerHTML='<div style="color:var(--text3);font-size:13px;padding:20px">加载中…</div>';
   api('/api/weekly/info?week='+encodeURIComponent(WK.week)).then(function(info){
+    if(seq!==WK.seq)return;   // 已有更新的请求（如消息跳转指定了另一周）→ 本次丢弃
     WK.info=info;
     var cb=document.getElementById('wkCtxBadge');
     if(info.ctx){cb.hidden=false;cb.textContent='我的角色：'+info.ctx.role_name+'（层级 '+info.ctx.level+'）'}
@@ -16517,7 +16537,12 @@ function wkRenderFill(body,info,keep){
   var h='';
   if(info.reject)h+='<div class="wk-sec" style="border-color:#ffa39e;background:#fff1f0"><b style="color:var(--danger)">↩️ 上级驳回了您的周报</b><div style="font-size:12.5px;margin-top:4px">驳回意见：'+wkEsc(info.reject)+'</div></div>';
   if(info.ctx&&info.ctx.level>=2){
-    if(info.chain_pend&&info.chain_pend.length)h+='<div class="wk-sec" style="border-color:#ffe58f;background:#fffbe6"><b style="color:#d48806">⏳ 上推解锁前，以下下级尚未提交：'+wkEsc(info.chain_pend.join('、'))+'</b></div>';
+    if(info.chain_pend&&info.chain_pend.length){
+      var pendAcc=(info.children||[]).filter(function(c){return c.is_chain&&(c.status===''||c.status==='draft');}).map(function(c){return c.account;});
+      h+='<div class="wk-sec" style="border-color:#ffe58f;background:#fffbe6"><b style="color:#d48806">⏳ 上推解锁前，以下下级尚未提交：'+wkEsc(info.chain_pend.join('、'))+'</b>'
+        +(pendAcc.length?'<button class="wk-btn" style="margin-left:10px" onclick="wkRemindDo('+JSON.stringify(pendAcc).replace(/"/g,'&quot;')+')">🔔 一键催促</button>':'')
+        +'<div class="wk-hint">您不能代下级推进或代为填报；催促后将向其发送站内通知</div></div>';
+    }
     else h+='<div class="wk-sec" style="border-color:#b7eb8f;background:#f6ffed"><b style="color:#389e0d">✅ 下级周报已齐，可提交上推</b></div>';
   }
   h+='<div class="wk-sec"><h4>'+(info.ctx?('我的填报（'+info.ctx.role_name+'） → 提交给 '+
@@ -16538,10 +16563,21 @@ function wkRenderFill(body,info,keep){
     h+='<div style="margin-top:8px"><b style="font-size:12.5px">本级附加说明</b><textarea id="wkExtras" class="wk-tbl" style="width:100%;min-height:56px;border:1px solid var(--border);margin-top:4px" placeholder="本周重点工作 / 风险与协调事项…">'+wkEsc(info.my?info.my.extras:'')+'</textarea></div>';
   }
   if(info.ctx){
-    h+='<div style="margin-top:12px;display:flex;gap:8px">'
-      +(info.my&&info.my.status==='draft'?'':'<button class="wk-btn" onclick="wkSave()">💾 保存草稿</button>')
-      +'<button class="wk-btn p" onclick="wkSubmit()">📤 提交周报（上推）</button></div>';
-    h+='<div class="wk-hint">提交后进入 '+wkEsc(info.ctx.reviewer?info.ctx.reviewer.role_name:'归档')+' 环节；内容为独立周报，不影响事项工作台</div>';
+    var _st=info.my?info.my.status:'draft';
+    h+='<div style="margin-top:12px;display:flex;gap:8px">';
+    if(_st==='draft'||!info.my){
+      h+='<button class="wk-btn" onclick="wkSave()">💾 保存草稿</button>'
+        +'<button class="wk-btn p" onclick="wkSubmit()">📤 提交周报（上推）</button>';
+    }else if(_st==='submitted'){
+      // T-250e：上级未审核 → 可修改并重新提交（覆盖原内容）
+      h+='<button class="wk-btn" onclick="wkSave()">💾 保存修改</button>'
+        +'<button class="wk-btn p" onclick="wkSubmit()">🔄 重新提交（覆盖原内容）</button>';
+    }
+    h+='</div>';
+    if(_st==='submitted')h+='<div class="wk-hint">已提交待审核：上级审核前您可继续修改并「重新提交」覆盖原内容；审核通过后将锁定（需上级反审核才能修改）</div>';
+    else if(_st==='reviewed')h+='<div class="wk-hint">✅ 上级已审核通过，本周报已锁定；如需修改请联系上级「反审核打回」</div>';
+    else if(_st==='archived')h+='<div class="wk-hint">🔒 本周报已归档（不可修改）</div>';
+    else h+='<div class="wk-hint">提交后进入 '+wkEsc(info.ctx.reviewer?info.ctx.reviewer.role_name:'归档')+' 环节；内容为独立周报，不影响事项工作台</div>';
   }
   h+='</div>';
   body.innerHTML=h;
@@ -16607,13 +16643,24 @@ function wkViewChild(acc){
 function wkSave(){
   var ex=document.getElementById('wkExtras');
   api('/api/weekly/save',{method:'POST',body:JSON.stringify({week:WK.week,content:WK.rows,extras:ex?ex.value:''})})
-    .then(function(){toast('草稿已保存')}).catch(function(e){toast(e.message||'保存失败')});
+    .then(function(r){toast(r.status==='submitted'?'已保存修改（保持待审核，内容已覆盖）':'草稿已保存')}).catch(function(e){toast(e.message||'保存失败')});
 }
 function wkSubmit(){
   var ex=document.getElementById('wkExtras');
   api('/api/weekly/submit',{method:'POST',body:JSON.stringify({week:WK.week,content:WK.rows,extras:ex?ex.value:''})})
-    .then(function(r){toast(r.status==='archived'?'已提交并归档（链末）':'已提交，推送给上级审核');wkReload()})
+    .then(function(r){
+      toast(r.resubmitted?'已重新提交（覆盖原内容，待上级审核）':(r.status==='archived'?'已提交并归档（链末）':'已提交，推送给上级审核'));
+      wkReload();
+    })
     .catch(function(e){toast(e.message||'提交失败')});
+}
+function wkUnreview(acc){
+  // T-250e：反审核 → 打回草稿，对方可修改后重新提交
+  var cmt=prompt('反审核说明（可空，将随打回通知对方）：','');
+  if(cmt===null)return;
+  api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:WK.week,target:acc,action:'unreview',comment:cmt})})
+    .then(function(){toast('已反审核并打回，对方可修改后重新提交');wkReload()})
+    .catch(function(e){toast(e.message||'操作失败')});
 }
 function wkReview(acc,action){
   var c=document.getElementById('wkc_'+acc);
@@ -16634,6 +16681,7 @@ function wkRenderBoard(body){
         h+='<div class="wk-child"><b>'+wkEsc(c.name)+'</b><span class="wk-badge">'+wkEsc(c.role_name)+(c.is_chain?' · 我的下级':'')+'</span>'
           +wkStBadge(c.status)
           +(c.status==='submitted'?'<button class="wk-btn" onclick="wkViewChild(\''+wkEsc(c.account)+'\')">查看/审核</button><div id="wkv_'+wkEsc(c.account)+'" style="display:contents"></div>':'')
+          +(c.status==='reviewed'?'<button class="wk-btn" onclick="wkViewChild(\''+wkEsc(c.account)+'\')">查看内容</button><div id="wkv_'+wkEsc(c.account)+'" style="display:contents"></div><button class="wk-btn d" onclick="wkUnreview(\''+wkEsc(c.account)+'\')">↩ 反审核</button>':'')
           +'<span style="flex:1"></span>'
           +(c.status===''||c.status==='draft'?'<button class="wk-btn" onclick="wkRemind(\''+wkEsc(c.account)+'\')">🔔 催促</button>':'')
           +'</div>';
