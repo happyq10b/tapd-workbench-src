@@ -16533,7 +16533,7 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
   else if(info.ctx.level===1){
     if(!WK.rows.length&&info.items&&info.items.length){
       // T-250d：恢复已保存的快照行（含 src_card 跳转来源）；本次会话已拉取/编辑的行不覆盖
-      WK.rows=info.items.map(function(x){return {category:x.category,board:x.board,item:x.item,progress:x.progress,src_card:x.src_card||''};});
+      WK.rows=info.items.map(function(x){return {category:x.category,board:x.board,item:x.item,progress:x.progress,src_card:x.src_card||'',src_name:x.src_name||''};});
       wkHistReset();                  // T-250i：恢复初始态 → 清空历史栈
     }
     h+='<button class="wk-btn p" onclick="wkPull()">⬇️ 拉取本周板块事项（快照副本）</button>'
@@ -16542,8 +16542,18 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
       +'<span class="wk-hint" style="margin-left:10px">按所选周匹配您负责/参与的板块事项；拉取后可增删改，不会同步或回写原板块与事项</span>';
     h+='<div id="wkRows">'+wkRowsHtml(info.ctx.level)+'</div>';
   }else{
-    h+='<div class="wk-hint" style="margin-bottom:8px">本级模板：下级提交内容汇总（只读） + 本级附加说明。拉取快照仅组员层级提供。</div>';
+    if(!WK.rows.length&&info.items&&info.items.length){
+      // T-250o：上级已保存的行（含集成来源 src_name）也随 info 恢复
+      WK.rows=info.items.map(function(x){return {category:x.category,board:x.board,item:x.item,progress:x.progress,src_card:x.src_card||'',src_name:x.src_name||''};});
+      wkHistReset();                  // 恢复初始态 → 清空历史栈
+    }
+    h+='<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">'
+      +'<button class="wk-btn p" onclick="wkAssemble()" title="把已提交的下级周报按类别拼接进来，标注来源人">🧩 集成下级周报</button>'
+      +'<button class="wk-btn" id="wkUndoBtn" onclick="wkUndo()" title="撤回上一步行级操作（Ctrl+Z）">⟲ 撤回</button>'
+      +'<button class="wk-btn" id="wkRedoBtn" onclick="wkRedo()" title="前进（Ctrl+Y）">⏭ 前进</button>'
+      +'<span class="wk-hint" style="margin-left:6px">集成 = 已提交的下级周报按类别·来源人排序拼接进下方表格（标「来源」列），可增删改后保存/提交为本级周报；不会修改下级周报本体</span></div>';
     h+='<div id="wkChildrenBrief"></div>';
+    h+='<div id="wkRows">'+wkRowsHtml()+'</div>';
     h+='<div style="margin-top:8px"><b style="font-size:12.5px">本级附加说明</b><textarea id="wkExtras" class="wk-tbl" style="width:100%;min-height:56px;border:1px solid var(--border);margin-top:4px" placeholder="本周重点工作 / 风险与协调事项…">'+wkEsc(info.my?info.my.extras:'')+'</textarea></div>';
   }
   if(info.ctx){
@@ -16568,15 +16578,17 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
 }
 function wkRowsHtml(){
   var cats={};
+  var hasSrc=WK.rows.some(function(r){return r.src_name});   // T-250o：存在集成行时显示来源列
   WK.rows.forEach(function(r,i){(cats[r.category]=cats[r.category]||[]).push({r:r,i:i})});
   var h='';
   WK_CATS.forEach(function(cat){
-    h+='<div class="wk-cat">'+wkEsc(cat)+'</div><table class="wk-tbl"><tr><th style="width:16%">板块</th><th style="width:26%">事项</th><th>每周进展</th><th style="width:44px">事项</th><th style="width:30px"></th></tr>';
+    h+='<div class="wk-cat">'+wkEsc(cat)+'</div><table class="wk-tbl"><tr><th style="width:16%">板块</th><th style="width:26%">事项</th><th>每周进展</th>'+(hasSrc?'<th style="width:70px">来源</th>':'')+'<th style="width:44px">事项</th><th style="width:30px"></th></tr>';
     (cats[cat]||[]).forEach(function(e){
       var r=e.r;
       h+='<tr><td><input value="'+wkEsc(r.board)+'" onchange="wkSetField('+e.i+',\'board\',this.value)"></td>'
         +'<td><input value="'+wkEsc(r.item)+'" onchange="wkSetField('+e.i+',\'item\',this.value)"></td>'
         +'<td><textarea onchange="wkSetField('+e.i+',\'progress\',this.value)">'+wkEsc(r.progress)+'</textarea></td>'
+        +(hasSrc?'<td style="text-align:center">'+(r.src_name?'<span class="wk-badge" title="该行来自下级「'+wkEsc(r.src_name)+'」的周报">'+wkEsc(r.src_name)+'</span>':'<span style="color:var(--text3)">—</span>')+'</td>':'')
         /* T-250i：末列跳转来源事项（仅拉取行有 src_card；手工行无来源显示 —） */
         +'<td style="text-align:center">'+(r.src_card?'<span class="wk-jump" title="打开事项详情（工作台）" onclick="wkOpenCard(\''+wkEsc(r.src_card)+'\')">🔗</span>':'<span style="color:var(--text3)">—</span>')+'</td>'
         +'<td><span class="wk-rowdel" title="删除此行（可撤回）" onclick="wkDelRow('+e.i+')">✕</span></td></tr>';
@@ -16584,6 +16596,23 @@ function wkRowsHtml(){
     h+='</table><span class="wk-add" onclick="wkAddRow(\''+cat+'\')">＋手工增加</span>';
   });
   return h;
+}
+/* T-250o：集成下级周报——拼接排序进编辑表格（本级手工/拉取行保留，替换上次集成行防重复） */
+function wkAssemble(){
+  api('/api/weekly/assemble?week='+encodeURIComponent(WK.week)).then(function(r){
+    if(!r.rows||!r.rows.length){
+      toast('暂无已提交的下级周报可集成'+(r.pend&&r.pend.length?('（未提交：'+r.pend.join('、')+'）'):''));
+      return;
+    }
+    wkPushHist();                                  // 撤回栈：误集成可一键撤回
+    var own=WK.rows.filter(function(x){return !x.src_name});
+    WK.rows=own.concat(r.rows);
+    wkRefreshRows();
+    var sec=document.getElementById('wkRows');
+    if(sec)sec.scrollIntoView({behavior:'smooth'});
+    toast('已集成 '+r.sources.length+' 名下级的 '+r.rows.length+' 行周报（'+r.sources.map(function(s){return s.name+' '+s.rows+'行';}).join('、')+'）'
+      +(r.pend.length?('；未提交：'+r.pend.join('、')):''));
+  }).catch(function(e){toast(e.message||'集成失败')});
 }
 function wkOpenCard(id){
   if(!id)return;
@@ -16657,11 +16686,13 @@ function wkViewChild(acc){
   var el=document.getElementById('wkv_'+acc);
   if(el.innerHTML){el.innerHTML='';return}
   api('/api/weekly/view?week='+encodeURIComponent(WK.week)+'&target='+encodeURIComponent(acc)).then(function(r){
-    var it=(r.items||[]).map(function(x){return '<tr><td>'+wkEsc(x.category)+'</td><td>'+wkEsc(x.board)+'</td><td>'+wkEsc(x.item)+'</td><td>'+wkEsc(x.progress)+'</td></tr>'}).join('');
+    var hasSrc=(r.items||[]).some(function(x){return x.src_name});   // T-250o：上级集成的周报显示来源列
+    var it=(r.items||[]).map(function(x){return '<tr><td>'+wkEsc(x.category)+'</td><td>'+wkEsc(x.board)+'</td><td>'+wkEsc(x.item)+'</td><td>'+wkEsc(x.progress)+'</td>'
+      +(hasSrc?'<td style="text-align:center">'+(x.src_name?'<span class="wk-badge">'+wkEsc(x.src_name)+'</span>':'—')+'</td>':'')+'</tr>'}).join('');
     var ch=(WK.info&&WK.info.children||[]).find(function(c){return c.account===acc;});
     var mine=(ME.role==='admin')||(ch&&ch.is_chain);
     var iAmReviewer=mine&&r.report.status==='submitted';
-    el.innerHTML='<div class="wk-view"><table class="wk-tbl"><tr><th>类别</th><th>板块</th><th>事项</th><th>每周进展</th></tr>'+it+'</table>'
+    el.innerHTML='<div class="wk-view"><table class="wk-tbl"><tr><th>类别</th><th>板块</th><th>事项</th><th>每周进展</th>'+(hasSrc?'<th style="width:70px">来源</th>':'')+'</tr>'+it+'</table>'
       +(r.report.extras?'<div style="margin-top:6px"><b>附加说明：</b>'+wkEsc(r.report.extras)+'</div>':'')
       +(iAmReviewer?'<div style="margin-top:8px;display:flex;gap:8px"><input id="wkc_'+acc+'" placeholder="驳回意见（驳回必填）" style="flex:1;padding:4px 8px;border:1px solid var(--border);border-radius:4px">'
         +'<button class="wk-btn p" onclick="wkReview(\''+acc+'\',\'approve\')">✔ 通过</button>'
@@ -16838,8 +16869,10 @@ function hkView(gid,week){
   if(!el)return;
   if(el.innerHTML){el.innerHTML='';return}
   api('/api/weekly/view?week='+encodeURIComponent(week)+'&target='+encodeURIComponent(ME.username)).then(function(r){
+    var hasSrc=(r.items||[]).some(function(x){return x.src_name});   // T-250o：上级集成的周报显示来源列
     var it=(r.items||[]).map(function(row){
       return '<tr><td>'+wkEsc(row.category)+'</td><td>'+wkEsc(row.board)+'</td><td>'+wkEsc(row.item)+'</td><td>'+wkEsc(row.progress)+'</td>'
+        +(hasSrc?'<td style="text-align:center">'+(row.src_name?'<span class="wk-badge">'+wkEsc(row.src_name)+'</span>':'—')+'</td>':'')
         +'<td style="text-align:center">'+(row.src_card?'<span class="wk-jump" title="打开事项详情（工作台）" onclick="wkOpenCard(\''+wkEsc(row.src_card)+'\')">🔗</span>':'<span style="color:var(--text3)">—</span>')+'</td></tr>';
     }).join('');
     if(!(r.items||[]).length)it='<tr><td colspan="4" style="color:var(--text3);text-align:center;padding:10px">该周报提交时未包含任何事项行</td></tr>';
@@ -16847,7 +16880,7 @@ function hkView(gid,week){
       .map(function(f){return '<div class="wk-hint">'+wkEsc(f.created_at)+' · '+wkEsc(f.reviewer)+' · '
         +({approve:'审核通过',reject:'驳回',unreview:'反审核打回'}[f.action]||f.action)
         +(f.comment?'（'+wkEsc(f.comment)+'）':'')+'</div>';}).join('');
-    el.innerHTML='<div class="wk-view"><table class="wk-tbl"><tr><th>类别</th><th>板块</th><th>事项</th><th>每周进展</th><th style="width:44px">事项</th></tr>'+it+'</table>'
+    el.innerHTML='<div class="wk-view"><table class="wk-tbl"><tr><th>类别</th><th>板块</th><th>事项</th><th>每周进展</th>'+(hasSrc?'<th style="width:70px">来源</th>':'')+'<th style="width:44px">事项</th></tr>'+it+'</table>'
       +(r.report.extras?'<div style="margin-top:6px"><b>附加说明：</b>'+wkEsc(r.report.extras)+'</div>':'')
       +(fl?'<div style="margin-top:8px"><b>审核留痕：</b>'+fl+'</div>':'')
       +'</div>';

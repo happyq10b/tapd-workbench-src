@@ -11804,11 +11804,12 @@ def _wk_upsert_report(week, username, ctx, status):
 def _wk_replace_items(rid, content):
     dbe('DELETE FROM weekly_report_items WHERE report_id=?', (rid,))
     for i, it in enumerate(content or []):
-        dbe('''INSERT INTO weekly_report_items (report_id, seq, category, board, item, progress, src_card)
-               VALUES (?,?,?,?,?,?,?)''',
+        dbe('''INSERT INTO weekly_report_items (report_id, seq, category, board, item, progress, src_card, src_name)
+               VALUES (?,?,?,?,?,?,?,?)''',
             (rid, i, (it.get('category') or '')[:40], (it.get('board') or '')[:80],
              (it.get('item') or '')[:200], (it.get('progress') or '')[:2000],
-             (it.get('src_card') or it.get('card_id') or '')[:80]))
+             (it.get('src_card') or it.get('card_id') or '')[:80],
+             (it.get('src_name') or '')[:40]))
 
 
 def _wk_notify(receiver, sender, kind, week, content):
@@ -11838,7 +11839,7 @@ def weekly_info(week: str = '', username: str = Depends(require_auth)):
         rej = next((f for f in flows if f['action'] == 'reject'), None)
         reject = rej['comment'] if rej else ''
         # T-250d：已保存的快照行（含 src_card 跳转来源）随 info 下发，前端恢复表格
-        items = [dict(r) for r in dbq('SELECT seq, category, board, item, progress, src_card'
+        items = [dict(r) for r in dbq('SELECT seq, category, board, item, progress, src_card, src_name'
                                       ' FROM weekly_report_items WHERE report_id=? ORDER BY seq', (my['id'],))]
     return {'week': week, 'ctx': ctx, 'my': my, 'children': children, 'unlocked': unlocked,
             'chain_pend': chain_pend, 'reject': reject, 'flows': flows, 'items': items,
@@ -11878,6 +11879,40 @@ def weekly_pull(week: str = '', username: str = Depends(require_auth)):
     out.sort(key=lambda x: (x['category'], x['board'], x['item']))
     return {'week': week, 'rows': out, 'snapshot': True,
             'note': '仅拉取您作为负责人的事项；快照副本的修改不会同步回事项工作台'}
+
+
+@app.get('/api/weekly/assemble')
+def weekly_assemble(week: str = '', username: str = Depends(require_auth)):
+    """T-250o：上级集成——把链上下级**已提交**的周报行拼接排序（按类别→来源人→板块→事项），
+    每行标注 src_name（来源人），供上级在填报表格中增删改后作为本级周报保存/提交。
+    只读汇聚，不改下级周报本体。"""
+    week = _wk_norm_week(week or _wk_default_week())
+    ctx = _weekly_context(username)
+    if not ctx:
+        raise HTTPException(403, '您暂未列入周报链（无架构任命），无法集成下级周报')
+    if ctx['level'] < 2:
+        raise HTTPException(403, '集成下级周报仅组长及以上层级可用')
+    children = _wk_children(username, ctx, week)
+    chain = [c for c in children if c['is_chain']]
+    done = [c for c in chain if c['status'] in ('submitted', 'reviewed', 'archived')]
+    pend = [c['name'] for c in chain if c['status'] not in ('submitted', 'reviewed', 'archived')]
+    order = {c: i for i, c in enumerate(COLUMN_CATEGORIES)}
+    rows, sources = [], []
+    for c in sorted(done, key=lambda x: x['name']):
+        rep = _wk_report_of(week, c['account'])
+        if not rep:
+            continue
+        n = 0
+        for r in dbq('SELECT category, board, item, progress, src_card, src_name FROM weekly_report_items'
+                     ' WHERE report_id=? ORDER BY seq', (rep['id'],)):
+            rows.append({'category': r['category'] or COLUMN_CATEGORY_DEFAULT, 'board': r['board'],
+                         'item': r['item'], 'progress': r['progress'],
+                         'src_card': r['src_card'] or '', 'src_name': r['src_name'] or c['name']})
+            n += 1
+        sources.append({'account': c['account'], 'name': c['name'], 'status': c['status'], 'rows': n})
+    rows.sort(key=lambda x: (order.get(x['category'], 9), x['src_name'], x['board'], x['item']))
+    return {'week': week, 'rows': rows, 'sources': sources, 'pend': pend,
+            'note': '已按类别与来源人排序拼接到编辑表格，可增删改后保存/提交为本级周报'}
 
 
 @app.post('/api/weekly/save')
@@ -11944,7 +11979,7 @@ def weekly_view(week: str = '', target: str = '', username: str = Depends(requir
         tctx = _weekly_context(target)
         if not ctx or not tctx or not tctx.get('reviewer') or tctx['reviewer']['account'] != username:
             raise HTTPException(403, '您不是该成员的周报审核人，无权查看')
-    items = [dict(r) for r in dbq('SELECT seq, category, board, item, progress, src_card FROM weekly_report_items'
+    items = [dict(r) for r in dbq('SELECT seq, category, board, item, progress, src_card, src_name FROM weekly_report_items'
                                   ' WHERE report_id=? ORDER BY seq', (rep['id'],))]
     flows = [dict(r) for r in dbq('SELECT reviewer, action, comment, created_at FROM weekly_report_flows'
                                   ' WHERE report_id=? ORDER BY id DESC LIMIT 10', (rep['id'],))]
