@@ -11664,6 +11664,20 @@ def _wk_find_reviewer(start_node_id, prefer):
     return None
 
 
+def _wk_bound_accounts(node_names):
+    """部门/组名绑定成员（有账号、在职）—— 周报链组员来源之二（任命之外）。
+    team_members.departments / workgroups 含节点名即视为该架构下的组员。"""
+    names = [x for x in set(node_names or []) if x]
+    if not names:
+        return []
+    ors = ' OR '.join(["IFNULL(m.departments,'') LIKE '%'||?||'%'"] * len(names) +
+                      ["IFNULL(m.workgroups,'') LIKE '%'||?||'%'"] * len(names))
+    return dbq(f'''SELECT DISTINCT m.account AS account, m.name AS name FROM team_members m
+        JOIN users u ON u.username=m.account
+        WHERE ({ors}) AND IFNULL(m.account,'')!='' AND IFNULL(m.status,'')!='departed' ''',
+        names + names)
+
+
 def _weekly_context(username):
     """当前用户的周报链上下文（多角色取最高层级，原型口径）。"""
     rows = dbq('''SELECT a.node_id AS node_id, a.role_key AS role_key, n.name AS node_name
@@ -11675,6 +11689,19 @@ def _weekly_context(username):
         if lv and (best is None or lv > best['level']):
             best = dict(r)
             best['level'] = lv
+    if not best and not is_admin(username):
+        # T-250 本地化：无链岗位任命者按**部门/组绑定**视为组员（周报链覆盖全体成员）
+        mrow = dbq('SELECT departments, workgroups FROM team_members WHERE account=?', (username,))
+        if mrow:
+            names = {x.strip() for x in re.split('[,;，；/]', (mrow[0]['departments'] or '') + ',' + (mrow[0]['workgroups'] or ''))
+                     if x.strip()}
+            if names:
+                marks = ','.join('?' * len(names))
+                node = dbq(f"""SELECT id, name FROM org_nodes WHERE name IN ({marks})
+                               ORDER BY CASE node_type WHEN 'group' THEN 0 WHEN 'dept' THEN 1 ELSE 2 END, sort LIMIT 1""",
+                           list(names))
+                if node:
+                    best = {'node_id': node[0]['id'], 'role_key': 'member', 'level': 1, 'node_name': node[0]['name']}
     if not best:
         return None
     nid, lv = best['node_id'], best['level']
@@ -11726,25 +11753,35 @@ def _wk_children(username, ctx, week):
                     'level': _WEEKLY_LVL.get(rk, 0), 'is_chain': 1 if chain else 0,
                     'status': _wk_status_of(week, acc)})
 
-    if lv == 2:                     # 组长 → 本组成员
+    if lv == 2:                     # 组长 → 本组成员（任命 ∪ 组名绑定）
+        cands = {}
         for r in dbq('''SELECT m.account AS account FROM org_appointments a
                         JOIN team_members m ON m.id=a.member_id
                         WHERE a.node_id=? AND a.role_key='member' ''', (nid,)):
-            _add(r['account'], 'member', True)
-    elif lv in (3, 4):              # 部门文书/部门长 → 部门子树内的组长与组员
+            cands[r['account']] = 'member'
+        gn = dbq('SELECT name FROM org_nodes WHERE id=?', (nid,))
+        if gn:
+            for r in _wk_bound_accounts([gn[0]['name']]):
+                cands.setdefault(r['account'], 'member')
+        for acc, rk in cands.items():
+            cctx = _weekly_context(acc)
+            _add(acc, rk, bool(cctx and cctx.get('reviewer') and cctx['reviewer']['account'] == username))
+    elif lv in (3, 4):              # 部门文书/部门长 → 部门子树内的组长与组员（任命 ∪ 绑定）
         sub = _org_node_descendants(nid) | {nid}
         marks = ','.join('?' * len(sub))
-        for r in dbq(f'''SELECT a.node_id AS node_id, a.role_key AS role_key, m.account AS account
+        cands = {}
+        for r in dbq(f'''SELECT a.role_key AS role_key, m.account AS account
                          FROM org_appointments a JOIN team_members m ON m.id=a.member_id
                          WHERE a.node_id IN ({marks}) AND a.role_key IN ('group_leader','member','dept_clerk')
                          ORDER BY a.node_id''', list(sub)):
-            rk = r['role_key']
-            if rk == 'dept_clerk' and lv == 4:
-                _add(r['account'], rk, True)        # 部门长的链下级 = 部门文书
-            elif rk == 'group_leader':
-                _add(r['account'], rk, lv == 3)     # 文书的链下级 = 组长
-            elif rk == 'member':
-                _add(r['account'], rk, False)
+            cands.setdefault(r['role_key'] == 'dept_clerk' and 'dept_clerk' or r['role_key'], r['account'])
+        nnames = [x['name'] for x in dbq(f'SELECT name FROM org_nodes WHERE id IN ({marks})', list(sub))]
+        for r in _wk_bound_accounts(nnames):          # T-250 本地化：绑定成员也入链
+            cands.setdefault(r['account'], 'member')
+        for acc, rk in cands.items():
+            cctx = _weekly_context(acc)
+            # is_chain = 该成员的链上审核人就是我（解锁门槛；其余仅为可见/可催促）
+            _add(acc, rk, bool(cctx and cctx.get('reviewer') and cctx['reviewer']['account'] == username))
     elif lv == 5:                   # 中心文书 → 各部门长
         for r in dbq('''SELECT m.account AS account FROM org_appointments a
                         JOIN team_members m ON m.id=a.member_id
@@ -11777,6 +11814,7 @@ def _wk_admin_board(week):
             d = {'name': dn['name'], 'head': None, 'clerk': None, 'members': 0, 'submitted': 0}
             sub = _org_node_descendants(dn['id']) | {dn['id']}
             marks = ','.join('?' * len(sub))
+            leaders = set()
             for r in dbq(f'''SELECT a.role_key AS rk, m.account AS account, m.name AS name
                              FROM org_appointments a JOIN team_members m ON m.id=a.member_id
                              WHERE a.node_id IN ({marks}) AND a.role_key IN
@@ -11787,9 +11825,14 @@ def _wk_admin_board(week):
                 elif r['rk'] == 'dept_clerk' and not d['clerk']:
                     d['clerk'] = {'name': r['name'], 'status': st}
                 elif r['rk'] in ('member', 'group_leader'):
-                    d['members'] += 1
-                    if st in ('submitted', 'reviewed', 'archived'):
-                        d['submitted'] += 1
+                    leaders.add(r['account'])
+            nnames = [x['name'] for x in dbq(f'SELECT name FROM org_nodes WHERE id IN ({marks})', list(sub))]
+            members = set(leaders)
+            for r in _wk_bound_accounts(nnames):          # T-250 本地化：绑定成员计入聚合
+                members.add(r['account'])
+            d['members'] = len(members)
+            d['submitted'] = sum(1 for a in members
+                                 if _wk_status_of(week, a) in ('submitted', 'reviewed', 'archived'))
             c['depts'].append(d)
         out.append(c)
     return out
