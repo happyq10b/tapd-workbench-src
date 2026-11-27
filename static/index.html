@@ -1848,7 +1848,7 @@ function goLogin(){
           onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openProfileModal()}">
       <img class="header-avatar" id="headerAvatar" alt="" hidden><span id="userName"></span><span class="role-tag" id="roleTag"></span>
     </span>
-    <button class="header-btn" id="wkBtn" onclick="switchPage('weekly')" title="周报集成">📋</button>
+    <!-- （T-250c）📋 顶栏按钮已移除：周报集成入口统一走顶部导航「周报集成」页签 -->
     <button class="header-btn msg-btn" id="msgBtn" onclick="openMsgPanel()" title="消息中心">🔔<span class="msg-badge" id="msgBadge" hidden>0</span></button>
     <!-- ⚠️ 【架构管理】与【看板管理】入口已按需求移至顶部导航区：
          并入【架构部门】/【可选看板】两带的标题行右侧（见 .tb-band-head）。 -->
