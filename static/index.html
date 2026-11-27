@@ -1466,8 +1466,11 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-tbl input:focus{border-color:#9db8e8;background:#fff;outline:none}
 .wk-tbl textarea{width:100%;border:1px solid transparent;background:transparent;padding:4px 6px;font-size:12.5px;color:var(--text);border-radius:4px;min-height:34px;resize:vertical;font-family:inherit}
 .wk-tbl textarea:focus{border-color:#9db8e8;background:#fff;outline:none}
-.wk-linkdel{color:var(--text3);cursor:pointer;font-size:10px;margin-left:3px;vertical-align:middle}
-.wk-linkdel:hover{color:var(--danger)}
+.wk-chip{display:inline-flex;align-items:center;gap:2px;background:#eef5ff;border:1px solid #c9dbf5;color:#2563eb;border-radius:10px;padding:1px 6px;font-size:11px;margin:1px 2px;vertical-align:middle}
+.wk-chipx{cursor:pointer;color:#7d97c4;font-size:10px;margin-left:2px}
+.wk-chipx:hover{color:var(--danger)}
+.wk-chipadd{cursor:pointer;color:#2563eb;border:1px dashed #9dbce8;border-radius:10px;padding:1px 7px;font-size:11px;margin:1px 2px;vertical-align:middle;white-space:nowrap}
+.wk-chipadd:hover{background:#eef5ff}
 .wk-rowdel{color:var(--danger);cursor:pointer;font-size:12px;padding:0 4px}
 .wk-jump{cursor:pointer;font-size:14px;color:#2563eb}
 .wk-jump:hover{opacity:.7}
@@ -16475,6 +16478,7 @@ function openWeekly(){
     }
   }
   WK.week=sel.value;
+  wkEnsureCardIndex();                           // T-250u：预载卡片索引（链接显示事项名称）
   if(WK_VIEW==='his')openWeeklyHist();else wkLoadPage();
 }
 // 内层视图切换：集成 / 历史（各自 DOM 常驻，切换零状态丢失）
@@ -16499,6 +16503,7 @@ function wkLoadPage(){
   api('/api/weekly/info?week='+encodeURIComponent(WK.week)).then(function(info){
     if(seq!==WK.seq)return;
     WK.info=info;
+    _wkMergeCardNames(info.items);                 // T-250u：已保存行的链接名称兜底
     var cb=document.getElementById('wkCtxBadge');
     if(info.ctx){cb.hidden=false;cb.textContent='我的角色：'+info.ctx.role_name+'（层级 '+info.ctx.level+'）'}
     else{cb.hidden=false;cb.textContent='未列入周报链'+(ME.role==='admin'?'（管理员全景）':'')}
@@ -16586,42 +16591,134 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
 }
 function wkRowsHtml(){
   var cats={};
-  var hasSrc=WK.rows.some(function(r){return r.src_name});   // T-250o：存在集成行时显示来源列
   WK.rows.forEach(function(r,i){(cats[r.category]=cats[r.category]||[]).push({r:r,i:i})});
   var h='';
   WK_CATS.forEach(function(cat){
     var folded=!!WK.fold[cat];   // T-250p：类别折叠态（重渲染保留）
     h+='<div class="wk-catwrap'+(folded?' folded':'')+'">'
       +'<div class="wk-cat" onclick="wkToggleCat(\''+cat+'\')" title="点击折叠 / 展开该类别"><span class="wk-foldico">'+(folded?'▸':'▾')+'</span>'+wkEsc(cat)+(folded?'　·　'+(cats[cat]||[]).length+' 行（已折叠）':'')+'</div>'
-      +'<table class="wk-tbl"><tr><th style="width:16%">板块</th><th style="width:26%">事项</th><th>每周进展</th>'+(hasSrc?'<th style="width:70px">来源</th>':'')+'<th style="width:44px">事项</th><th style="width:30px"></th></tr>';
+      +'<table class="wk-tbl"><tr><th style="width:14%">板块</th><th style="width:22%">事项</th><th>每周进展</th><th style="width:110px">来源</th><th style="width:150px">事项链接</th><th style="width:30px"></th></tr>';
     (cats[cat]||[]).forEach(function(e){
       var r=e.r;
+      /* T-250u：来源/链接多值 chips——「;」拼接，单个可 ✕ 移除，＋ 打开多选勾选 */
+      var nms=String(r.src_name||'').split(';').filter(Boolean);
+      var ids=String(r.src_card||'').split(';').filter(Boolean);
+      var srcCell=nms.map(function(nm,ni){
+          return '<span class="wk-chip">'+wkEsc(nm)+'<span class="wk-chipx" title="移除该来源标注" onclick="wkDelSrcAt('+e.i+','+ni+')">✕</span></span>';
+        }).join('')
+        +'<span class="wk-chipadd" title="勾选来源人（可多选，架构人员）" onclick="wkPickSrc('+e.i+')">＋来源</span>';
+      var linkCell=ids.map(function(id,ii){
+          var nm=wkCardName(id);
+          return '<span style="white-space:nowrap"><span class="wk-jump" title="打开事项详情（工作台）" onclick="wkOpenCard(\''+wkEsc(id)+'\')">'+wkEsc(nm||'事项')+'</span><span class="wk-chipx" title="移除该链接" onclick="wkDelLinkAt('+e.i+','+ii+')">✕</span></span>';
+        }).join(' ')
+        +'<span class="wk-chipadd" title="勾选事项链接（可多选）" onclick="wkPickLink('+e.i+')">＋链接</span>';
       h+='<tr><td><input value="'+wkEsc(r.board)+'" onchange="wkSetField('+e.i+',\'board\',this.value)"></td>'
         +'<td><input value="'+wkEsc(r.item)+'" onchange="wkSetField('+e.i+',\'item\',this.value)"></td>'
         +'<td><textarea onchange="wkSetField('+e.i+',\'progress\',this.value)">'+wkEsc(r.progress)+'</textarea></td>'
-        +(hasSrc?'<td style="text-align:center">'+(r.src_name?'<span class="wk-badge" style="cursor:pointer" title="点击修改 / 清除来源标注（清空=本级行）" onclick="wkEditSrc('+e.i+')">'+wkEsc(r.src_name)+'</span>':'<span style="color:var(--text3);cursor:pointer" title="点击设置来源标注" onclick="wkEditSrc('+e.i+')">—</span>')+'</td>':'')
-        /* T-250i：末列跳转来源事项（仅拉取行有 src_card；手工行无来源显示 —）；T-250r：链接可移除 */
-        +'<td style="text-align:center">'+(r.src_card?'<span class="wk-jump" title="打开事项详情（工作台）" onclick="wkOpenCard(\''+wkEsc(r.src_card)+'\')">🔗</span><span class="wk-linkdel" title="移除事项链接" onclick="wkDelLink('+e.i+')">✕</span>':'<span style="color:var(--text3)">—</span>')+'</td>'
+        +'<td style="text-align:center">'+srcCell+'</td>'
+        +'<td style="text-align:center">'+linkCell+'</td>'
         +'<td><span class="wk-rowdel" title="删除此行（可撤回）" onclick="wkDelRow('+e.i+')">✕</span></td></tr>';
     });
     h+='</table><div class="wk-addline"><span class="wk-add" onclick="wkAddRow(\''+cat+'\')">＋手工增加</span></div></div>';
   });
   return h;
 }
-/* T-250r：来源标注可删改（prompt 编辑；清空 = 本级行），事项链接可移除（撤回栈保护） */
-function wkEditSrc(i){
-  if(!WK.rows[i])return;
-  var cur=WK.rows[i].src_name||'';
-  var v=prompt('来源人标注（清空 = 该行按本级内容处理）：', cur);
-  if(v===null)return;
-  wkSetField(i,'src_name',v.trim());
-  wkRefreshRows();                               // hasSrc 列可能增减，需重绘
+/* T-250u：卡片 id→名称 索引（事项链接显示事项名称；/api/cards 为可见顶层事项） */
+function wkEnsureCardIndex(refresh){
+  if(WK._cardIdx&&!refresh)return Promise.resolve(WK._cardIdx);
+  return api('/api/cards').then(function(d){
+    var m={};
+    (d.cards||[]).forEach(function(c){m[c.card_id]=c;});
+    WK._cardIdx=m;
+    return m;
+  }).catch(function(){WK._cardIdx=WK._cardIdx||{};return WK._cardIdx;});
 }
-function wkDelLink(i){
-  if(!WK.rows[i]||!WK.rows[i].src_card)return;
-  wkSetField(i,'src_card','');
+function wkCardName(id){var c=WK._cardIdx&&WK._cardIdx[id];return c?(c.card_name||''):'';}
+/* T-250u：从行数据合并 链接id→事项名（下级专属板块的卡对上级 /api/cards 不可见，用快照 item 名兜底） */
+function _wkMergeCardNames(rows){
+  WK._cardIdx=WK._cardIdx||{};
+  (rows||[]).forEach(function(x){
+    var id=x.src_card||x.card_id;
+    if(id&&x.item&&!WK._cardIdx[id])WK._cardIdx[id]={card_name:x.item};
+  });
+}
+/* 来源人候选（架构口径）：本人 + 周报链下级 + 审核人 */
+function _wkPeopleCandidates(){
+  var names=[],seen={};
+  function add(n){if(n&&!seen[n]){seen[n]=1;names.push(n);}}
+  if(typeof bcMemberName==='function')add(bcMemberName(ME.username||''));
+  add(ME.display_name);
+  ((WK.info&&WK.info.children)||[]).forEach(function(c){add(c.name);});
+  var rv=WK.info&&WK.info.ctx&&WK.info.ctx.reviewer;
+  if(rv)add(rv.name);
+  return names;
+}
+/* 通用勾选弹窗：items=[{key,label}]，selected 预勾，onOk(选中的 key 数组) */
+function wkPickOpen(title,items,selected,onOk){
+  var old=document.getElementById('wkPickWrap');if(old)old.remove();
+  var wrap=document.createElement('div');
+  wrap.id='wkPickWrap';wrap.className='modal-overlay';wrap.style.display='flex';
+  wrap.innerHTML='<div class="modal" style="width:min(430px,92vw)"><div class="modal-header"><h2>'+title+'</h2><button class="modal-close" id="wkPickX">✕</button></div>'
+    +'<div class="modal-body"><div style="font-size:11.5px;color:var(--text3);margin-bottom:8px">可多选；确定后按勾选保存</div>'
+    +'<div id="wkPickList" style="max-height:52vh;overflow:auto;display:flex;flex-direction:column;gap:6px"></div>'
+    +'<div style="margin-top:10px;display:flex;gap:8px;justify-content:flex-end"><button class="btn-default" id="wkPickCancel">取消</button><button class="btn-primary" id="wkPickOk">确定</button></div></div></div>';
+  document.body.appendChild(wrap);
+  var sel={};(selected||[]).forEach(function(k){sel[k]=1;});
+  var list=wrap.querySelector('#wkPickList');
+  list.innerHTML=items.map(function(it){
+    return '<label style="display:flex;align-items:center;gap:8px;padding:4px 8px;border:1px solid var(--border);border-radius:6px;cursor:pointer;font-size:12.5px">'
+      +'<input type="checkbox" '+(sel[it.key]?'checked':'')+' data-key="'+wkEsc(String(it.key))+'">'
+      +'<span>'+wkEsc(it.label)+'</span></label>';
+  }).join('')||'<div class="wk-hint">暂无可选项</div>';
+  function close(){wrap.remove();}
+  wrap.querySelector('#wkPickX').onclick=close;
+  wrap.querySelector('#wkPickCancel').onclick=close;
+  wrap.querySelector('#wkPickOk').onclick=function(){
+    var out=[];list.querySelectorAll('input:checked').forEach(function(cb){out.push(cb.getAttribute('data-key'));});
+    close();onOk(out);
+  };
+}
+/* 来源人勾选（多选，架构候选）；清空 = 本级行 */
+function wkPickSrc(i){
+  if(!WK.rows[i])return;
+  var cur=String(WK.rows[i].src_name||'').split(';').filter(Boolean);
+  var cands=_wkPeopleCandidates();
+  cur.forEach(function(n){if(cands.indexOf(n)<0)cands.unshift(n);});   // 既有标注兜底展示
+  wkPickOpen('选择来源人标注（可多选）',
+    cands.map(function(n){return {key:n,label:n};}),
+    cur,
+    function(out){wkSetField(i,'src_name',out.join(';'));wkRefreshRows();});
+}
+function wkDelSrcAt(i,ni){
+  if(!WK.rows[i])return;
+  var nms=String(WK.rows[i].src_name||'').split(';').filter(Boolean);
+  if(ni<0||ni>=nms.length)return;
+  nms.splice(ni,1);
+  wkSetField(i,'src_name',nms.join(';'));
   wkRefreshRows();
-  toast('已移除该行的事项链接（可撤回）');
+}
+/* 事项链接勾选（多选，可见顶层事项；链接文本=事项名称） */
+function wkPickLink(i){
+  if(!WK.rows[i])return;
+  WK._cardIdx=null;
+  wkEnsureCardIndex().then(function(idx){
+    var cur=String(WK.rows[i].src_card||'').split(';').filter(Boolean);
+    var items=Object.keys(idx).map(function(id){
+      var c=idx[id];
+      return {key:id,label:(c.board_name?c.board_name+' · ':'')+(c.card_name||id)};
+    }).sort(function(a,b){return a.label<b.label?-1:1;});
+    cur.forEach(function(id){if(!idx[id])items.unshift({key:id,label:id+'（不可见）'});});
+    wkPickOpen('选择事项链接（可多选）',items,cur,
+      function(out){wkSetField(i,'src_card',out.join(';'));wkRefreshRows();});
+  });
+}
+function wkDelLinkAt(i,ii){
+  if(!WK.rows[i])return;
+  var ids=String(WK.rows[i].src_card||'').split(';').filter(Boolean);
+  if(ii<0||ii>=ids.length)return;
+  ids.splice(ii,1);
+  wkSetField(i,'src_card',ids.join(';'));
+  wkRefreshRows();
 }
 /* T-250p：折叠 / 展开某类别（wk-catwrap.folded 由 CSS 隐藏表格与加行入口） */
 function wkToggleCat(cat){
@@ -16637,7 +16734,7 @@ function wkAsmBtns(){
   var p=document.getElementById('wkPullClearBtn');
   if(p)p.hidden=!WK.rows.some(_wkIsPullRow);     // 有拉取行才显示【剔除拉取】
 }
-/* T-250t：拉取行=有事项链接且来源为本人（或旧数据无来源）；集成行=来源为下级他人 */
+/* T-250t/u：拉取行=有事项链接且来源含本人（或旧数据无来源）；集成行=来源为下级他人 */
 function _wkMyNameList(){
   var out=[];
   if(typeof bcMemberName==='function'){var n=bcMemberName(ME.username||'');if(n)out.push(n);}
@@ -16646,11 +16743,13 @@ function _wkMyNameList(){
 }
 function _wkIsPullRow(x){
   if(!x.src_card)return false;
-  if(!x.src_name)return true;                    // 旧数据：拉取行无来源标注
-  return _wkMyNameList().indexOf(x.src_name)>=0;
+  var nms=String(x.src_name||'').split(';').filter(Boolean);
+  if(!nms.length)return true;                    // 旧数据：拉取行无来源标注
+  var mine=_wkMyNameList();
+  return nms.some(function(n){return mine.indexOf(n)>=0;});
 }
 function _wkIsAsmRow(x){
-  return !!x.src_name&&!_wkIsPullRow(x);
+  return !!String(x.src_name||'').split(';').filter(Boolean).length&&!_wkIsPullRow(x);
 }
 function _wkAsmClearSel(){
   WK.asmSel={};                                                  // T-250q：集成/追加后清空勾选框
@@ -16678,6 +16777,7 @@ function wkAssemble(){
     wkPushHist();
     if(!WK.rows.length&&(WK.info&&WK.info.items||[]).length)WK.rows=(WK.info.items).map(_wkItemRow);   // 刷新后内存为空：先以已保存草稿打底，保证不覆盖
     WK.rows=WK.rows.concat(r.rows);
+    _wkMergeCardNames(r.rows);                     // T-250u：链接名称兜底（含不可见卡）
     _wkAsmClearSel();                              // 清空勾选框
     wkRefreshRows();_wkAsmScroll();
     toast('已集成 '+r.sources.length+' 名下级的 '+r.rows.length+' 行周报（'+r.sources.map(function(s){return s.name+' '+s.rows+'行';}).join('、')+'），未覆盖已有内容'
@@ -16779,6 +16879,7 @@ function wkPull(){
     wkPushHist();
     if(!WK.rows.length&&(WK.info&&WK.info.items||[]).length)WK.rows=(WK.info.items).map(_wkItemRow);   // 刷新后内存为空：先以已保存草稿打底，保证不覆盖
     WK.rows=WK.rows.concat(r.rows);
+    _wkMergeCardNames(r.rows);                     // T-250u：链接名称兜底（含不可见卡）
     wkRefreshRows();_wkAsmScroll();
     toast('已拉取 '+r.rows.length+' 行（追加，不覆盖已有内容；快照副本不回写工作台）');
   }).catch(function(e){toast(e.message||'拉取失败')});
@@ -16804,8 +16905,10 @@ function wkViewChild(acc){
   if(el.innerHTML){el.innerHTML='';return}
   api('/api/weekly/view?week='+encodeURIComponent(WK.week)+'&target='+encodeURIComponent(acc)).then(function(r){
     var hasSrc=(r.items||[]).some(function(x){return x.src_name});   // T-250o：上级集成的周报显示来源列
-    var it=(r.items||[]).map(function(x){return '<tr><td>'+wkEsc(x.category)+'</td><td>'+wkEsc(x.board)+'</td><td>'+wkEsc(x.item)+'</td><td>'+wkEsc(x.progress)+'</td>'
-      +(hasSrc?'<td style="text-align:center">'+(x.src_name?'<span class="wk-badge">'+wkEsc(x.src_name)+'</span>':'—')+'</td>':'')+'</tr>'}).join('');
+    var it=(r.items||[]).map(function(x){
+      var nms=String(x.src_name||'').split(';').filter(Boolean);
+      return '<tr><td>'+wkEsc(x.category)+'</td><td>'+wkEsc(x.board)+'</td><td>'+wkEsc(x.item)+'</td><td>'+wkEsc(x.progress)+'</td>'
+      +(hasSrc?'<td style="text-align:center">'+(nms.length?nms.map(function(n){return '<span class="wk-badge">'+wkEsc(n)+'</span>';}).join(' '):'—')+'</td>':'')+'</tr>'}).join('');
     var ch=(WK.info&&WK.info.children||[]).find(function(c){return c.account===acc;});
     var mine=(ME.role==='admin')||(ch&&ch.is_chain);
     var iAmReviewer=mine&&r.report.status==='submitted';
@@ -16992,9 +17095,14 @@ function hkView(gid,week){
   api('/api/weekly/view?week='+encodeURIComponent(week)+'&target='+encodeURIComponent(ME.username)).then(function(r){
     var hasSrc=(r.items||[]).some(function(x){return x.src_name});   // T-250o：上级集成的周报显示来源列
     var it=(r.items||[]).map(function(row){
+      var nms=String(row.src_name||'').split(';').filter(Boolean);
+      var links=String(row.src_card||'').split(';').filter(Boolean).map(function(id){
+        var nm=wkCardName(id);
+        return '<span class="wk-jump" title="打开事项详情（工作台）" onclick="wkOpenCard(\''+wkEsc(id)+'\')">'+wkEsc(nm||'事项')+'</span>';
+      }).join(' ');
       return '<tr><td>'+wkEsc(row.category)+'</td><td>'+wkEsc(row.board)+'</td><td>'+wkEsc(row.item)+'</td><td>'+wkEsc(row.progress)+'</td>'
-        +(hasSrc?'<td style="text-align:center">'+(row.src_name?'<span class="wk-badge">'+wkEsc(row.src_name)+'</span>':'—')+'</td>':'')
-        +'<td style="text-align:center">'+(row.src_card?'<span class="wk-jump" title="打开事项详情（工作台）" onclick="wkOpenCard(\''+wkEsc(row.src_card)+'\')">🔗</span>':'<span style="color:var(--text3)">—</span>')+'</td></tr>';
+        +(hasSrc?'<td style="text-align:center">'+(nms.length?nms.map(function(n){return '<span class="wk-badge">'+wkEsc(n)+'</span>';}).join(' '):'—')+'</td>':'')
+        +'<td style="text-align:center">'+(links||'<span style="color:var(--text3)">—</span>')+'</td></tr>';
     }).join('');
     if(!(r.items||[]).length)it='<tr><td colspan="4" style="color:var(--text3);text-align:center;padding:10px">该周报提交时未包含任何事项行</td></tr>';
     var fl=(r.flows||[]).filter(function(f){return f.action!=='edit';})

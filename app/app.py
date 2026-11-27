@@ -11808,8 +11808,8 @@ def _wk_replace_items(rid, content):
                VALUES (?,?,?,?,?,?,?,?)''',
             (rid, i, (it.get('category') or '')[:40], (it.get('board') or '')[:80],
              (it.get('item') or '')[:200], (it.get('progress') or '')[:2000],
-             (it.get('src_card') or it.get('card_id') or '')[:80],
-             (it.get('src_name') or '')[:40]))
+             (it.get('src_card') or it.get('card_id') or '')[:500],   # T-250u：多链接「;」拼接
+             (it.get('src_name') or '')[:200]))                        # T-250u：多来源人「;」拼接
 
 
 def _wk_notify(receiver, sender, kind, week, content):
