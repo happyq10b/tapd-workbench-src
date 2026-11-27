@@ -377,7 +377,8 @@ CREATE TABLE IF NOT EXISTS weekly_report_items (
     category  TEXT NOT NULL DEFAULT '',        -- 类别（五枚举）
     board     TEXT NOT NULL DEFAULT '',        -- 板块名（快照）
     item      TEXT NOT NULL DEFAULT '',        -- 事项名（快照）
-    progress  TEXT NOT NULL DEFAULT ''         -- 每周进展（快照）
+    progress  TEXT NOT NULL DEFAULT '',        -- 每周进展（快照）
+    src_card  TEXT NOT NULL DEFAULT ''         -- 来源事项 id（仅跳转导航用；快照仍零回写）
 );
 CREATE TABLE IF NOT EXISTS weekly_report_flows (
     id        INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1066,6 +1067,10 @@ def init_db(force_import=False):
         conn.execute("""CREATE UNIQUE INDEX ux_org_unique_slot
             ON org_appointments(node_id, role_key)
             WHERE role_key IN ('center_head','gm','center_clerk','dept_head','dept_clerk','group_leader')""")
+    # T-250d：weekly_report_items 补 src_card 列（跳转导航；幂等）
+    wcols = [r[1] for r in conn.execute('PRAGMA table_info(weekly_report_items)').fetchall()]
+    if wcols and 'src_card' not in wcols:
+        conn.execute("ALTER TABLE weekly_report_items ADD COLUMN src_card TEXT NOT NULL DEFAULT ''")
     # 个人界面：users 表补 avatar / photo / status_text 列（幂等）
     ucols = [r[1] for r in conn.execute('PRAGMA table_info(users)').fetchall()]
     if 'avatar' not in ucols:

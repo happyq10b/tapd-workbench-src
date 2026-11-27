@@ -1463,6 +1463,8 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-tbl textarea{width:100%;border:1px solid transparent;background:transparent;padding:4px 6px;font-size:12.5px;color:var(--text);border-radius:4px;min-height:34px;resize:vertical;font-family:inherit}
 .wk-tbl textarea:focus{border-color:#9db8e8;background:#fff;outline:none}
 .wk-rowdel{color:var(--danger);cursor:pointer;font-size:12px;padding:0 4px}
+.wk-jump{cursor:pointer;font-size:14px;color:#2563eb}
+.wk-jump:hover{opacity:.7}
 .wk-add{color:#2563eb;cursor:pointer;font-size:12px;padding:4px 8px;display:inline-block}
 .wk-child{display:flex;align-items:center;gap:10px;padding:8px 6px;border-bottom:1px dashed var(--border);font-size:13px}
 .wk-st{display:inline-block;min-width:74px;text-align:center;padding:1px 8px;border-radius:8px;font-size:11px}
@@ -16523,6 +16525,10 @@ function wkRenderFill(body,info,keep){
   if(info.my&&info.my.status!=='draft')h+='<div style="margin-bottom:8px">当前状态：'+wkStBadge(info.my.status)+'　提交时间：'+wkEsc((info.my.submitted_at||'').slice(0,16))+'</div>';
   if(!info.ctx){h+='<div class="wk-hint">您暂未列入周报链（无架构任命）——如为管理员请用「状态看板」全景查看。</div>';}
   else if(info.ctx.level===1){
+    if(!WK.rows.length&&info.items&&info.items.length){
+      // T-250d：恢复已保存的快照行（含 src_card 跳转来源）；本次会话已拉取/编辑的行不覆盖
+      WK.rows=info.items.map(function(x){return {category:x.category,board:x.board,item:x.item,progress:x.progress,src_card:x.src_card||''};});
+    }
     h+='<button class="wk-btn p" onclick="wkPull()">⬇️ 拉取本周板块事项（快照副本）</button>'
       +'<span class="wk-hint" style="margin-left:10px">按所选周匹配您负责/参与的板块事项；拉取后可增删改，不会同步或回写原板块与事项</span>';
     h+='<div id="wkRows">'+wkRowsHtml(info.ctx.level)+'</div>';
@@ -16546,17 +16552,25 @@ function wkRowsHtml(){
   WK.rows.forEach(function(r,i){(cats[r.category]=cats[r.category]||[]).push({r:r,i:i})});
   var h='';
   WK_CATS.forEach(function(cat){
-    h+='<div class="wk-cat">'+wkEsc(cat)+'</div><table class="wk-tbl"><tr><th style="width:16%">板块</th><th style="width:26%">事项</th><th>每周进展</th><th style="width:30px"></th></tr>';
+    h+='<div class="wk-cat">'+wkEsc(cat)+'</div><table class="wk-tbl"><tr><th style="width:16%">板块</th><th style="width:26%">事项</th><th>每周进展</th><th style="width:44px">事项</th><th style="width:30px"></th></tr>';
     (cats[cat]||[]).forEach(function(e){
       var r=e.r;
       h+='<tr><td><input value="'+wkEsc(r.board)+'" onchange="WK.rows['+e.i+'].board=this.value"></td>'
         +'<td><input value="'+wkEsc(r.item)+'" onchange="WK.rows['+e.i+'].item=this.value"></td>'
         +'<td><textarea onchange="WK.rows['+e.i+'].progress=this.value">'+wkEsc(r.progress)+'</textarea></td>'
+        /* T-250d：末列跳转来源事项（仅拉取行有 src_card；手工行无来源显示 —） */
+        +'<td style="text-align:center">'+(r.src_card?'<span class="wk-jump" title="打开事项详情（工作台）" onclick="wkOpenCard(\''+wkEsc(r.src_card)+'\')">🔗</span>':'<span style="color:var(--text3)">—</span>')+'</td>'
         +'<td><span class="wk-rowdel" onclick="WK.rows.splice('+e.i+',1);wkRefreshRows()">✕</span></td></tr>';
     });
     h+='</table><span class="wk-add" onclick="wkAddRow(\''+cat+'\')">＋手工增加</span>';
   });
   return h;
+}
+function wkOpenCard(id){
+  if(!id)return;
+  switchPage('workbench');                     // 详情弹窗在工作台层级之上
+  setTimeout(function(){ if(typeof openDetail==='function')openDetail(id); },150);
+  toast('已打开事项详情（周报草稿仍保留，点「周报集成」页签可返回）');
 }
 function wkAddRow(cat){WK.rows.push({category:cat,board:'',item:'',progress:''});wkRefreshRows()}
 function wkRefreshRows(){var el=document.getElementById('wkRows');if(el)el.innerHTML=wkRowsHtml()}

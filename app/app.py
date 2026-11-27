@@ -11854,10 +11854,11 @@ def _wk_upsert_report(week, username, ctx, status):
 def _wk_replace_items(rid, content):
     dbe('DELETE FROM weekly_report_items WHERE report_id=?', (rid,))
     for i, it in enumerate(content or []):
-        dbe('''INSERT INTO weekly_report_items (report_id, seq, category, board, item, progress)
-               VALUES (?,?,?,?,?,?)''',
+        dbe('''INSERT INTO weekly_report_items (report_id, seq, category, board, item, progress, src_card)
+               VALUES (?,?,?,?,?,?,?)''',
             (rid, i, (it.get('category') or '')[:40], (it.get('board') or '')[:80],
-             (it.get('item') or '')[:200], (it.get('progress') or '')[:2000]))
+             (it.get('item') or '')[:200], (it.get('progress') or '')[:2000],
+             (it.get('src_card') or it.get('card_id') or '')[:80]))
 
 
 def _wk_notify(receiver, sender, kind, content):
@@ -11879,13 +11880,17 @@ def weekly_info(week: str = '', username: str = Depends(require_auth)):
         unlocked = not chain_pend
     reject = ''
     flows = []
+    items = []
     if my:
         flows = [dict(r) for r in dbq('SELECT reviewer, action, comment, created_at FROM weekly_report_flows'
                                       ' WHERE report_id=? ORDER BY id DESC LIMIT 10', (my['id'],))]
         rej = next((f for f in flows if f['action'] == 'reject'), None)
         reject = rej['comment'] if rej else ''
+        # T-250d：已保存的快照行（含 src_card 跳转来源）随 info 下发，前端恢复表格
+        items = [dict(r) for r in dbq('SELECT seq, category, board, item, progress, src_card'
+                                      ' FROM weekly_report_items WHERE report_id=? ORDER BY seq', (my['id'],))]
     return {'week': week, 'ctx': ctx, 'my': my, 'children': children, 'unlocked': unlocked,
-            'chain_pend': chain_pend, 'reject': reject, 'flows': flows,
+            'chain_pend': chain_pend, 'reject': reject, 'flows': flows, 'items': items,
             'today': _date.today().isoformat()}
 
 
@@ -11916,7 +11921,8 @@ def weekly_pull(week: str = '', username: str = Depends(require_auth)):
         pr = dbq('SELECT content FROM card_week_progress WHERE card_id=? AND week=?', (r['card_id'], week))
         out.append({'category': r['category'] or '其他重点工作', 'board': r['board'],
                     'column_name': r['column_name'], 'item': r['item'],
-                    'progress': pr[0]['content'] if pr else ''})
+                    'progress': pr[0]['content'] if pr else '',
+                    'src_card': r['card_id']})   # T-250d：来源 id 仅作跳转导航（快照仍零回写）
     out.sort(key=lambda x: (x['category'], x['board'], x['item']))
     return {'week': week, 'rows': out, 'snapshot': True,
             'note': '以上为快照副本，修改不会同步回事项工作台'}
