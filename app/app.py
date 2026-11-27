@@ -11847,10 +11847,11 @@ def weekly_info(week: str = '', username: str = Depends(require_auth)):
 
 @app.get('/api/weekly/pull')
 def weekly_pull(week: str = '', username: str = Depends(require_auth)):
-    """组员按周拉取本人相关的板块事项 → **快照副本**（与 cards 零关联，不回写）"""
+    """组员按周拉取**本人负责**的板块事项 → **快照副本**（与 cards 零关联，不回写）。
+    T-250n（用户口径收束）：只拉 owner 含本人的事项——参与人（cc）不再纳入周报。"""
     week = _wk_norm_week(week or _wk_default_week())
     nm = _wk_member_name(username)
-    rows = dbq('''SELECT cd.card_id AS card_id, cd.card_name AS item, cd.owner AS owner, cd.cc AS cc,
+    rows = dbq('''SELECT cd.card_id AS card_id, cd.card_name AS item, cd.owner AS owner,
                          b.board_name AS board, b.archived AS archived, bc.category AS category,
                          bc.column_name AS column_name
                   FROM cards cd JOIN boards b ON b.board_id=cd.board_id
@@ -11861,13 +11862,13 @@ def weekly_pull(week: str = '', username: str = Depends(require_auth)):
     for r in rows:
         if r['archived']:
             continue
-        names = set()
-        for f in ('owner', 'cc'):
-            for x in (r[f] or '').replace('；', ';').replace(',', ';').split(';'):
-                x = x.strip()
-                if x:
-                    names.add(x)
-        if nm not in names:
+        # T-250n：仅负责人（owner 名单含本人）；cc 参与人不进周报
+        owners = set()
+        for x in (r['owner'] or '').replace('；', ';').replace(',', ';').split(';'):
+            x = x.strip()
+            if x:
+                owners.add(x)
+        if nm not in owners:
             continue
         pr = dbq('SELECT content FROM card_week_progress WHERE card_id=? AND week=?', (r['card_id'], week))
         out.append({'category': r['category'] or '其他重点工作', 'board': r['board'],
@@ -11876,7 +11877,7 @@ def weekly_pull(week: str = '', username: str = Depends(require_auth)):
                     'src_card': r['card_id']})   # T-250d：来源 id 仅作跳转导航（快照仍零回写）
     out.sort(key=lambda x: (x['category'], x['board'], x['item']))
     return {'week': week, 'rows': out, 'snapshot': True,
-            'note': '以上为快照副本，修改不会同步回事项工作台'}
+            'note': '仅拉取您作为负责人的事项；快照副本的修改不会同步回事项工作台'}
 
 
 @app.post('/api/weekly/save')
