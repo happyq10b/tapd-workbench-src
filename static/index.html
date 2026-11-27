@@ -3039,14 +3039,14 @@ function goLogin(){
       </div>
       <div class="crop-bar">
         <span>缩放</span>
-        <input type="range" id="cropZoom" min="100" max="300" value="100" oninput="cropSetZoom(this.value/100)">
+        <input type="range" id="cropZoom" min="20" max="300" value="100" oninput="cropSetZoom(this.value/100)">
         <span class="crop-zoom-label" id="cropZoomLabel">100%</span>
         <span id="cropRotBox" style="display:none;align-items:center;gap:6px;margin-left:8px">
           <button type="button" class="icon-btn" style="padding:2px 10px" onclick="cropRotate(-90)" title="逆时针旋转 90°">⟲ 旋转</button>
           <button type="button" class="icon-btn" style="padding:2px 10px" onclick="cropRotate(90)" title="顺时针旋转 90°">⟳ 旋转</button>
         </span>
       </div>
-      <div class="crop-tip">拖动调整位置 · 滚轮/滑块缩放 · 比例 <b id="cropRatioTip">1:1</b> · 输出 <b id="cropSizeTip">512×512</b></div>
+      <div class="crop-tip">拖动调整位置 · 滚轮/滑块缩放（可缩小至 20%，留白自动补白底）· 比例 <b id="cropRatioTip">1:1</b> · 输出 <b id="cropSizeTip">512×512</b></div>
     </div>
     <div class="modal-footer">
       <button class="btn-secondary" onclick="cancelCrop()">取消</button>
@@ -5829,13 +5829,16 @@ function openCropper(target, dataUrl, onConfirm){
     cropClamp(); cropPaint();
   });
 }
-// 约束偏移：图片始终盖满裁切框（不留白）
+// 约束偏移（T-250h）：图片大于裁切框 → 限制不出界；小于裁切框（缩小）→ 自动居中，
+// 不足区域由底色补齐（头像/照片导出为白底；小精灵保持透明）
 function cropClamp(){
   const cv=document.getElementById('cropCanvas');
   CROP.dispW=_imgW(CROP.img)*CROP.base*CROP.zoom;
   CROP.dispH=_imgH(CROP.img)*CROP.base*CROP.zoom;
-  CROP.ox=Math.min(0,Math.max(cv.width-CROP.dispW,CROP.ox));
-  CROP.oy=Math.min(0,Math.max(cv.height-CROP.dispH,CROP.oy));
+  CROP.ox=(CROP.dispW<=cv.width)?(cv.width-CROP.dispW)/2
+          :Math.min(0,Math.max(cv.width-CROP.dispW,CROP.ox));
+  CROP.oy=(CROP.dispH<=cv.height)?(cv.height-CROP.dispH)/2
+          :Math.min(0,Math.max(cv.height-CROP.dispH,CROP.oy));
 }
 // 绘制
 function cropPaint(){
@@ -5843,6 +5846,8 @@ function cropPaint(){
   if(!cv||!CROP.img)return;
   const ctx=cv.getContext('2d');
   ctx.clearRect(0,0,cv.width,cv.height);
+  // T-250h：预览底色与导出一致——头像/照片不足空白补白底；小精灵保持透明（PNG）
+  if(CROP.target!=='pet'){ctx.fillStyle='#fff';ctx.fillRect(0,0,cv.width,cv.height);}
   ctx.drawImage(CROP.img,CROP.ox,CROP.oy,CROP.dispW,CROP.dispH);
   // 三分构图辅助线
   ctx.strokeStyle='rgba(255,255,255,.28)'; ctx.lineWidth=1;
@@ -5858,7 +5863,7 @@ function cropSetZoom(z){
   const cx=cv.width/2, cy=cv.height/2;
   const imgX=cx-CROP.ox, imgY=cy-CROP.oy;
   const oldW=CROP.dispW, oldH=CROP.dispH;
-  CROP.zoom=Math.max(1,Math.min(3,z));
+  CROP.zoom=Math.max(0.2,Math.min(3,z));   // T-250h：允许缩小到 20%（原下限 100%）
   CROP.dispW=_imgW(CROP.img)*CROP.base*CROP.zoom;
   CROP.dispH=_imgH(CROP.img)*CROP.base*CROP.zoom;
   CROP.ox=cx-(imgX/oldW)*CROP.dispW;
@@ -5881,7 +5886,7 @@ function cropBindDrag(){
   stage.addEventListener('touchstart',e=>{ if(e.touches[0]){ down(e.touches[0].clientX,e.touches[0].clientY); } },{passive:true});
   stage.addEventListener('touchmove',e=>{ if(e.touches[0]){ e.preventDefault(); move(e.touches[0].clientX,e.touches[0].clientY); } },{passive:false});
   stage.addEventListener('touchend',up);
-  stage.addEventListener('wheel',e=>{ e.preventDefault(); cropSetZoom(CROP.zoom-(e.deltaY>0?0.08:0.08)); },{passive:false});
+  stage.addEventListener('wheel',e=>{ e.preventDefault(); cropSetZoom(CROP.zoom+(e.deltaY>0?-0.08:0.08)); },{passive:false});   // T-250h：修正滚轮方向（下滚缩小/上滚放大）
 }
 // 确认裁切：导出固定比例、固定尺寸的 data URL
 function confirmCrop(){
