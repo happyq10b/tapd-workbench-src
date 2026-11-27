@@ -491,16 +491,7 @@ CREATE TABLE IF NOT EXISTS user_prefs (
     UNIQUE(username, key)
 );
 CREATE INDEX IF NOT EXISTS idx_user_prefs_user ON user_prefs(username);
--- 个人配置快照（T-0187）：备份 = 当前该用户全部配置的完整快照（data 为 {key:value}）；
--- 回滚 = 整包替换该用户全部配置（事务内先自动备份回滚前状态，可再回滚找回）。
-CREATE TABLE IF NOT EXISTS user_pref_snapshots (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    username    TEXT NOT NULL,
-    data        TEXT NOT NULL,
-    note        TEXT NOT NULL DEFAULT '',
-    created_at  TEXT NOT NULL DEFAULT (datetime('now','localtime'))
-);
-CREATE INDEX IF NOT EXISTS idx_user_pref_snap_user ON user_pref_snapshots(username);
+-- （T-250g）user_pref_snapshots 表已移除：偏好备份功能撤销（排序偏好 user_prefs.sort_cfg 保留）
 -- 人员媒体历史（T-0191）：用户头像 / 个人照片的每次变更留档（旧值+新值+操作人），
 -- 管理端可按条回滚 —— 误操作后一键恢复上一版本。数据本体仍在 users.avatar / users.photo
 -- （data URL 入库，单文件部署无需额外资产目录）。

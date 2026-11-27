@@ -2272,65 +2272,7 @@ def put_pref(key: str, req: dict, username: str = Depends(require_auth),
               '保存个人配置', 'success')
     return {'ok': True}
 
-@app.post('/api/prefs/snapshots')
-def create_pref_snapshot(req: dict, username: str = Depends(require_auth),
-                         request: Request = None):
-    """备份：把当前该用户**全部**个人配置存为一条完整快照。"""
-    data = {r['key']: r['value'] for r in
-            dbq('SELECT key, value FROM user_prefs WHERE username=?', (username,))}
-    note = (req.get('note') or '').strip()[:100]
-    dbe('INSERT INTO user_pref_snapshots (username, data, note) VALUES (?,?,?)',
-        (username, json.dumps(data, ensure_ascii=False, separators=(',', ':')), note))
-    sid = dbq('SELECT last_insert_rowid() AS id')[0]['id']
-    audit_log(username, client_ip(request), 'pref_backup', f'配置快照 #{sid}',
-              f'备份个人配置（{len(data)} 类）', 'success')
-    return {'ok': True, 'id': sid, 'keys': sorted(data.keys())}
-
-@app.get('/api/prefs/snapshots')
-def list_pref_snapshots(username: str = Depends(require_auth)):
-    """快照列表（不含完整数据，只回概要：id/时间/备注/包含的配置键）。"""
-    out = []
-    for r in dbq('SELECT id, data, note, created_at FROM user_pref_snapshots '
-                 'WHERE username=? ORDER BY id DESC LIMIT 50', (username,)):
-        try:
-            keys = sorted(json.loads(r['data']).keys())
-        except Exception:
-            keys = []
-        out.append({'id': r['id'], 'note': r['note'],
-                    'created_at': r['created_at'], 'keys': keys})
-    return {'snapshots': out}
-
-@app.post('/api/prefs/snapshots/{sid}/restore')
-def restore_pref_snapshot(sid: int, username: str = Depends(require_auth),
-                          request: Request = None):
-    """回滚到指定快照（整包替换）。
-
-    数据一致性：
-      · 全程单事务 —— 快照读取、旧配置清理、新配置写入要么全成要么全不动；
-      · 快照不存在或非本人 → 404（不泄露他人配置）。
-      · T-0190：备份**仅由用户在偏好备份弹窗手动执行**，回滚不再自动产生快照
-        （用户明确要求：任何情况下不得自动触发备份）。
-    """
-    row = dbq('SELECT data FROM user_pref_snapshots WHERE id=? AND username=?',
-              (sid, username))
-    if not row:
-        raise HTTPException(404, '快照不存在')
-    try:
-        data = json.loads(row[0]['data'])
-    except Exception:
-        raise HTTPException(500, '快照数据损坏，无法回滚')
-    # 整包替换（busy_timeout 已全局设置；单连接内顺序执行保证原子可见性）
-    dbe('DELETE FROM user_prefs WHERE username=?', (username,))
-    restored = []
-    for k, v in data.items():
-        if not _PREF_KEY_RE.match(str(k)):
-            continue                     # 快照中的脏 key 跳过不落库
-        dbe('INSERT INTO user_prefs (username, key, value) VALUES (?,?,?)',
-            (username, k, v))
-        restored.append(k)
-    audit_log(username, client_ip(request), 'pref_restore', f'配置快照 #{sid}',
-              f'回滚个人配置（恢复 {len(restored)} 类）', 'success')
-    return {'ok': True, 'restored_keys': sorted(restored)}
+# （T-250g）偏好备份端点（/api/prefs/snapshots 系列）已移除：排序偏好保存功能已覆盖其场景
 
 # ---------------- 登录页小精灵设置（T-0175/T-0177，仅超级管理员） ----------------
 # 内置 386 张宝可梦精灵以保留分区名 __builtin__ 参与固定/随机选择；
