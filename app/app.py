@@ -707,6 +707,22 @@ def _column_allowed_accounts(bid: str, actor: str = None):
     return acl
 
 
+def _col_acl_all_empty(bid: str, column_id: str = '', column_name: str = '') -> bool:
+    """#230（2026-11-27 用户立规）：板块负责人/参与人是否**全空**。
+    板块行存在且 owner/participants 均未配置 → True（禁止指派事项人员）；
+    板块行不存在（未登记）→ False（沿用看板回退口径，不在本约束拦截）。"""
+    col = None
+    if (column_id or '').strip():
+        col = dbq('SELECT owner, participants FROM board_columns WHERE board_id=? AND column_id=? LIMIT 1',
+                  (bid, column_id))
+    if col is None and (column_name or '').strip():
+        col = dbq('SELECT owner, participants FROM board_columns WHERE board_id=? AND column_name=? LIMIT 1',
+                  (bid, column_name.strip()))
+    if col is None:
+        return False
+    return not (col[0]['owner'] or '').strip() and not (col[0]['participants'] or '').strip()
+
+
 def _card_allowed_accounts(bid: str, column_id: str = '', actor: str = None,
                            column_name: str = ''):
     """事项层允许指派账号集合 = 上级板块 owner+participants
@@ -3981,6 +3997,17 @@ async def update_card(card_id: str, req: CardUpdate, username: str = Depends(req
     # allowed 是账号集 → 经映射比对，池外姓名直接除名（响应带回 removed）。
     # 子事项层级约束（2026-11-17 用户要求）：候选 = **父事项**的负责人+参与人
     # （与前端 parentCardPool 同口径），卡片原有人员放行（存量指派可原样保存）。
+    # #230 约束（2026-11-27 用户立规）：事项人员必须以**板块人员**为依托——
+    # 所属板块负责人/参与人全空时禁止指派（含管理员，约束高于池豁免）；
+    # 已有人员的事项也不得移入无人员板块（防止「板块没人、事项有人」层级倒挂）。
+    _tgt_col_id = str(fields.get('column_id') or cur[0]['column_id'] or '')
+    if assign_fields and _col_acl_all_empty(cur[0]['board_id'], _tgt_col_id,
+                                            column_name=str(fields.get('column_name') or cur[0]['column_name'] or '')):
+        raise HTTPException(400, '所属板块未配置负责人/参与人，请先在板块编辑中配置板块人员，再指派事项负责人/参与人')
+    if fields.get('column_id') and str(fields['column_id']) != str(cur[0]['column_id'] or '') \
+            and (cur[0]['owner'] or cur[0]['cc']) \
+            and _col_acl_all_empty(cur[0]['board_id'], str(fields['column_id'])):
+        raise HTTPException(400, '目标板块未配置负责人/参与人，无法移入（该事项带有负责人/参与人）')
     _removed_assign = []
     try:
         _pnames = _parent_card_allowed_names(cur[0]['parent_id']) \
@@ -4144,6 +4171,11 @@ async def create_card(req: CardCreate, username: str = Depends(require_writer), 
         perm_check(username, perm_chain(board_id=req.board_id, column_id=req.column_id),
                    OP_ASSIGN_PARTICIPANT, LV_CARD_OWNER, 'board:' + req.board_id,
                    min_level=LV_COLUMN_OWNER)
+    # #230 约束（2026-11-27 用户立规）：主卡带负责人/参与人时，所属板块必须已配置板块人员
+    # （含管理员——约束高于池豁免；子事项走父事项人员池，不受此限）
+    if (not req.parent_id) and (_flds.get('owner') or _flds.get('cc')) \
+            and _col_acl_all_empty(req.board_id, req.column_id or ''):
+        raise HTTPException(400, '所属板块未配置负责人/参与人，请先在板块编辑中配置板块人员，再新建带人员的事项')
     # 范围剔除（2026-11-17 用户要求）：事项负责人/参与人候选 = 上级板块
     # （缺省回退看板）负责人+参与人 ∩ 部门池；cards 存姓名 → 映射比对后除名。
     # 子事项层级约束（2026-11-17 用户要求）：候选 = **父事项**的负责人+参与人
