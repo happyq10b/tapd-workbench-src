@@ -11756,7 +11756,8 @@ def _wk_admin_board(week):
             c['clerk'] = {'name': ck['name'], 'status': _wk_status_of(week, ck['account'])}
         for dn in dbq("SELECT id, name FROM org_nodes WHERE parent_id=? AND node_type='dept' ORDER BY sort, id",
                       (cn['id'],)):
-            d = {'name': dn['name'], 'head': None, 'clerk': None, 'members': 0, 'submitted': 0}
+            d = {'name': dn['name'], 'head': None, 'clerk': None, 'members': 0, 'submitted': 0,
+                 'reviewed_list': []}   # T-250e：已审核明细（管理员可反审核打回）
             sub = _org_node_descendants(dn['id']) | {dn['id']}
             marks = ','.join('?' * len(sub))
             leaders = set()
@@ -11766,9 +11767,9 @@ def _wk_admin_board(week):
                              ('dept_head','dept_clerk','group_leader','member')''', list(sub)):
                 st = _wk_status_of(week, r['account'])
                 if r['rk'] == 'dept_head' and not d['head']:
-                    d['head'] = {'name': r['name'], 'status': st}
+                    d['head'] = {'name': r['name'], 'account': r['account'], 'status': st}
                 elif r['rk'] == 'dept_clerk' and not d['clerk']:
-                    d['clerk'] = {'name': r['name'], 'status': st}
+                    d['clerk'] = {'name': r['name'], 'account': r['account'], 'status': st}
                 elif r['rk'] in ('member', 'group_leader'):
                     leaders.add(r['account'])
             nnames = [x['name'] for x in dbq(f'SELECT name FROM org_nodes WHERE id IN ({marks})', list(sub))]
@@ -11778,6 +11779,10 @@ def _wk_admin_board(week):
             d['members'] = len(members)
             d['submitted'] = sum(1 for a in members
                                  if _wk_status_of(week, a) in ('submitted', 'reviewed', 'archived'))
+            # T-250e：已审核成员明细（含组长/组员/绑定成员）—— 管理员反审核入口
+            for a in sorted(members):
+                if _wk_status_of(week, a) == 'reviewed':
+                    d['reviewed_list'].append({'account': a, 'name': _wk_member_name(a)})
             c['depts'].append(d)
         out.append(c)
     return out

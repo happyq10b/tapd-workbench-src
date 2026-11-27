@@ -16624,12 +16624,16 @@ function wkViewChild(acc){
   if(el.innerHTML){el.innerHTML='';return}
   api('/api/weekly/view?week='+encodeURIComponent(WK.week)+'&target='+encodeURIComponent(acc)).then(function(r){
     var it=(r.items||[]).map(function(x){return '<tr><td>'+wkEsc(x.category)+'</td><td>'+wkEsc(x.board)+'</td><td>'+wkEsc(x.item)+'</td><td>'+wkEsc(x.progress)+'</td></tr>'}).join('');
-    var iAmReviewer=WK.info.ctx&&WK.info.ctx.level>=2&&r.report.status==='submitted';
+    var ch=(WK.info&&WK.info.children||[]).find(function(c){return c.account===acc;});
+    var mine=(ME.role==='admin')||(ch&&ch.is_chain);
+    var iAmReviewer=mine&&r.report.status==='submitted';
     el.innerHTML='<div class="wk-view"><table class="wk-tbl"><tr><th>类别</th><th>板块</th><th>事项</th><th>每周进展</th></tr>'+it+'</table>'
       +(r.report.extras?'<div style="margin-top:6px"><b>附加说明：</b>'+wkEsc(r.report.extras)+'</div>':'')
       +(iAmReviewer?'<div style="margin-top:8px;display:flex;gap:8px"><input id="wkc_'+acc+'" placeholder="驳回意见（驳回必填）" style="flex:1;padding:4px 8px;border:1px solid var(--border);border-radius:4px">'
         +'<button class="wk-btn p" onclick="wkReview(\''+acc+'\',\'approve\')">✔ 通过</button>'
         +'<button class="wk-btn d" onclick="wkReview(\''+acc+'\',\'reject\')">↩ 驳回</button></div>':'')
+      +(mine&&r.report.status==='reviewed'?'<div style="margin-top:8px;display:flex;gap:8px;align-items:center"><span class="wk-hint">✅ 已审核通过——如需修改请反审核打回：</span>'
+        +'<button class="wk-btn d" onclick="wkUnreview(\''+acc+'\')">↩ 反审核</button></div>':'')
       +'</div>';
   }).catch(function(e){el.innerHTML='<div class="wk-view">'+wkEsc(e.message||'查看失败')+'</div>'});
 }
@@ -16668,7 +16672,7 @@ function wkRenderBoard(body){
     var h='<div class="wk-sec"><h4>📊 填报状态看板 — '+wkEsc(r.week)+'</h4>';
     if(r.mode==='chain'){
       var s=r.summary;
-      h+='<div style="font-size:12.5px;margin-bottom:8px">我的下一级：共 <b>'+s.total+'</b> 人，已提交 <b style="color:#389e0d">'+s.submitted+'</b> 人</div>';
+      h+='<div style="font-size:12.5px;margin-bottom:8px">我的下一级：共 <b>'+s.total+'</b> 人，已提交 <b style="color:#389e0d">'+s.submitted+'</b> 人 ·「✅ 已审核」的行可【↩ 反审核】打回给对方重新提交</div>';
       if(!r.children.length)h+='<div class="wk-hint">您没有下一级填报人</div>';
       r.children.forEach(function(c,i){
         h+='<div class="wk-child"><b>'+wkEsc(c.name)+'</b><span class="wk-badge">'+wkEsc(c.role_name)+(c.is_chain?' · 我的下级':'')+'</span>'
@@ -16682,16 +16686,31 @@ function wkRenderBoard(body){
       if(r.children.some(function(c){return c.status===''||c.status==='draft'})&&r.children.length)
         h+='<div style="margin-top:10px"><button class="wk-btn" onclick="wkRemindAll()">🔔 一键催促全部未提交</button></div>';
     }else if(r.mode==='admin'){
-      h+='<div class="wk-hint" style="margin-bottom:8px">管理员全景（各中心 → 部门聚合）</div>';
+      h+='<div class="wk-hint" style="margin-bottom:8px">管理员全景（各中心 → 部门聚合）·「✅ 已审核」行可【↩ 反审核】打回给对方重新提交</div>';
       r.centers.forEach(function(cn){
         h+='<div class="wk-cat">'+wkEsc(cn.name)+'</div>';
-        if(cn.clerk)h+='<div class="wk-child"><span class="wk-badge">中心文书</span><b>'+wkEsc(cn.clerk.name)+'</b>'+wkStBadge(cn.clerk.status)+'</div>';
+        if(cn.clerk)h+='<div class="wk-child"><span class="wk-badge">中心文书</span><b>'+wkEsc(cn.clerk.name)+'</b>'+wkStBadge(cn.clerk.status)
+          +(cn.clerk.status==='reviewed'?'<button class="wk-btn d" onclick="wkUnreview(\''+wkEsc(cn.clerk.account)+'\')">↩ 反审核</button>':'')+'</div>';
         cn.depts.forEach(function(d){
           var pct=d.members?Math.round(d.submitted*100/d.members):0;
           h+='<div class="wk-child" style="padding-left:16px"><b>'+wkEsc(d.name)+'</b>'
-            +(d.head?'<span class="wk-badge">部门长</span>'+wkEsc(d.head.name)+wkStBadge(d.head.status):'<span class="wk-badge">未设部门长</span>')
-            +(d.clerk?'<span class="wk-badge">文书</span>'+wkEsc(d.clerk.name)+wkStBadge(d.clerk.status):'')
+            +(d.head?'<span class="wk-badge">部门长</span>'+wkEsc(d.head.name)+wkStBadge(d.head.status)
+              +(d.head.status==='reviewed'?'<button class="wk-btn d" onclick="wkUnreview(\''+wkEsc(d.head.account)+'\')">↩ 反审核</button>':'')
+             :'<span class="wk-badge">未设部门长</span>')
+            +(d.clerk?'<span class="wk-badge">文书</span>'+wkEsc(d.clerk.name)+wkStBadge(d.clerk.status)
+              +(d.clerk.status==='reviewed'?'<button class="wk-btn d" onclick="wkUnreview(\''+wkEsc(d.clerk.account)+'\')">↩ 反审核</button>':''):'')
             +'<span style="flex:1"></span><span style="font-size:12px;color:var(--text3)">组员/组长 '+d.submitted+'/'+d.members+'（'+pct+'%）</span></div>';
+          // T-250e：已审核组员明细 → 反审核入口（管理员）
+          if(d.reviewed_list&&d.reviewed_list.length){
+            h+='<div class="wk-child" style="padding-left:32px"><button class="wk-btn d" onclick="'
+              +'var el=document.getElementById(\'wkadm_'+wkEsc(d.name)+'\');el.hidden=!el.hidden;">已审核 '+d.reviewed_list.length+' 人 · 反审核明细</button>'
+              +'<div id="wkadm_'+wkEsc(d.name)+'" hidden style="width:100%">';
+            d.reviewed_list.forEach(function(x){
+              h+='<div class="wk-child" style="padding-left:16px"><b>'+wkEsc(x.name)+'</b>'+wkStBadge('reviewed')
+                +'<span style="flex:1"></span><button class="wk-btn d" onclick="wkUnreview(\''+wkEsc(x.account)+'\')">↩ 反审核</button></div>';
+            });
+            h+='</div></div>';
+          }
         });
       });
     }else{
