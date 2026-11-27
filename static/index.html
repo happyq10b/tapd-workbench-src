@@ -1443,6 +1443,38 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .comment-form input{flex:1;padding:7px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);font-size:13px;outline:none}
 /* 评论 @ 提及：输入框是「输入态」（纯文本），已插入的提及以 chip 单独展示，两态可区分 */
 .comment-box{position:relative}
+/* ---------- 周报集成（T-250）：wk* 前缀独立命名，不影响工作台样式 ---------- */
+.wk-top{display:flex;align-items:center;gap:12px;padding:10px 18px;background:#fff;border-bottom:1px solid var(--border);flex-shrink:0}
+.wk-week{padding:5px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);font-size:13px;background:#fff;color:var(--text)}
+.wk-tabs{display:flex;gap:4px}
+.wk-tab{padding:6px 16px;border:1px solid var(--border);border-radius:var(--radius-sm);background:#fff;color:var(--text2);font-size:13px;cursor:pointer}
+.wk-tab.on{background:var(--primary,#2563eb);border-color:var(--primary,#2563eb);color:#fff}
+.wk-badge{display:inline-block;padding:1px 8px;border-radius:8px;font-size:11px;background:#eef3fb;color:#2563eb;border:1px solid #c9dbf5}
+.wk-body{flex:1;overflow:auto;padding:16px 20px}
+.wk-sec{background:#fff;border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px;margin-bottom:14px}
+.wk-sec h4{font-size:13.5px;color:var(--text);margin-bottom:8px}
+.wk-hint{font-size:12px;color:var(--text3);margin-top:6px}
+.wk-cat{font-size:12.5px;font-weight:600;color:#2563eb;background:#eef3fb;border:1px solid #c9dbf5;border-radius:var(--radius-sm);padding:3px 10px;margin:10px 0 6px;display:inline-block}
+.wk-tbl{width:100%;border-collapse:collapse;font-size:12.5px}
+.wk-tbl th{background:#f4f6fa;color:var(--text2);padding:6px 8px;border:1px solid var(--border);text-align:left;font-weight:600}
+.wk-tbl td{padding:4px 6px;border:1px solid var(--border)}
+.wk-tbl input{width:100%;border:1px solid transparent;background:transparent;padding:4px 6px;font-size:12.5px;color:var(--text);border-radius:4px}
+.wk-tbl input:focus{border-color:#9db8e8;background:#fff;outline:none}
+.wk-tbl textarea{width:100%;border:1px solid transparent;background:transparent;padding:4px 6px;font-size:12.5px;color:var(--text);border-radius:4px;min-height:34px;resize:vertical;font-family:inherit}
+.wk-tbl textarea:focus{border-color:#9db8e8;background:#fff;outline:none}
+.wk-rowdel{color:var(--danger);cursor:pointer;font-size:12px;padding:0 4px}
+.wk-add{color:#2563eb;cursor:pointer;font-size:12px;padding:4px 8px;display:inline-block}
+.wk-child{display:flex;align-items:center;gap:10px;padding:8px 6px;border-bottom:1px dashed var(--border);font-size:13px}
+.wk-st{display:inline-block;min-width:74px;text-align:center;padding:1px 8px;border-radius:8px;font-size:11px}
+.wk-st.s0{background:#f4f6fa;color:var(--text3);border:1px solid var(--border)}
+.wk-st.s1{background:#fffbe6;color:#d48806;border:1px solid #ffe58f}
+.wk-st.s2{background:#f6ffed;color:#389e0d;border:1px solid #b7eb8f}
+.wk-st.s3{background:#eef3fb;color:#2563eb;border:1px solid #c9dbf5}
+.wk-btn{padding:3px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:#fff;color:var(--text);font-size:12px;cursor:pointer}
+.wk-btn.p{background:#2563eb;border-color:#2563eb;color:#fff}
+.wk-btn.d{color:var(--danger);border-color:var(--danger)}
+.wk-view{background:#f8fafc;border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 12px;margin:8px 0;font-size:12.5px}
+
 /* 消息中心：顶部铃铛 + 侧边抽屉式消息栏 */
 .msg-btn{position:relative}
 .msg-badge{position:absolute;top:-5px;right:-5px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--danger);color:#fff;font-size:10px;line-height:16px;text-align:center;font-weight:600}
@@ -1814,6 +1846,7 @@ function goLogin(){
           onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openProfileModal()}">
       <img class="header-avatar" id="headerAvatar" alt="" hidden><span id="userName"></span><span class="role-tag" id="roleTag"></span>
     </span>
+    <button class="header-btn" id="wkBtn" onclick="openWeekly()" title="周报集成">📋</button>
     <button class="header-btn msg-btn" id="msgBtn" onclick="openMsgPanel()" title="消息中心">🔔<span class="msg-badge" id="msgBadge" hidden>0</span></button>
     <!-- ⚠️ 【架构管理】与【看板管理】入口已按需求移至顶部导航区：
          并入【架构部门】/【可选看板】两带的标题行右侧（见 .tb-band-head）。 -->
@@ -1870,6 +1903,23 @@ function goLogin(){
     <div class="modal-body" id="noticeBody"></div>
     <div class="modal-footer"><button class="btn-default" onclick="closeNoticeModal()">关闭</button></div>
   </div>
+</div>
+
+<!-- 周报集成（T-250）：全屏独立视图，与事项工作台零耦合（组员拉取=快照副本，零回写） -->
+<div id="weeklyView" style="display:none;position:fixed;inset:0;z-index:260;background:var(--bg);flex-direction:column">
+  <div class="wk-top">
+    <b style="font-size:15px;color:var(--text)">📋 周报集成</b>
+    <select id="wkWeek" class="wk-week" onchange="wkReload()"></select>
+    <span id="wkCtxBadge" class="wk-badge" hidden></span>
+    <span style="flex:1"></span>
+    <div class="wk-tabs">
+      <button class="wk-tab on" id="wktFill" onclick="wkTab('fill')">填报</button>
+      <button class="wk-tab" id="wktBoard" onclick="wkTab('board')">状态看板</button>
+      <button class="wk-tab" id="wktTodo" onclick="wkTab('todo')">待办<span id="wkTodoN" class="wk-badge" hidden></span></button>
+    </div>
+    <button class="header-btn" onclick="closeWeekly()" title="返回工作台">✕</button>
+  </div>
+  <div class="wk-body" id="wkBody"></div>
 </div>
 
 <!-- 消息中心（消息栏）：@ 提及与相关消息 -->
@@ -2729,7 +2779,10 @@ function goLogin(){
             <span class="subtask-title">📅 每周进展</span>
             <span class="subtask-count" id="d_wp_count"></span>
             <span class="wp-hint" id="d_wp_hint">按事项周数逐周登记进展；周数变更后已填内容按周保留</span>
-            <button class="btn-primary" id="d_wp_save" onclick="saveWeekProgress()" style="margin-left:auto;padding:3px 14px;font-size:12px;display:none">保存进展</button>
+            <!-- T-250b：编辑锁对齐外部目录 —— 进入编辑态立即认领 + 🔒 带人名提示；他人持锁实时可见 -->
+            <span class="lock-tag" id="d_wp_lock" hidden title=""></span>
+            <button class="btn-default" id="d_wp_edit" onclick="wpToggleEdit()" style="margin-left:auto;padding:3px 14px;font-size:12px;display:none">✏️ 编辑</button>
+            <button class="btn-primary" id="d_wp_save" onclick="saveWeekProgress()" style="padding:3px 14px;font-size:12px;display:none">保存进展</button>
           </div>
           <div id="d_wp_list" class="wp-list"></div>
         </div>
@@ -9240,6 +9293,7 @@ MODAL_CLOSE_HOOKS.detailModal=function(){
   // T-221：关闭详情弹窗 → 释放每周进展独立锁（未保存草稿保留在 WP_STATE.local，
   // 同卡片重开不丢；换卡片由 openDetail 重置）
   if(WP_LOCK_KEY){releaseEditLock(WP_LOCK_KEY);WP_LOCK_KEY='';}
+  WP_EDITING=false;
 };
 MODAL_CLOSE_HOOKS.columnModal=function(){
   releaseEditLock(COLUMN_LOCK_KEY);COLUMN_LOCK_KEY='';
@@ -11564,6 +11618,10 @@ async function openDetail(id){
     WP_STATE.server=wp.progress||{};
   }catch(e){WP_STATE={card:id,server:{},local:{}}}
   renderWeekProgress(c);
+  // T-250b：进入详情即复位编辑态 + 现查锁持有者 —— 他人正编辑时立即显示「🔒 <姓名> 编辑中」
+  WP_EDITING=false;
+  wpApplyEditState();
+  wpRefreshLock();
   document.getElementById('d_new_comment').value='';
   // 切换事项时清空上一次残留的提及（否则会把上一条评论的 @ 提到新事项上）
   MENTION_CTXS.d.arr=[];
@@ -11586,6 +11644,7 @@ async function openDetail(id){
 // 减少，但对应内容仍留在服务端与草稿缓存中，重新勾选该周即恢复。
 var WP_STATE={card:'',server:{},local:{}};
 var WP_LOCK_KEY='';   // T-221：每周进展独立编辑锁（week_progress:<card_id>，与事项编辑锁互不影响）
+var WP_EDITING=false; // T-250b：编辑态（进入即认领锁，对齐外部目录编辑锁；退出=完成/保存/关弹窗）
 function renderWeekProgress(c){
   const box=document.getElementById('d_wp_box'),list=document.getElementById('d_wp_list');
   const weeks=cardWeeks(c);
@@ -11612,29 +11671,81 @@ function renderWeekProgress(c){
   });
   list.innerHTML=html;
   syncWpSaveBtn();
+  wpApplyEditState();   // T-250b：渲染后按编辑态/锁状态套用只读与按钮显隐
 }
 function onWpInput(ta){
   const wk=ta.getAttribute('data-wp-week');
   if(!WP_STATE.card)return;
-  // T-221：首次编辑时认领**每周进展独立锁**（week_progress:<card_id>）——
-  // 与事项编辑锁（card:<id>）互不影响；他人持有 → 冲突提示 + 输入区转只读
-  if(!WP_LOCK_KEY&&!WP_LOCK_PENDING){
-    WP_LOCK_PENDING=true;
-    const _k='week_progress:'+WP_STATE.card;
-    acquireEditLock(_k,'每周进展').then(function(ok){
-      WP_LOCK_PENDING=false;
-      if(ok){WP_LOCK_KEY=_k;return}
-      // 认领失败（他人编辑中）：输入区转只读，已输入内容保留可复制
-      WP_LOCK_KEY='';
-      document.querySelectorAll('#d_wp_list textarea').forEach(function(t){t.readOnly=true;});
-      document.getElementById('d_wp_save').style.display='none';
-    });
-  }
+  // T-250b：锁在「进入编辑态」时已认领（wpEnterEdit），输入阶段不再发起认领 ——
+  // 触发时机/提示展示/释放状态与外部目录编辑锁一致
   WP_STATE.local[wk]=ta.value;
   ta.classList.toggle('dirty',ta.value!==((WP_STATE.server[wk]||{}).content||''));
   syncWpSaveBtn();
 }
-var WP_LOCK_PENDING=false;   // 锁认领进行中（防重复发起）
+/* ---------- 每周进展编辑锁（T-250b：对齐外部目录编辑锁） ----------
+   · 进入编辑态（点 ✏️ 编辑）→ 立即认领 week_progress:<card_id>（不等输入）
+   · 认领成功 → 本端显示「✏️ 编辑中」；WS edit_lock 广播 → 其他开着该详情的用户实时显示「🔒 <姓名> 编辑中」并转只读
+   · 释放：完成编辑 / 保存成功 / 关闭详情弹窗（MODAL_CLOSE_HOOKS） —— 三口径统一 */
+function wpApplyEditState(){
+  const box=document.getElementById('d_wp_box');
+  if(!box||box.style.display==='none')return;
+  document.querySelectorAll('#d_wp_list textarea').forEach(function(t){t.readOnly=!WP_EDITING;});
+  const eb=document.getElementById('d_wp_edit');
+  const badge=document.getElementById('d_wp_lock');
+  const sv=document.getElementById('d_wp_save');
+  const other=badge&&badge.dataset.other==='1';
+  if(eb){
+    eb.style.display=(WP_STATE.card&&ME.can_edit&&!other)?'':'none';
+    eb.textContent=WP_EDITING?'✅ 完成编辑':'✏️ 编辑';
+    eb.style.marginLeft=WP_EDITING?'':'auto';
+  }
+  if(badge)badge.style.marginLeft=other?'auto':'';
+  if(sv)sv.style.display=(WP_EDITING&&wpHasDirty())?'':'none';
+}
+function wpRenderLock(hb,hn){
+  const badge=document.getElementById('d_wp_lock');
+  if(!badge)return;
+  if(hb&&hb!==ME.username){
+    badge.hidden=false;badge.dataset.other='1';
+    badge.textContent='🔒 '+(hn||hb)+' 编辑中';
+    badge.title=(hn||hb)+' 正在编辑每周进展';
+  }else if(WP_EDITING){
+    badge.hidden=false;badge.dataset.other='';
+    badge.textContent='✏️ 编辑中';
+    badge.title='您正在编辑每周进展（其他用户此时不可编辑）';
+  }else{
+    badge.hidden=true;badge.dataset.other='';
+  }
+}
+async function wpRefreshLock(){
+  if(!WP_STATE.card)return;
+  try{
+    const h=await api('/api/locks/holder?key='+encodeURIComponent('week_progress:'+WP_STATE.card));
+    // 他人持锁（如另一端刚认领）→ 强制退出本端编辑态，转只读（与外部目录同口径）
+    if(h&&h.locked_by&&h.locked_by!==ME.username&&WP_EDITING){
+      WP_EDITING=false;
+      if(WP_LOCK_KEY){releaseEditLock(WP_LOCK_KEY);WP_LOCK_KEY='';}
+    }
+    wpRenderLock(h&&h.locked_by,h&&h.locked_by_name);
+    wpApplyEditState();
+  }catch(e){}
+}
+async function wpToggleEdit(){
+  if(WP_EDITING){wpExitEdit();return}
+  if(!WP_STATE.card)return;
+  const _k='week_progress:'+WP_STATE.card;
+  const ok=await acquireEditLock(_k,'每周进展');   // 进入编辑态立即认领（不等输入）
+  if(!ok){wpRefreshLock();return}                  // 409 toast 已含姓名；刷新 🔒 人名标
+  WP_LOCK_KEY=_k;WP_EDITING=true;
+  wpRenderLock(null,null);
+  wpApplyEditState();
+}
+function wpExitEdit(){
+  if(WP_LOCK_KEY){releaseEditLock(WP_LOCK_KEY);WP_LOCK_KEY='';}
+  WP_EDITING=false;
+  wpRenderLock(null,null);
+  wpApplyEditState();
+}
 function wpHasDirty(){
   return Object.keys(WP_STATE.local).some(function(wk){
     return WP_STATE.local[wk]!==((WP_STATE.server[wk]||{}).content||'');
@@ -11659,8 +11770,11 @@ async function saveWeekProgress(){
     WP_STATE.local={};
     if(typeof DETAIL_CARD==='object'&&DETAIL_CARD)renderWeekProgress(DETAIL_CARD);
     toast('每周进展已保存');
-    // 保存成功 → 释放每周进展独立锁（下一次编辑会重新认领）
+    // 保存成功 → 释放每周进展独立锁并退出编辑态（下一次点「编辑」重新认领）
+    WP_EDITING=false;
     if(WP_LOCK_KEY){releaseEditLock(WP_LOCK_KEY);WP_LOCK_KEY='';}
+    wpRenderLock(null,null);
+    wpApplyEditState();
   }catch(e){toast(e.message||'保存失败')}
 }
 async function addComment(){
@@ -15037,6 +15151,14 @@ function connectWS(){
         syncColLockTag(_ck,h&&h.locked_by?h:{locked_by:'',locked_by_name:''});
       }).catch(function(){});
     }
+    if(m.type==='edit_lock'&&m.key&&m.key.indexOf('week_progress:')===0){
+      // T-250b：每周进展编辑锁变化 → 开着该事项详情的用户实时刷新 🔒 人名标
+      //（对齐外部目录编辑锁：他人进入编辑态立即显示「🔒 <姓名> 编辑中」）
+      if(WP_STATE.card&&m.key==='week_progress:'+WP_STATE.card
+         &&document.getElementById('detailModal').style.display==='flex'){
+        wpRefreshLock();
+      }
+    }
     if(m.type==='comment'){
       // 评论实时刷新（2026-11-13，T-204d）：他人发表评论时，开着详情/预览的用户即时同步
       // 评论列表与操作记录（评论动作本身会写入操作记录流水）。
@@ -16346,6 +16468,221 @@ function clampAllPersonBoxes(root){
     }).observe(document.body,{childList:true,subtree:true});
   }catch(e){/* 老浏览器兜底：打开弹窗/重绘的调用点已有显式 clamp */}
 })();
+
+// ==================== 周报集成（T-250） ====================
+// 全屏独立视图，与事项工作台零耦合：WK* 命名空间，不触碰看板/事项任何渲染逻辑。
+var WK={week:'',info:null,tab:'fill',rows:[],extras:'',viewAcc:''};
+var WK_CATS=['年度重点工作','业财融合工作','财务数智化工作','其他重点工作','文化及团队建设'];
+var WK_ST={draft:['⬜ 未提交',0],submitted:['📨 已提交',1],reviewed:['✅ 已审核',2],archived:['🔒 已归档',3]};
+function wkEsc(s){return esc(String(s==null?'':s));}
+function openWeekly(){
+  var v=document.getElementById('weeklyView');v.style.display='flex';
+  var sel=document.getElementById('wkWeek');
+  if(!sel.options.length){                     // 近 6 周（ISO 自然周）
+    var d=new Date();
+    for(var i=0;i<6;i++){
+      var t=new Date(d.getTime()-i*7*86400000);t.setHours(0,0,0,0);
+      t.setDate(t.getDate()+3-((t.getDay()+6)%7));
+      var w1=new Date(t.getFullYear(),0,4);
+      var wk=1+Math.round(((t-w1)/86400000-3+((w1.getDay()+6)%7))/7);
+      var lab=t.getFullYear()+'年第'+wk+'周';
+      var o=document.createElement('option');o.value=lab;o.textContent=lab;sel.appendChild(o);
+    }
+  }
+  WK.week=sel.value;
+  wkReload();
+}
+function closeWeekly(){document.getElementById('weeklyView').style.display='none'}
+function wkReload(){WK.week=document.getElementById('wkWeek').value;wkTab(WK.tab,true)}
+function wkTab(t,keep){
+  WK.tab=t;
+  ['fill','board','todo'].forEach(function(x){
+    document.getElementById('wkt'+x.charAt(0).toUpperCase()+x.slice(1)).classList.toggle('on',x===t);
+  });
+  var body=document.getElementById('wkBody');
+  body.innerHTML='<div style="color:var(--text3);font-size:13px;padding:20px">加载中…</div>';
+  api('/api/weekly/info?week='+encodeURIComponent(WK.week)).then(function(info){
+    WK.info=info;
+    var cb=document.getElementById('wkCtxBadge');
+    if(info.ctx){cb.hidden=false;cb.textContent='我的角色：'+info.ctx.role_name+'（层级 '+info.ctx.level+'）'}
+    else{cb.hidden=false;cb.textContent='未列入周报链'+(ME.role==='admin'?'（管理员全景）':'')}
+    if(t==='fill')wkRenderFill(body,info,keep);
+    else if(t==='board')wkRenderBoard(body);
+    else wkRenderTodo(body);
+  }).catch(function(e){body.innerHTML='<div class="wk-sec">加载失败：'+wkEsc(e.message||e)+'</div>'});
+}
+function wkStBadge(st){
+  var m=WK_ST[st]||WK_ST.draft;
+  return '<span class="wk-st s'+m[1]+'">'+m[0]+'</span>';
+}
+/* ---------- 填报 ---------- */
+function wkRenderFill(body,info,keep){
+  var h='';
+  if(info.reject)h+='<div class="wk-sec" style="border-color:#ffa39e;background:#fff1f0"><b style="color:var(--danger)">↩️ 上级驳回了您的周报</b><div style="font-size:12.5px;margin-top:4px">驳回意见：'+wkEsc(info.reject)+'</div></div>';
+  if(info.ctx&&info.ctx.level>=2){
+    if(info.chain_pend&&info.chain_pend.length)h+='<div class="wk-sec" style="border-color:#ffe58f;background:#fffbe6"><b style="color:#d48806">⏳ 上推解锁前，以下下级尚未提交：'+wkEsc(info.chain_pend.join('、'))+'</b></div>';
+    else h+='<div class="wk-sec" style="border-color:#b7eb8f;background:#f6ffed"><b style="color:#389e0d">✅ 下级周报已齐，可提交上推</b></div>';
+  }
+  h+='<div class="wk-sec"><h4>'+(info.ctx?('我的填报（'+info.ctx.role_name+'） → 提交给 '+
+      (info.ctx.reviewer?wkEsc(info.ctx.reviewer.name)+'（'+wkEsc(info.ctx.reviewer.role_name)+'）':'链末（提交即归档）')):'周报填报')+'</h4>';
+  if(info.my&&info.my.status!=='draft')h+='<div style="margin-bottom:8px">当前状态：'+wkStBadge(info.my.status)+'　提交时间：'+wkEsc((info.my.submitted_at||'').slice(0,16))+'</div>';
+  if(!info.ctx){h+='<div class="wk-hint">您暂未列入周报链（无架构任命）——如为管理员请用「状态看板」全景查看。</div>';}
+  else if(info.ctx.level===1){
+    h+='<button class="wk-btn p" onclick="wkPull()">⬇️ 拉取本周板块事项（快照副本）</button>'
+      +'<span class="wk-hint" style="margin-left:10px">按所选周匹配您负责/参与的板块事项；拉取后可增删改，不会同步或回写原板块与事项</span>';
+    h+='<div id="wkRows">'+wkRowsHtml(info.ctx.level)+'</div>';
+  }else{
+    h+='<div class="wk-hint" style="margin-bottom:8px">本级模板：下级提交内容汇总（只读） + 本级附加说明。拉取快照仅组员层级提供。</div>';
+    h+='<div id="wkChildrenBrief"></div>';
+    h+='<div style="margin-top:8px"><b style="font-size:12.5px">本级附加说明</b><textarea id="wkExtras" class="wk-tbl" style="width:100%;min-height:56px;border:1px solid var(--border);margin-top:4px" placeholder="本周重点工作 / 风险与协调事项…">'+wkEsc(info.my?info.my.extras:'')+'</textarea></div>';
+  }
+  if(info.ctx){
+    h+='<div style="margin-top:12px;display:flex;gap:8px">'
+      +(info.my&&info.my.status==='draft'?'':'<button class="wk-btn" onclick="wkSave()">💾 保存草稿</button>')
+      +'<button class="wk-btn p" onclick="wkSubmit()">📤 提交周报（上推）</button></div>';
+    h+='<div class="wk-hint">提交后进入 '+wkEsc(info.ctx.reviewer?info.ctx.reviewer.role_name:'归档')+' 环节；内容为独立周报，不影响事项工作台</div>';
+  }
+  h+='</div>';
+  body.innerHTML=h;
+  if(info.ctx&&info.ctx.level>=2)wkChildrenBrief(info);
+}
+function wkRowsHtml(){
+  var cats={};
+  WK.rows.forEach(function(r,i){(cats[r.category]=cats[r.category]||[]).push({r:r,i:i})});
+  var h='';
+  WK_CATS.forEach(function(cat){
+    h+='<div class="wk-cat">'+wkEsc(cat)+'</div><table class="wk-tbl"><tr><th style="width:16%">板块</th><th style="width:26%">事项</th><th>每周进展</th><th style="width:30px"></th></tr>';
+    (cats[cat]||[]).forEach(function(e){
+      var r=e.r;
+      h+='<tr><td><input value="'+wkEsc(r.board)+'" onchange="WK.rows['+e.i+'].board=this.value"></td>'
+        +'<td><input value="'+wkEsc(r.item)+'" onchange="WK.rows['+e.i+'].item=this.value"></td>'
+        +'<td><textarea onchange="WK.rows['+e.i+'].progress=this.value">'+wkEsc(r.progress)+'</textarea></td>'
+        +'<td><span class="wk-rowdel" onclick="WK.rows.splice('+e.i+',1);wkRefreshRows()">✕</span></td></tr>';
+    });
+    h+='</table><span class="wk-add" onclick="wkAddRow(\''+cat+'\')">＋手工增加</span>';
+  });
+  return h;
+}
+function wkAddRow(cat){WK.rows.push({category:cat,board:'',item:'',progress:''});wkRefreshRows()}
+function wkRefreshRows(){var el=document.getElementById('wkRows');if(el)el.innerHTML=wkRowsHtml()}
+function wkPull(){
+  api('/api/weekly/pull?week='+encodeURIComponent(WK.week)).then(function(r){
+    if(!r.rows.length){toast('所选周没有您负责/参与的板块事项');return}
+    WK.rows=r.rows;wkRefreshRows();
+    toast('已拉取 '+r.rows.length+' 条（快照副本，不回写工作台）');
+  }).catch(function(e){toast(e.message||'拉取失败')});
+}
+function wkChildrenBrief(info){
+  var el=document.getElementById('wkChildrenBrief');
+  var subs=(info.children||[]).filter(function(c){return c.status==='submitted'||c.status==='reviewed'||c.status==='archived'});
+  el.innerHTML=subs.length?subs.map(function(c){
+    return '<div class="wk-child"><b>'+wkEsc(c.name)+'</b><span class="wk-badge">'+wkEsc(c.role_name)+'</span>'+wkStBadge(c.status)
+      +'<span style="flex:1"></span><button class="wk-btn" onclick="wkViewChild(\''+wkEsc(c.account)+'\')">查看内容</button></div>'
+      +'<div id="wkv_'+wkEsc(c.account)+'"></div>';
+  }).join(''):'<div class="wk-hint">下级暂无已提交内容</div>';
+}
+function wkViewChild(acc){
+  var el=document.getElementById('wkv_'+acc);
+  if(el.innerHTML){el.innerHTML='';return}
+  api('/api/weekly/view?week='+encodeURIComponent(WK.week)+'&target='+encodeURIComponent(acc)).then(function(r){
+    var it=(r.items||[]).map(function(x){return '<tr><td>'+wkEsc(x.category)+'</td><td>'+wkEsc(x.board)+'</td><td>'+wkEsc(x.item)+'</td><td>'+wkEsc(x.progress)+'</td></tr>'}).join('');
+    var iAmReviewer=WK.info.ctx&&WK.info.ctx.level>=2&&r.report.status==='submitted';
+    el.innerHTML='<div class="wk-view"><table class="wk-tbl"><tr><th>类别</th><th>板块</th><th>事项</th><th>每周进展</th></tr>'+it+'</table>'
+      +(r.report.extras?'<div style="margin-top:6px"><b>附加说明：</b>'+wkEsc(r.report.extras)+'</div>':'')
+      +(iAmReviewer?'<div style="margin-top:8px;display:flex;gap:8px"><input id="wkc_'+acc+'" placeholder="驳回意见（驳回必填）" style="flex:1;padding:4px 8px;border:1px solid var(--border);border-radius:4px">'
+        +'<button class="wk-btn p" onclick="wkReview(\''+acc+'\',\'approve\')">✔ 通过</button>'
+        +'<button class="wk-btn d" onclick="wkReview(\''+acc+'\',\'reject\')">↩ 驳回</button></div>':'')
+      +'</div>';
+  }).catch(function(e){el.innerHTML='<div class="wk-view">'+wkEsc(e.message||'查看失败')+'</div>'});
+}
+function wkSave(){
+  var ex=document.getElementById('wkExtras');
+  api('/api/weekly/save',{method:'POST',body:JSON.stringify({week:WK.week,content:WK.rows,extras:ex?ex.value:''})})
+    .then(function(){toast('草稿已保存')}).catch(function(e){toast(e.message||'保存失败')});
+}
+function wkSubmit(){
+  var ex=document.getElementById('wkExtras');
+  api('/api/weekly/submit',{method:'POST',body:JSON.stringify({week:WK.week,content:WK.rows,extras:ex?ex.value:''})})
+    .then(function(r){toast(r.status==='archived'?'已提交并归档（链末）':'已提交，推送给上级审核');wkReload()})
+    .catch(function(e){toast(e.message||'提交失败')});
+}
+function wkReview(acc,action){
+  var c=document.getElementById('wkc_'+acc);
+  var comment=c?c.value:'';
+  if(action==='reject'&&!comment){toast('驳回必须填写意见');return}
+  api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:WK.week,target:acc,action:action,comment:comment})})
+    .then(function(){toast(action==='approve'?'已通过':'已驳回');wkReload()}).catch(function(e){toast(e.message||'操作失败')});
+}
+/* ---------- 状态看板 ---------- */
+function wkRenderBoard(body){
+  api('/api/weekly/board?week='+encodeURIComponent(WK.week)).then(function(r){
+    var h='<div class="wk-sec"><h4>📊 填报状态看板 — '+wkEsc(r.week)+'</h4>';
+    if(r.mode==='chain'){
+      var s=r.summary;
+      h+='<div style="font-size:12.5px;margin-bottom:8px">我的下一级：共 <b>'+s.total+'</b> 人，已提交 <b style="color:#389e0d">'+s.submitted+'</b> 人</div>';
+      if(!r.children.length)h+='<div class="wk-hint">您没有下一级填报人</div>';
+      r.children.forEach(function(c,i){
+        h+='<div class="wk-child"><b>'+wkEsc(c.name)+'</b><span class="wk-badge">'+wkEsc(c.role_name)+(c.is_chain?' · 我的下级':'')+'</span>'
+          +wkStBadge(c.status)
+          +(c.status==='submitted'?'<button class="wk-btn" onclick="wkViewChild(\''+wkEsc(c.account)+'\')">查看/审核</button><div id="wkv_'+wkEsc(c.account)+'" style="display:contents"></div>':'')
+          +'<span style="flex:1"></span>'
+          +(c.status===''||c.status==='draft'?'<button class="wk-btn" onclick="wkRemind(\''+wkEsc(c.account)+'\')">🔔 催促</button>':'')
+          +'</div>';
+      });
+      if(r.children.some(function(c){return c.status===''||c.status==='draft'})&&r.children.length)
+        h+='<div style="margin-top:10px"><button class="wk-btn" onclick="wkRemindAll()">🔔 一键催促全部未提交</button></div>';
+    }else if(r.mode==='admin'){
+      h+='<div class="wk-hint" style="margin-bottom:8px">管理员全景（各中心 → 部门聚合）</div>';
+      r.centers.forEach(function(cn){
+        h+='<div class="wk-cat">'+wkEsc(cn.name)+'</div>';
+        if(cn.clerk)h+='<div class="wk-child"><span class="wk-badge">中心文书</span><b>'+wkEsc(cn.clerk.name)+'</b>'+wkStBadge(cn.clerk.status)+'</div>';
+        cn.depts.forEach(function(d){
+          var pct=d.members?Math.round(d.submitted*100/d.members):0;
+          h+='<div class="wk-child" style="padding-left:16px"><b>'+wkEsc(d.name)+'</b>'
+            +(d.head?'<span class="wk-badge">部门长</span>'+wkEsc(d.head.name)+wkStBadge(d.head.status):'<span class="wk-badge">未设部门长</span>')
+            +(d.clerk?'<span class="wk-badge">文书</span>'+wkEsc(d.clerk.name)+wkStBadge(d.clerk.status):'')
+            +'<span style="flex:1"></span><span style="font-size:12px;color:var(--text3)">组员/组长 '+d.submitted+'/'+d.members+'（'+pct+'%）</span></div>';
+        });
+      });
+    }else{
+      h+='<div class="wk-hint">您暂未列入周报链，且非管理员 —— 无看板权限</div>';
+    }
+    h+='</div>';
+    body.innerHTML=h;
+  }).catch(function(e){body.innerHTML='<div class="wk-sec">加载失败：'+wkEsc(e.message||e)+'</div>'});
+}
+function wkRemind(acc){wkRemindDo([acc])}
+function wkRemindAll(){
+  var ts=(WK.info&&WK.info.children||[]).filter(function(c){return c.status===''||c.status==='draft'}).map(function(c){return c.account});
+  wkRemindDo(ts);
+}
+function wkRemindDo(targets){
+  if(!targets.length){toast('没有需要催促的人');return}
+  api('/api/weekly/remind',{method:'POST',body:JSON.stringify({week:WK.week,targets:targets})}).then(function(r){
+    toast('已催促 '+r.sent.length+' 人'+(r.skipped.length?'；'+r.skipped.length+' 人 24h 内已催过（跳过）':''));
+  }).catch(function(e){toast(e.message||'催促失败')});
+}
+/* ---------- 待办 ---------- */
+function wkRenderTodo(body,info){
+  info=info||WK.info;
+  var h='<div class="wk-sec"><h4>📥 我的周报待办</h4>';
+  if(!(info.to_fill||[]).length&&!(info.review||[]).length)h+='<div class="wk-hint">暂无待办 🎉</div>';
+  (info.to_fill||[]).forEach(function(x){
+    h+='<div class="wk-child"><span class="wk-badge" style="background:#fff1f0;color:var(--danger);border-color:#ffa39e">'+wkEsc(x.reason)+'</span>'+wkEsc(x.week)+' 周报待填报'
+      +(x.comment?'<span class="wk-hint">驳回意见：'+wkEsc(x.comment)+'</span>':'')
+      +'<span style="flex:1"></span><button class="wk-btn p" onclick="wkTab(\'fill\')">去填报</button></div>';
+  });
+  (info.review||[]).forEach(function(x){
+    h+='<div class="wk-child"><span class="wk-badge">待审核</span><b>'+wkEsc(x.name)+'</b><span class="wk-badge">'+wkEsc(x.role_name)+'</span>'
+      +'<span style="flex:1"></span><button class="wk-btn" onclick="wkTab(\'board\')">去审核</button></div>';
+  });
+  h+='</div>';
+  var n=((info.to_fill||[]).length+(info.review||[]).length);
+  var badge=document.getElementById('wkTodoN');
+  badge.hidden=!n;badge.textContent=n;
+  body.innerHTML=h;
+}
+// ==================== 周报集成结束 ====================
 </script>
 </body>
 </html>
