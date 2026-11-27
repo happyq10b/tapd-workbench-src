@@ -1836,7 +1836,7 @@ function goLogin(){
               onclick="switchPage('workbench')" title="事项工作台：架构 / 看板 / 事项管理（当前全部功能）">
         <span class="pt-ico">📋</span>事项工作台</button>
       <button class="page-tab" id="ptabWeekly" role="tab" aria-selected="false"
-              onclick="switchPage('weekly')" title="周报集成：建设中，敬请期待">
+              onclick="switchPage('weekly')" title="周报集成：按组织层级逐层上推（填报 / 状态看板 / 催促）">
         <span class="pt-ico">📊</span>周报集成</button>
     </nav>
   </div>
@@ -1846,7 +1846,7 @@ function goLogin(){
           onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openProfileModal()}">
       <img class="header-avatar" id="headerAvatar" alt="" hidden><span id="userName"></span><span class="role-tag" id="roleTag"></span>
     </span>
-    <button class="header-btn" id="wkBtn" onclick="openWeekly()" title="周报集成">📋</button>
+    <button class="header-btn" id="wkBtn" onclick="switchPage('weekly')" title="周报集成">📋</button>
     <button class="header-btn msg-btn" id="msgBtn" onclick="openMsgPanel()" title="消息中心">🔔<span class="msg-badge" id="msgBadge" hidden>0</span></button>
     <!-- ⚠️ 【架构管理】与【看板管理】入口已按需求移至顶部导航区：
          并入【架构部门】/【可选看板】两带的标题行右侧（见 .tb-band-head）。 -->
@@ -1905,22 +1905,7 @@ function goLogin(){
   </div>
 </div>
 
-<!-- 周报集成（T-250）：全屏独立视图，与事项工作台零耦合（组员拉取=快照副本，零回写） -->
-<div id="weeklyView" style="display:none;position:fixed;inset:0;z-index:260;background:var(--bg);flex-direction:column">
-  <div class="wk-top">
-    <b style="font-size:15px;color:var(--text)">📋 周报集成</b>
-    <select id="wkWeek" class="wk-week" onchange="wkReload()"></select>
-    <span id="wkCtxBadge" class="wk-badge" hidden></span>
-    <span style="flex:1"></span>
-    <div class="wk-tabs">
-      <button class="wk-tab on" id="wktFill" onclick="wkTab('fill')">填报</button>
-      <button class="wk-tab" id="wktBoard" onclick="wkTab('board')">状态看板</button>
-      <button class="wk-tab" id="wktTodo" onclick="wkTab('todo')">待办<span id="wkTodoN" class="wk-badge" hidden></span></button>
-    </div>
-    <button class="header-btn" onclick="closeWeekly()" title="返回工作台">✕</button>
-  </div>
-  <div class="wk-body" id="wkBody"></div>
-</div>
+<!-- （T-250b 旧的独立弹层视图已并入 T-214 页签的 pageWeekly 容器 —— 见「周报集成（T-214 预留位 → T-250 真实界面）」块） -->
 
 <!-- 消息中心（消息栏）：@ 提及与相关消息 -->
 <div class="msg-mask" id="msgMask" onclick="closeMsgPanel()"></div>
@@ -2203,16 +2188,24 @@ function goLogin(){
 </div>
 </div><!-- /pageWorkbench -->
 
-<!-- ═══ 周报集成（T-214 预留空页）：后续新板块的开发入口。
-     空态设计：居中卡片 + 大图标 + 主标题/副标题双行，延续站内卡片语言；
-     后续开发时替换 .weekly-empty 内容即可，容器与切换逻辑不变。 -->
+<!-- ═══ 周报集成（T-214 预留位 → T-250 真实界面）：页签即功能 ——
+     填报（组员按周拉取快照 / 上级汇总+附加栏）/ 状态看板（下一级逐人状态+催促）/ 待办。
+     与事项工作台零耦合：wk* JS 命名空间 + wk-* CSS，切换走 switchPage（工作台 DOM 常驻零状态丢失）。 -->
 <div class="wrap" id="pageWeekly" hidden>
-  <div class="weekly-empty">
-    <div class="weekly-empty-card">
-      <div class="we-ico">📊</div>
-      <div class="we-title">周报集成</div>
-      <div class="we-sub">该板块正在建设中 · 敬请期待</div>
+  <div id="weeklyView" style="display:flex;flex-direction:column;min-height:72vh">
+    <div class="wk-top" style="border:1px solid var(--border);border-radius:var(--radius);margin-bottom:12px">
+      <b style="font-size:15px;color:var(--text)">📋 周报集成</b>
+      <select id="wkWeek" class="wk-week" onchange="wkReload()"></select>
+      <span id="wkCtxBadge" class="wk-badge" hidden></span>
+      <span style="flex:1"></span>
+      <div class="wk-tabs">
+        <button class="wk-tab on" id="wktFill" onclick="wkTab('fill')">填报</button>
+        <button class="wk-tab" id="wktBoard" onclick="wkTab('board')">状态看板</button>
+        <button class="wk-tab" id="wktTodo" onclick="wkTab('todo')">待办<span id="wkTodoN" class="wk-badge" hidden></span></button>
+      </div>
+      <button class="header-btn" onclick="switchPage('workbench')" title="返回事项工作台">✕</button>
     </div>
+    <div class="wk-body" id="wkBody" style="padding:0"></div>
   </div>
 </div>
 
@@ -12051,6 +12044,8 @@ function switchPage(name){
   var wb=document.getElementById('pageWorkbench'), wk=document.getElementById('pageWeekly');
   if(wb)wb.style.display=(name==='workbench')?'':'none';
   if(wk)wk.hidden=(name!=='weekly');
+  // T-250c：周报页签即真实功能 —— 切入时装载（周选项/链上下文/看板/待办）
+  if(name==='weekly'&&typeof openWeekly==='function')openWeekly();
   var t1=document.getElementById('ptabWorkbench'), t2=document.getElementById('ptabWeekly');
   if(t1){t1.classList.toggle('on',name==='workbench');t1.setAttribute('aria-selected',name==='workbench');}
   if(t2){t2.classList.toggle('on',name==='weekly');t2.setAttribute('aria-selected',name==='weekly');}
@@ -16476,7 +16471,7 @@ var WK_CATS=['年度重点工作','业财融合工作','财务数智化工作','
 var WK_ST={draft:['⬜ 未提交',0],submitted:['📨 已提交',1],reviewed:['✅ 已审核',2],archived:['🔒 已归档',3]};
 function wkEsc(s){return esc(String(s==null?'':s));}
 function openWeekly(){
-  var v=document.getElementById('weeklyView');v.style.display='flex';
+  // T-250c：周报界面已并入导航页签（pageWeekly 容器）——本函数只负责装载数据
   var sel=document.getElementById('wkWeek');
   if(!sel.options.length){                     // 近 6 周（ISO 自然周）
     var d=new Date();
@@ -16492,7 +16487,7 @@ function openWeekly(){
   WK.week=sel.value;
   wkReload();
 }
-function closeWeekly(){document.getElementById('weeklyView').style.display='none'}
+function closeWeekly(){switchPage('workbench')}   // T-250c：✕ = 回到事项工作台页签
 function wkReload(){WK.week=document.getElementById('wkWeek').value;wkTab(WK.tab,true)}
 function wkTab(t,keep){
   WK.tab=t;

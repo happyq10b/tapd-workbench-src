@@ -11774,7 +11774,7 @@ def _wk_children(username, ctx, week):
                          FROM org_appointments a JOIN team_members m ON m.id=a.member_id
                          WHERE a.node_id IN ({marks}) AND a.role_key IN ('group_leader','member','dept_clerk')
                          ORDER BY a.node_id''', list(sub)):
-            cands.setdefault(r['role_key'] == 'dept_clerk' and 'dept_clerk' or r['role_key'], r['account'])
+            cands.setdefault(r['account'], r['role_key'])
         nnames = [x['name'] for x in dbq(f'SELECT name FROM org_nodes WHERE id IN ({marks})', list(sub))]
         for r in _wk_bound_accounts(nnames):          # T-250 本地化：绑定成员也入链
             cands.setdefault(r['account'], 'member')
