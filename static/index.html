@@ -16498,8 +16498,11 @@ function wkRenderFill(body,info,keep){
     if(!WK.rows.length&&info.items&&info.items.length){
       // T-250d：恢复已保存的快照行（含 src_card 跳转来源）；本次会话已拉取/编辑的行不覆盖
       WK.rows=info.items.map(function(x){return {category:x.category,board:x.board,item:x.item,progress:x.progress,src_card:x.src_card||''};});
+      wkHistReset();                  // T-250i：恢复初始态 → 清空历史栈
     }
     h+='<button class="wk-btn p" onclick="wkPull()">⬇️ 拉取本周板块事项（快照副本）</button>'
+      +'<button class="wk-btn" id="wkUndoBtn" onclick="wkUndo()" title="撤回上一步行级操作（Ctrl+Z）">⟲ 撤回</button>'
+      +'<button class="wk-btn" id="wkRedoBtn" onclick="wkRedo()" title="前进（Ctrl+Y）">⏭ 前进</button>'
       +'<span class="wk-hint" style="margin-left:10px">按所选周匹配您负责/参与的板块事项；拉取后可增删改，不会同步或回写原板块与事项</span>';
     h+='<div id="wkRows">'+wkRowsHtml(info.ctx.level)+'</div>';
   }else{
@@ -16526,6 +16529,7 @@ function wkRenderFill(body,info,keep){
   }
   h+='</div>';
   body.innerHTML=h;
+  wkHistBtns();   // T-250i：渲染后刷新撤回/前进按钮可用态
   if(info.ctx&&info.ctx.level>=2)wkChildrenBrief(info);
 }
 function wkRowsHtml(){
@@ -16536,12 +16540,12 @@ function wkRowsHtml(){
     h+='<div class="wk-cat">'+wkEsc(cat)+'</div><table class="wk-tbl"><tr><th style="width:16%">板块</th><th style="width:26%">事项</th><th>每周进展</th><th style="width:44px">事项</th><th style="width:30px"></th></tr>';
     (cats[cat]||[]).forEach(function(e){
       var r=e.r;
-      h+='<tr><td><input value="'+wkEsc(r.board)+'" onchange="WK.rows['+e.i+'].board=this.value"></td>'
-        +'<td><input value="'+wkEsc(r.item)+'" onchange="WK.rows['+e.i+'].item=this.value"></td>'
-        +'<td><textarea onchange="WK.rows['+e.i+'].progress=this.value">'+wkEsc(r.progress)+'</textarea></td>'
-        /* T-250d：末列跳转来源事项（仅拉取行有 src_card；手工行无来源显示 —） */
+      h+='<tr><td><input value="'+wkEsc(r.board)+'" onchange="wkSetField('+e.i+',\'board\',this.value)"></td>'
+        +'<td><input value="'+wkEsc(r.item)+'" onchange="wkSetField('+e.i+',\'item\',this.value)"></td>'
+        +'<td><textarea onchange="wkSetField('+e.i+',\'progress\',this.value)">'+wkEsc(r.progress)+'</textarea></td>'
+        /* T-250i：末列跳转来源事项（仅拉取行有 src_card；手工行无来源显示 —） */
         +'<td style="text-align:center">'+(r.src_card?'<span class="wk-jump" title="打开事项详情（工作台）" onclick="wkOpenCard(\''+wkEsc(r.src_card)+'\')">🔗</span>':'<span style="color:var(--text3)">—</span>')+'</td>'
-        +'<td><span class="wk-rowdel" onclick="WK.rows.splice('+e.i+',1);wkRefreshRows()">✕</span></td></tr>';
+        +'<td><span class="wk-rowdel" title="删除此行（可撤回）" onclick="wkDelRow('+e.i+')">✕</span></td></tr>';
     });
     h+='</table><span class="wk-add" onclick="wkAddRow(\''+cat+'\')">＋手工增加</span>';
   });
@@ -16553,11 +16557,55 @@ function wkOpenCard(id){
   setTimeout(function(){ if(typeof openDetail==='function')openDetail(id); },150);
   toast('已打开事项详情（周报草稿仍保留，点「周报集成」页签可返回）');
 }
-function wkAddRow(cat){WK.rows.push({category:cat,board:'',item:'',progress:''});wkRefreshRows()}
+function wkAddRow(cat){wkPushHist();WK.rows.push({category:cat,board:'',item:'',progress:''});wkRefreshRows()}
+function wkDelRow(i){if(!WK.rows[i])return;wkPushHist();WK.rows.splice(i,1);wkRefreshRows()}
+function wkSetField(i,f,v){
+  // T-250i：单元格提交即一个行级历史步（值未变化不产生步）
+  if(!WK.rows[i]||WK.rows[i][f]===v)return;
+  wkPushHist();WK.rows[i][f]=v;
+}
 function wkRefreshRows(){var el=document.getElementById('wkRows');if(el)el.innerHTML=wkRowsHtml()}
+/* ---------- 行级撤回/前进（T-250i）----------
+   全量快照栈：每次行级变更（改单元格/加行/删行/拉取覆盖）前压入当前行集快照（上限 50 步），
+   撤回/前进 = 弹栈整集恢复 —— 行序、跨类别行与索引天然一致；
+   输入控件内的 Ctrl+Z 保留文本原生撤销，页面级快捷键仅在非输入焦点生效。 */
+var WK_HIST={undo:[],redo:[]};
+function wkSnap(){return JSON.stringify(WK.rows)}
+function wkPushHist(){
+  WK_HIST.undo.push(wkSnap());
+  if(WK_HIST.undo.length>20)WK_HIST.undo.shift();   // 保守上限：20 步（控资源，快照为行集 JSON，单步 KB 级）
+  WK_HIST.redo.length=0;
+  wkHistBtns();
+}
+function wkHistReset(){WK_HIST.undo.length=0;WK_HIST.redo.length=0;wkHistBtns()}
+function wkUndo(){
+  if(!WK_HIST.undo.length){toast('没有可撤回的操作');return}
+  WK_HIST.redo.push(wkSnap());
+  WK.rows=JSON.parse(WK_HIST.undo.pop());
+  wkRefreshRows();wkHistBtns();
+}
+function wkRedo(){
+  if(!WK_HIST.redo.length){toast('没有可前进的操作');return}
+  WK_HIST.undo.push(wkSnap());
+  WK.rows=JSON.parse(WK_HIST.redo.pop());
+  wkRefreshRows();wkHistBtns();
+}
+function wkHistBtns(){
+  var u=document.getElementById('wkUndoBtn'),r=document.getElementById('wkRedoBtn');
+  if(u)u.disabled=!WK_HIST.undo.length;
+  if(r)r.disabled=!WK_HIST.redo.length;
+}
+document.addEventListener('keydown',function(e){
+  if(typeof CUR_PAGE==='undefined'||CUR_PAGE!=='weekly')return;
+  var tag=(e.target&&e.target.tagName)||'';
+  if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT')return;   // 输入控件内保留原生撤销
+  if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&e.key.toLowerCase()==='z'){e.preventDefault();wkUndo();}
+  else if((e.ctrlKey||e.metaKey)&&(e.key.toLowerCase()==='y'||(e.shiftKey&&e.key.toLowerCase()==='z'))){e.preventDefault();wkRedo();}
+});
 function wkPull(){
   api('/api/weekly/pull?week='+encodeURIComponent(WK.week)).then(function(r){
     if(!r.rows.length){toast('所选周没有您负责/参与的板块事项');return}
+    wkPushHist();                     // T-250i：拉取覆盖前压栈（可撤回到拉取前的行集）
     WK.rows=r.rows;wkRefreshRows();
     toast('已拉取 '+r.rows.length+' 条（快照副本，不回写工作台）');
   }).catch(function(e){toast(e.message||'拉取失败')});
