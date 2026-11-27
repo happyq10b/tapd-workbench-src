@@ -11882,10 +11882,11 @@ def weekly_pull(week: str = '', username: str = Depends(require_auth)):
 
 
 @app.get('/api/weekly/assemble')
-def weekly_assemble(week: str = '', username: str = Depends(require_auth)):
-    """T-250o：上级集成——把链上下级**已提交**的周报行拼接排序（按类别→来源人→板块→事项），
+def weekly_assemble(week: str = '', accounts: str = '', username: str = Depends(require_auth)):
+    """T-250o：上级集成——把链上下级**已审核**的周报行拼接排序（按类别→来源人→板块→事项），
     每行标注 src_name（来源人），供上级在填报表格中增删改后作为本级周报保存/提交。
-    只读汇聚，不改下级周报本体。"""
+    T-250o2（用户口径）：仅手动触发；accounts=逗号分隔勾选名单（前端仅✅已审核可勾选）——
+    为空则返回空 rows（不默认执行）；只读汇聚，不改下级周报本体。"""
     week = _wk_norm_week(week or _wk_default_week())
     ctx = _weekly_context(username)
     if not ctx:
@@ -11894,7 +11895,10 @@ def weekly_assemble(week: str = '', username: str = Depends(require_auth)):
         raise HTTPException(403, '集成下级周报仅组长及以上层级可用')
     children = _wk_children(username, ctx, week)
     chain = [c for c in children if c['is_chain']]
-    done = [c for c in chain if c['status'] in ('submitted', 'reviewed', 'archived')]
+    done = [c for c in chain if c['status'] in ('reviewed', 'archived')]
+    want = {a.strip() for a in (accounts or '').split(',') if a.strip()}
+    if want:
+        done = [c for c in done if c['account'] in want]
     pend = [c['name'] for c in chain if c['status'] not in ('submitted', 'reviewed', 'archived')]
     order = {c: i for i, c in enumerate(COLUMN_CATEGORIES)}
     rows, sources = [], []
