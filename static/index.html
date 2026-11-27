@@ -16697,19 +16697,83 @@ function wkDelSrcAt(i,ni){
   wkSetField(i,'src_name',nms.join(';'));
   wkRefreshRows();
 }
-/* 事项链接勾选（多选，可见顶层事项；链接文本=事项名称） */
+/* 事项链接勾选（T-250v：候选按来源锁定范围；板块树状折叠；多选；链接文本=事项名称） */
 function wkPickLink(i){
   if(!WK.rows[i])return;
-  WK._cardIdx=null;
-  wkEnsureCardIndex().then(function(idx){
-    var cur=String(WK.rows[i].src_card||'').split(';').filter(Boolean);
-    var items=Object.keys(idx).map(function(id){
-      var c=idx[id];
-      return {key:id,label:(c.board_name?c.board_name+' · ':'')+(c.card_name||id)};
-    }).sort(function(a,b){return a.label<b.label?-1:1;});
-    cur.forEach(function(id){if(!idx[id])items.unshift({key:id,label:id+'（不可见）'});});
-    wkPickOpen('选择事项链接（可多选）',items,cur,
-      function(out){wkSetField(i,'src_card',out.join(';'));wkRefreshRows();});
+  var cur=String(WK.rows[i].src_card||'').split(';').filter(Boolean);
+  var names=String(WK.rows[i].src_name||'').split(';').filter(Boolean);
+  api('/api/weekly/link_cards?names='+encodeURIComponent(names.join(';'))).then(function(r){
+    var cards=(r.cards||[]).slice();
+    /* 候选卡片并入名称索引（链接文本=事项名称） */
+    WK._cardIdx=WK._cardIdx||{};
+    cards.forEach(function(c){if(!WK._cardIdx[c.card_id])WK._cardIdx[c.card_id]={card_name:c.card_name,board_name:c.board_name};});
+    var known={};cards.forEach(function(c){known[c.card_id]=1;});
+    cur.forEach(function(id){if(!known[id])cards.push({card_id:id,card_name:'',board_name:'其他 / 不可见事项',owner:''});});
+    var groups={},order=[];
+    cards.forEach(function(c){
+      var b=c.board_name||'未分组';
+      if(!groups[b]){groups[b]=[];order.push(b);}
+      groups[b].push(c);
+    });
+    order.sort();
+    var folded={};
+    var scopeHint=names.length?('候选范围已按来源锁定：'+names.join('、')):'未标注来源——候选为全部可见事项';
+    var old=document.getElementById('wkPickWrap');if(old)old.remove();
+    var wrap=document.createElement('div');
+    wrap.id='wkPickWrap';wrap.className='modal-overlay';wrap.style.display='flex';
+    wrap.innerHTML='<div class="modal" style="width:min(480px,94vw)"><div class="modal-header"><h2>选择事项链接（可多选）</h2><button class="modal-close" id="wkPickX">✕</button></div>'
+      +'<div class="modal-body"><div style="font-size:11.5px;color:var(--text3);margin-bottom:8px">'+wkEsc(scopeHint)+'；确定后按勾选保存</div>'
+      +'<div id="wkPickTree" style="max-height:52vh;overflow:auto"></div>'
+      +'<div style="margin-top:10px;display:flex;gap:8px;justify-content:flex-end"><button class="btn-default" id="wkPickCancel">取消</button><button class="btn-primary" id="wkPickOk">确定</button></div></div></div>';
+    document.body.appendChild(wrap);
+    var sel={};cur.forEach(function(id){sel[id]=1;});
+    var tree=wrap.querySelector('#wkPickTree');
+    function draw(){
+      tree.innerHTML=order.map(function(b){
+        var isFold=!!folded[b];
+        return '<div style="margin-bottom:6px">'
+          +'<div class="wk-tree-hd" data-b="'+wkEsc(b)+'" style="display:flex;align-items:center;gap:6px;padding:4px 8px;background:var(--bg2,#f5f7fa);border:1px solid var(--border);border-radius:6px;cursor:pointer;font-size:12.5px;font-weight:600">'
+          +'<span class="wk-foldico">'+(isFold?'▸':'▾')+'</span>'+wkEsc(b)+'（'+groups[b].length+'）'
+          +'<span style="flex:1"></span>'
+          +'<span class="wk-tree-all" data-b="'+wkEsc(b)+'" style="font-size:11px;color:#2563eb;font-weight:400">全选</span></div>'
+          +(isFold?'':'<div style="padding:4px 0 0 16px;display:flex;flex-direction:column;gap:4px">'
+            +groups[b].map(function(c){
+              return '<label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;padding:2px 4px">'
+                +'<input type="checkbox" '+(sel[c.card_id]?'checked':'')+' data-key="'+wkEsc(c.card_id)+'">'
+                +'<span>'+wkEsc(c.card_name||c.card_id)+'</span>'
+                +(c.owner?'<span style="font-size:10.5px;color:var(--text3)">负责人：'+wkEsc(c.owner)+'</span>':'')
+                +'</label>';
+            }).join('')+'</div>')
+          +'</div>';
+      }).join('')||'<div class="wk-hint">该来源名下暂无可选事项</div>';
+    }
+    draw();
+    tree.addEventListener('click',function(e){
+      var all=e.target.closest('.wk-tree-all');
+      if(all){
+        e.stopPropagation();
+        var root=all.closest('.wk-tree-hd').parentElement;   // 该板块分组根节点
+        var cbs=root.querySelectorAll('input[type=checkbox]');
+        var anyUn=[].some.call(cbs,function(c){return !c.checked;});
+        cbs.forEach(function(c){c.checked=anyUn;});
+        return;
+      }
+      var hd=e.target.closest('.wk-tree-hd');
+      if(hd){
+        var b=hd.getAttribute('data-b');
+        folded[b]=!folded[b];
+        draw();
+      }
+    });
+    function close(){wrap.remove();}
+    wrap.querySelector('#wkPickX').onclick=close;
+    wrap.querySelector('#wkPickCancel').onclick=close;
+    wrap.querySelector('#wkPickOk').onclick=function(){
+      var out=[];tree.querySelectorAll('input:checked').forEach(function(cb){out.push(cb.getAttribute('data-key'));});
+      close();
+      wkSetField(i,'src_card',out.join(';'));      // T-250v：按勾选保存（可多链接并存）
+      wkRefreshRows();
+    };
   });
 }
 function wkDelLinkAt(i,ii){

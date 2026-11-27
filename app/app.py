@@ -11920,6 +11920,24 @@ def weekly_assemble(week: str = '', accounts: str = '', username: str = Depends(
             'note': '已按类别与来源人排序拼接到编辑表格，可增删改后保存/提交为本级周报'}
 
 
+@app.get('/api/weekly/link_cards')
+def weekly_link_cards(names: str = '', username: str = Depends(require_auth)):
+    """T-250v：事项链接勾选候选——按来源人锁定范围（owner 与来源姓名有交集的事项，
+    可见性口径与 /api/cards 一致）；未标注来源时返回全部可见事项。板块树由前端分组。"""
+    boards, columns = user_allowed(username)
+    rows = _filter_cards_for_user(username, boards, columns, level='top')[0]
+    want = {n.strip() for n in (names or '').replace('；', ';').split(';') if n.strip()}
+    out = []
+    for r in rows:
+        if want:
+            owners = {x.strip() for x in (r.get('owner') or '').replace('；', ';').replace(',', ';').split(';') if x.strip()}
+            if not (owners & want):
+                continue
+        out.append({'card_id': r['card_id'], 'card_name': r['card_name'],
+                    'board_name': r.get('board_name') or '', 'owner': r.get('owner') or ''})
+    return {'cards': out, 'scoped': bool(want)}
+
+
 @app.post('/api/weekly/save')
 def weekly_save(req: WeeklySaveReq, username: str = Depends(require_auth), request: Request = None):
     week = _wk_norm_week(req.week or _wk_default_week())
