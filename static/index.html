@@ -16666,8 +16666,7 @@ function wkViewChild(acc){
       +(iAmReviewer?'<div style="margin-top:8px;display:flex;gap:8px"><input id="wkc_'+acc+'" placeholder="驳回意见（驳回必填）" style="flex:1;padding:4px 8px;border:1px solid var(--border);border-radius:4px">'
         +'<button class="wk-btn p" onclick="wkReview(\''+acc+'\',\'approve\')">✔ 通过</button>'
         +'<button class="wk-btn d" onclick="wkReview(\''+acc+'\',\'reject\')">↩ 驳回</button></div>':'')
-      +(mine&&r.report.status==='reviewed'?'<div style="margin-top:8px;display:flex;gap:8px;align-items:center"><span class="wk-hint">✅ 已审核通过——如需修改请反审核打回：</span>'
-        +'<button class="wk-btn d" onclick="wkUnreview(\''+acc+'\')">↩ 反审核</button></div>':'')
+      /* T-250m：上部展开区不放反审核按钮——该操作统一在下方「状态看板」已审核行进行；审核通过后内容仍在此展示 */
       +'</div>';
   }).catch(function(e){el.innerHTML='<div class="wk-view">'+wkEsc(e.message||'查看失败')+'</div>'});
 }
@@ -16843,6 +16842,7 @@ function hkView(gid,week){
       return '<tr><td>'+wkEsc(row.category)+'</td><td>'+wkEsc(row.board)+'</td><td>'+wkEsc(row.item)+'</td><td>'+wkEsc(row.progress)+'</td>'
         +'<td style="text-align:center">'+(row.src_card?'<span class="wk-jump" title="打开事项详情（工作台）" onclick="wkOpenCard(\''+wkEsc(row.src_card)+'\')">🔗</span>':'<span style="color:var(--text3)">—</span>')+'</td></tr>';
     }).join('');
+    if(!(r.items||[]).length)it='<tr><td colspan="4" style="color:var(--text3);text-align:center;padding:10px">该周报提交时未包含任何事项行</td></tr>';
     var fl=(r.flows||[]).filter(function(f){return f.action!=='edit';})
       .map(function(f){return '<div class="wk-hint">'+wkEsc(f.created_at)+' · '+wkEsc(f.reviewer)+' · '
         +({approve:'审核通过',reject:'驳回',unreview:'反审核打回'}[f.action]||f.action)
