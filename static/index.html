@@ -16456,7 +16456,7 @@ function clampAllPersonBoxes(root){
 
 // ==================== 周报集成（T-250） ====================
 // 全屏独立视图，与事项工作台零耦合：WK* 命名空间，不触碰看板/事项任何渲染逻辑。
-var WK={week:'',info:null,tab:'fill',rows:[],extras:'',viewAcc:'',seq:0,asmSel:{},asmDone:false,fold:{}};
+var WK={week:'',info:null,tab:'fill',rows:[],extras:'',viewAcc:'',seq:0,asmSel:{},fold:{}};
 var WK_CATS=['年度重点工作','业财融合工作','财务数智化工作','其他重点工作','文化及团队建设'];
 var WK_ST={draft:['⬜ 未提交',0],submitted:['📨 已提交',1],reviewed:['✅ 已审核',2],archived:['🔒 已归档',3]};
 function wkEsc(s){return esc(String(s==null?'':s));}
@@ -16492,7 +16492,7 @@ function closeWeekly(){switchPage('workbench')}   // T-250c：✕ = 回到事项
 function wkReload(){var w=document.getElementById('wkWeek').value;if(w!==WK.week)WK.rows=[];WK.week=w;wkLoadPage()}   // 换周清空行集（防跨周串行）
 function wkLoadPage(){
   // T-250j2：单页整合——填报 / 状态看板 / 待办 同屏，周数单选筛选统一作用于三区
-  WK.asmSel={};WK.asmDone=false;   // T-250o2：集成勾选/执行态随装载重置（保存草稿/切周后集成按钮恢复）
+  WK.asmSel={};   // T-250s：集成勾选态随装载重置
   var seq=++WK.seq;   // 请求序号守卫——消息跳转等场景双 fetch 时，过期响应丢弃
   var body=document.getElementById('wkBody');
   body.innerHTML='<div style="color:var(--text3);font-size:13px;padding:20px">加载中…</div>';
@@ -16544,19 +16544,21 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
       WK.rows=info.items.map(function(x){return {category:x.category,board:x.board,item:x.item,progress:x.progress,src_card:x.src_card||'',src_name:x.src_name||''};});
       wkHistReset();                  // T-250i：恢复初始态 → 清空历史栈
     }
-    h+='<button class="wk-btn p" onclick="wkPull()">⬇️ 拉取本周板块事项（快照副本）</button>'
+    h+='<button class="wk-btn p" onclick="wkPull()">⬇️ 拉取</button>'
       +'<button class="wk-btn" id="wkUndoBtn" onclick="wkUndo()" title="撤回上一步行级操作（Ctrl+Z）">⟲ 撤回</button>'
       +'<button class="wk-btn" id="wkRedoBtn" onclick="wkRedo()" title="前进（Ctrl+Y）">⏭ 前进</button>'
-      +'<span class="wk-hint" style="margin-left:10px">按所选周匹配您负责/参与的板块事项；拉取后可增删改，不会同步或回写原板块与事项</span>';
+      +'<button class="wk-btn d" id="wkPullClearBtn" hidden onclick="wkAsmClearPull()" title="仅剔除由拉取产生的数据（本级行保留，可撤回）">✂️ 剔除拉取</button>'
+      +'<span class="wk-hint" style="margin-left:10px">按所选周匹配您作为负责人的板块事项；拉取为追加式（不覆盖已有内容），重复拉取会提示确认</span>';
     h+='<div id="wkRows">'+wkRowsHtml(info.ctx.level)+'</div>';
   }else{
-    // T-250o2：集成不默认执行——表格初始为空，勾选下级（仅✅已审核）后点按钮才拼接
+    // T-250s：集成/拉取统一追加逻辑（单按钮，不覆盖已有内容），可分别或连续执行
     h+='<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">'
-      +'<button class="wk-btn p" id="wkAsmBtn" '+(WK.asmDone?'hidden':'')+' onclick="wkAssemble()" title="把勾选下级（仅✅已审核可勾）的周报按类别拼接进下方表格">🧩 集成下级周报</button>'
-      +(info.my&&(info.my.status==='draft'||info.my.status==='submitted')?'<button class="wk-btn p" onclick="wkAssembleAppend()" title="把勾选人员的周报追加到表格末尾，不覆盖已有内容（需先保存草稿）">➕ 追加集成</button>':'')
-      +'<button class="wk-btn d" id="wkAsmClearBtn" hidden onclick="wkAsmClear()" title="清空全部集成数据，回退到集成前（本级手工/拉取行保留，可撤回）">🗑 清空当前</button>'
+      +'<button class="wk-btn" onclick="wkPull()" title="拉取本周您作为负责人的板块事项（快照副本，追加不覆盖）">⬇️ 拉取</button>'
+      +'<button class="wk-btn p" onclick="wkAssemble()" title="把勾选下级（仅✅已审核可勾）的周报按板块排序追加进表格，不覆盖已有内容">🧩 集成下级周报</button>'
       +'<button class="wk-btn" id="wkUndoBtn" onclick="wkUndo()" title="撤回上一步行级操作（Ctrl+Z）">⟲ 撤回</button>'
       +'<button class="wk-btn" id="wkRedoBtn" onclick="wkRedo()" title="前进（Ctrl+Y）">⏭ 前进</button>'
+      +'<button class="wk-btn d" id="wkAsmClearBtn" hidden onclick="wkAsmClear()" title="清空全部集成数据（本级行与拉取行保留，可撤回）">🗑 清空集成</button>'
+      +'<button class="wk-btn d" id="wkPullClearBtn" hidden onclick="wkAsmClearPull()" title="仅剔除由拉取产生的数据（集成数据与本级行保留，可撤回）">✂️ 剔除拉取</button>'
       +'</div>';
     h+='<div id="wkChildrenBrief"></div>';
     h+='<div id="wkRows">'+wkRowsHtml()+'</div>';
@@ -16630,10 +16632,10 @@ function wkToggleCat(cat){
 function _wkItemRow(x){return {category:x.category,board:x.board,item:x.item,progress:x.progress,src_card:x.src_card||'',src_name:x.src_name||''}}
 function wkAsmSel(acc,on){WK.asmSel[acc]=on}
 function wkAsmBtns(){
-  var b=document.getElementById('wkAsmBtn');
-  if(b)b.hidden=!!WK.asmDone;                                   // 执行集成后隐藏，保存草稿/清空后恢复
   var c=document.getElementById('wkAsmClearBtn');
-  if(c)c.hidden=!WK.rows.some(function(x){return x.src_name});  // 有集成行才显示【清空当前】
+  if(c)c.hidden=!WK.rows.some(function(x){return x.src_name});              // 有集成行才显示【清空集成】
+  var p=document.getElementById('wkPullClearBtn');
+  if(p)p.hidden=!WK.rows.some(function(x){return x.src_card&&!x.src_name}); // 有拉取行才显示【剔除拉取】
 }
 function _wkAsmClearSel(){
   WK.asmSel={};                                                  // T-250q：集成/追加后清空勾选框
@@ -16648,50 +16650,44 @@ function _wkAsmFetch(sel){
   return api('/api/weekly/assemble?week='+encodeURIComponent(WK.week)+'&accounts='+encodeURIComponent(sel.join(',')));
 }
 function _wkAsmScroll(){var sec=document.getElementById('wkRows');if(sec)sec.scrollIntoView({behavior:'smooth'})}
-/* 集成：本级行（无来源人）保留 + 勾选人员的行替换进表格；内存为空时以已保存草稿的本级行打底 */
+/* 集成（T-250s 统一追加逻辑）：勾选人员的行按板块排序追加进表格，不覆盖已有内容；重复来源先确认 */
 function wkAssemble(){
   var sel=_wkAsmSelAccounts();if(!sel)return;
   _wkAsmFetch(sel).then(function(r){
     if(!r.rows||!r.rows.length){toast('勾选的下级暂无可集成的周报内容');return}
-    wkPushHist();                                  // 撤回栈：误集成可一键撤回
-    var base=WK.rows.length?WK.rows:((WK.info&&WK.info.items)||[]).map(_wkItemRow);
-    WK.rows=base.filter(function(x){return !x.src_name}).concat(r.rows);
-    WK.asmDone=true;                               // 执行后隐藏【集成】按钮，保存草稿/清空当前后恢复
-    _wkAsmClearSel();                              // T-250q：清空勾选框
-    wkRefreshRows();_wkAsmScroll();
-    toast('已集成 '+r.sources.length+' 名下级的 '+r.rows.length+' 行周报（'+r.sources.map(function(s){return s.name+' '+s.rows+'行';}).join('、')+'），请编辑后保存草稿'
-      +(r.pend.length?('；未提交：'+r.pend.join('、')):''));
-  }).catch(function(e){toast(e.message||'集成失败')});
-}
-/* 追加集成：勾选人员的行直接加到表格末尾，不覆盖已有内容（需先保存过草稿） */
-function wkAssembleAppend(){
-  var sel=_wkAsmSelAccounts();if(!sel)return;
-  _wkAsmFetch(sel).then(function(r){
-    if(!r.rows||!r.rows.length){toast('勾选的下级暂无可追加的周报内容');return}
-    // T-250q：来源中已有该人员 → 先确认再追加（避免误重复；确认后仍可剔除此重编）
     var have={};
     WK.rows.forEach(function(x){if(x.src_name)have[x.src_name]=(have[x.src_name]||0)+1;});
     if(!WK.rows.length&&(WK.info&&WK.info.items||[]).length)(WK.info.items).forEach(function(x){if(x.src_name)have[x.src_name]=(have[x.src_name]||0)+1;});
     var dup=r.sources.filter(function(s){return have[s.name];}).map(function(s){return s.name+'（已有 '+have[s.name]+' 行）';});
-    if(dup.length&&!confirm('以下人员的集成数据已存在：'+dup.join('、')+'。\n确认仍要追加？（会产生重复行，之后可用【✂️ 剔除集成】或【🗑 清空当前】整理）'))return;
+    if(dup.length&&!confirm('以下人员的集成数据已存在：'+dup.join('、')+'。\n确认仍要追加？（会产生重复行，之后可用【🗑 清空集成】或逐行【✂️ 剔除集成】整理）'))return;
     wkPushHist();
     if(!WK.rows.length&&(WK.info&&WK.info.items||[]).length)WK.rows=(WK.info.items).map(_wkItemRow);   // 刷新后内存为空：先以已保存草稿打底，保证不覆盖
     WK.rows=WK.rows.concat(r.rows);
-    _wkAsmClearSel();                              // T-250q：清空勾选框
+    _wkAsmClearSel();                              // 清空勾选框
     wkRefreshRows();_wkAsmScroll();
-    toast('已追加 '+r.sources.length+' 名下级的 '+r.rows.length+' 行周报（'+r.sources.map(function(s){return s.name+' '+s.rows+'行';}).join('、')+'），未覆盖已有内容');
-  }).catch(function(e){toast(e.message||'追加失败')});
+    toast('已集成 '+r.sources.length+' 名下级的 '+r.rows.length+' 行周报（'+r.sources.map(function(s){return s.name+' '+s.rows+'行';}).join('、')+'），未覆盖已有内容'
+      +(r.pend.length?('；未提交：'+r.pend.join('、')):''));
+  }).catch(function(e){toast(e.message||'集成失败')});
 }
-/* T-250q：清空当前——剔除全部集成行回退到集成前（本级行保留，撤回栈保护，集成按钮恢复） */
+/* T-250q：清空集成——剔除全部集成行（本级行与拉取行保留，撤回栈保护） */
 function wkAsmClear(){
   var n=WK.rows.filter(function(x){return x.src_name}).length;
   if(!n){toast('当前表格中没有集成数据');return}
-  if(!confirm('确定清空全部集成数据（共 '+n+' 行）？\n本级手工/拉取行保留；可用撤回恢复。'))return;
+  if(!confirm('确定清空全部集成数据（共 '+n+' 行）？\n本级行与拉取行保留；可用撤回恢复。'))return;
   wkPushHist();
   WK.rows=WK.rows.filter(function(x){return !x.src_name});
-  WK.asmDone=false;                                // 集成按钮恢复
   wkRefreshRows();
   toast('已清空 '+n+' 行集成数据（可撤回）');
+}
+/* T-250s：剔除拉取——仅移除拉取产生的行（有 src_card 且无来源人），集成数据与本级行保留 */
+function wkAsmClearPull(){
+  var n=WK.rows.filter(function(x){return x.src_card&&!x.src_name}).length;
+  if(!n){toast('当前表格中没有拉取产生的数据');return}
+  if(!confirm('确定剔除全部拉取数据（共 '+n+' 行）？\n集成数据与本级行保留；可用撤回恢复。'))return;
+  wkPushHist();
+  WK.rows=WK.rows.filter(function(x){return !(x.src_card&&!x.src_name)});
+  wkRefreshRows();
+  toast('已剔除 '+n+' 行拉取数据（可撤回）');
 }
 /* 剔除集成：从当前表格移除该人员的全部集成行（可撤回） */
 function wkAsmRemove(acc){
@@ -16758,10 +16754,18 @@ document.addEventListener('keydown',function(e){
 });
 function wkPull(){
   api('/api/weekly/pull?week='+encodeURIComponent(WK.week)).then(function(r){
-    if(!r.rows.length){toast('所选周没有您负责/参与的板块事项');return}
-    wkPushHist();                     // T-250i：拉取覆盖前压栈（可撤回到拉取前的行集）
-    WK.rows=r.rows;wkRefreshRows();
-    toast('已拉取 '+r.rows.length+' 条（快照副本，不回写工作台）');
+    if(!r.rows.length){toast('所选周没有您作为负责人的板块事项');return}
+    // T-250s：拉取统一为追加逻辑（不覆盖已有内容）；重复拉取先确认
+    var have={};
+    WK.rows.forEach(function(x){if(x.src_card)have[x.src_card]=1;});
+    if(!WK.rows.length&&(WK.info&&WK.info.items||[]).length)(WK.info.items).forEach(function(x){if(x.src_card)have[x.src_card]=1;});
+    var dup=r.rows.filter(function(x){return x.src_card&&have[x.src_card];}).length;
+    if(dup&&!confirm('本周已存在 '+dup+' 行相同的拉取数据。\n确认仍要追加？（会产生重复行，可用【✂️ 剔除拉取】整理）'))return;
+    wkPushHist();
+    if(!WK.rows.length&&(WK.info&&WK.info.items||[]).length)WK.rows=(WK.info.items).map(_wkItemRow);   // 刷新后内存为空：先以已保存草稿打底，保证不覆盖
+    WK.rows=WK.rows.concat(r.rows);
+    wkRefreshRows();_wkAsmScroll();
+    toast('已拉取 '+r.rows.length+' 行（追加，不覆盖已有内容；快照副本不回写工作台）');
   }).catch(function(e){toast(e.message||'拉取失败')});
 }
 function wkChildrenBrief(info){
@@ -16770,7 +16774,7 @@ function wkChildrenBrief(info){
   el.innerHTML=subs.length?subs.map(function(c){
     var can=c.status==='reviewed'||c.status==='archived';   // T-250o2：仅✅已审核可勾选集成
     return '<div class="wk-child">'
-      +'<label style="display:inline-flex;align-items:center;gap:4px;cursor:'+(can?'pointer':'not-allowed')+'" title="'+(can?'已审核：勾选后可【集成】/【追加集成】该下级的周报':'未审核，不可勾选集成')+'">'
+      +'<label style="display:inline-flex;align-items:center;gap:4px;cursor:'+(can?'pointer':'not-allowed')+'" title="'+(can?'已审核：勾选后点【集成下级周报】追加该下级的周报':'未审核，不可勾选集成')+'">'
       +'<input type="checkbox" '+(can?'':'disabled')+' '+(WK.asmSel[c.account]?'checked':'')+' onchange="wkAsmSel(\''+wkEsc(c.account)+'\',this.checked)">'
       +'<b>'+wkEsc(c.name)+'</b></label>'
       +'<span class="wk-badge">'+wkEsc(c.role_name)+'</span>'+wkStBadge(c.status)
@@ -16804,7 +16808,7 @@ function wkSave(){
   api('/api/weekly/save',{method:'POST',body:JSON.stringify({week:WK.week,content:WK.rows,extras:ex?ex.value:''})})
     .then(function(r){
       toast(r.status==='submitted'?'已保存修改（保持待审核，内容已覆盖）':'草稿已保存');
-      wkReload();                                    // T-250o2：刷新状态行——【追加集成】出现、【集成】按钮恢复（表格行保留在内存）
+      wkReload();                                    // T-250s：刷新状态行（表格行保留在内存）
     })
     .catch(function(e){toast(e.message||'保存失败')});
 }
