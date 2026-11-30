@@ -16535,20 +16535,22 @@ function wkStBadge(st){
 /* ---------- 填报 ---------- */
 /* T-250w：提交全流程横向栏——当前节点高亮，未提交提示作为栏框整体的一部分 */
 function wkFlowBar(info){
-  var LV={member:1,group_leader:2,dept_clerk:3,dept_head:4,center_clerk:5,center_head:6,gm:7};
-  var RN={1:'组员',2:'组长',3:'部门文书',4:'部门长',5:'中心文书',6:'中心负责人',7:'总经理'};
+  // T-250y：固定全链路（部门文书可兼任组长/组员 → 每个节点都必须在，不因兼任省略；
+  // 顺序按组织上报链：组长→部门文书→部门长→中心文书→总经理→中心负责人）
+  var CHAIN=[['member','组员'],['group_leader','组长'],['dept_clerk','部门文书'],['dept_head','部门长'],
+             ['center_clerk','中心文书'],['gm','总经理'],['center_head','中心负责人']];
+  var fn=info.ctx.flow_names||{};
+  var myRk=info.ctx.role_key, rv=info.ctx.reviewer, rvRk=rv?rv.role_key:null;
   var h='<div class="wk-flowbox"><div class="wk-flow">';
-  h+='<span class="wk-flow-node now">📍 我 · '+wkEsc(info.ctx.role_name)+'</span>';
-  var rv=info.ctx.reviewer, rvLv=null;
-  if(rv){
-    rvLv=(rv.role_key&&LV[rv.role_key])||null;
-    h+='<span class="wk-flow-arrow">→</span><span class="wk-flow-node next">'+wkEsc(rv.name||'')+'（'+wkEsc(rv.role_name)+'）</span>';
-  }
-  [4,6,7].forEach(function(l){                       // 审核人之后的主要层级节点（部门长/中心负责人/总经理）
-    if(l<=info.ctx.level||(rvLv&&l<=rvLv))return;
-    h+='<span class="wk-flow-arrow">→</span><span class="wk-flow-node">'+RN[l]+'</span>';
+  CHAIN.forEach(function(p){
+    var rk=p[0], nm=p[1], cls='wk-flow-node', label;
+    if(rk===myRk){cls+=' now';label='📍 我 · '+nm;}
+    else if(rk===rvRk){cls+=' next';label=wkEsc(rv.name||'')+'（'+nm+'）';}
+    else if(fn[rk]){label=wkEsc(fn[rk])+'（'+nm+'）';}
+    else{label=nm;}
+    h+='<span class="'+cls+'">'+label+'</span><span class="wk-flow-arrow">→</span>';
   });
-  h+='<span class="wk-flow-arrow">→</span><span class="wk-flow-node end">归档</span>';
+  h+='<span class="wk-flow-node end">归档</span>';
   h+='</div>';
   if(info.ctx.level>=2){                             // 未提交提示：作为流程栏框的组成部分
     if(info.chain_pend&&info.chain_pend.length){
@@ -16589,6 +16591,7 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
     h+='<div class="wk-sec" id="wkFillSec"><h4>周报编辑</h4>';
     if(!info.ctx){h+='<div class="wk-hint">您暂未列入周报链（无架构任命）——如为管理员请用「状态看板」全景查看。</div>';}
     else{
+      h+=wkFlowBar(info);   // T-250y：组员同样展示提交全流程栏（每个节点都在）
       if(!WK.rows.length&&info.items&&info.items.length){
         // T-250d：恢复已保存的快照行（含 src_card 跳转来源）；本次会话已拉取/编辑的行不覆盖
         WK.rows=info.items.map(function(x){return {category:x.category,board:x.board,item:x.item,progress:x.progress,src_card:x.src_card||'',src_name:x.src_name||''};});
