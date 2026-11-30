@@ -2224,12 +2224,13 @@ function goLogin(){
         <button class="wk-tab on" id="wktInt" onclick="wkShow('int')" title="按周填报 / 状态看板 / 待办（周数单选）">周报集成</button>
         <button class="wk-tab" id="wktHis" onclick="wkShow('his')" title="跨周多选回看您提交的周报">周报历史</button>
       </div>
-      <span id="wkCtxBadge" class="wk-badge" hidden></span>
       <span style="flex:1"></span>
     </div>
     <div class="wk-top" id="wkWeekBar" style="border:1px solid var(--border);border-radius:var(--radius);margin-bottom:12px;padding:8px 18px;background:var(--bg,#fafbfd)">
       <span class="wk-hint" style="font-size:12.5px;color:var(--text)"><b>周数筛选</b></span>
       <select id="wkWeek" class="wk-week" onchange="wkReload()"></select>
+      <span style="width:1px;height:18px;background:var(--border);margin:0 6px"></span>
+      <button class="wk-btn" id="wkSrcFilterBtn" onclick="wkPickSrcFilter()" title="按拉取/集成的来源人姓名筛选表格行（可多选）">🧑 来源人筛选</button>
     </div>
     <div class="wk-body" id="wkBody" style="padding:0"></div>
     <div id="wkHisBody" style="display:none">
@@ -16468,7 +16469,7 @@ function clampAllPersonBoxes(root){
 
 // ==================== 周报集成（T-250） ====================
 // 全屏独立视图，与事项工作台零耦合：WK* 命名空间，不触碰看板/事项任何渲染逻辑。
-var WK={week:'',info:null,tab:'fill',rows:[],extras:'',viewAcc:'',seq:0,asmSel:{},fold:{},role:'',foldB:{}};   // role=多角色人员的当前编辑岗位（链条点击切换）
+var WK={week:'',info:null,tab:'fill',rows:[],extras:'',viewAcc:'',seq:0,asmSel:{},fold:{},role:'',foldB:{},srcFilter:[]};   // srcFilter=来源人筛选（['姓名',...]|'__self__'=本级手工行）   // role=多角色人员的当前编辑岗位（链条点击切换）
 var WK_CATS=['年度重点工作','业财融合工作','财务数智化工作','其他重点工作','文化及团队建设'];
 var WK_ST={draft:['⬜ 未提交',0],submitted:['📨 已提交',1],reviewed:['✅ 已审核',2],archived:['🔒 已归档',3]};
 function wkEsc(s){return esc(String(s==null?'':s));}
@@ -16513,13 +16514,10 @@ function wkLoadPage(){
     if(seq!==WK.seq)return;
     WK.info=info;
     _wkMergeCardNames(info.items);                 // T-250u：已保存行的链接名称兜底
-    var cb=document.getElementById('wkCtxBadge');
-    if(info.ctx){cb.hidden=false;cb.textContent='我的角色：'+info.ctx.role_name+'（层级 '+info.ctx.level+'）'}
-    else{cb.hidden=false;cb.textContent='未列入周报链'+(ME.role==='admin'?'（管理员全景）':'')}
     body.innerHTML=wkFillHtml(info)
       +'<div id="wkBoardSec"><div style="color:var(--text3);font-size:13px;padding:12px">看板加载中…</div></div>'
       +wkTodoHtml(info);
-    wkHistBtns();wkAsmBtns();                       // T-250q：集成/清空按钮初始可见性同步
+    wkHistBtns();wkAsmBtns();_wkSrcFilterLabel();   // T-250q/T-250z4：按钮初始可见性同步
     if(info.ctx&&info.ctx.level>=2)wkChildrenBrief(info);
     api('/api/weekly/board?week='+encodeURIComponent(WK.week)+'&role='+encodeURIComponent(WK.role||'')).then(function(r){
       if(seq!==WK.seq)return;
@@ -16649,15 +16647,33 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
   return h;
 }
 function wkRowsHtml(){
+  /* T-250z4：来源人筛选（多选）——只显示命中的行；类别内按 本级手工/拉取/集成分段展示 */
+  var f={};
+  (WK.srcFilter||[]).forEach(function(k){f[k]=1;});
+  var all=WK.rows.map(function(r,i){return {r:r,i:i};}).filter(function(e){
+    if(!WK.srcFilter.length)return true;
+    var nms=String(e.r.src_name||'').split(';').filter(Boolean);
+    if(!nms.length)return !!f['__self__'];
+    return nms.some(function(n){return f[n];});
+  });
   var cats={};
-  WK.rows.forEach(function(r,i){(cats[r.category]=cats[r.category]||[]).push({r:r,i:i})});
+  all.forEach(function(e){(cats[e.r.category]=cats[e.r.category]||[]).push(e)});
   var h='';
+  if(WK.srcFilter.length&&!all.length)return '<div class="wk-hint" style="padding:16px">当前表格中没有匹配所选来源人的行——可点「来源人筛选」调整或清空。</div>';
   WK_CATS.forEach(function(cat){
     var folded=!!WK.fold[cat];   // T-250p：类别折叠态（重渲染保留）
     h+='<div class="wk-catwrap'+(folded?' folded':'')+'">'
       +'<div class="wk-cat" onclick="wkToggleCat(\''+cat+'\')" title="点击折叠 / 展开该类别"><span class="wk-foldico">'+(folded?'▸':'▾')+'</span>'+wkEsc(cat)+(folded?'　·　'+(cats[cat]||[]).length+' 行（已折叠）':'')+'</div>'
       +'<table class="wk-tbl"><tr><th style="width:14%">板块</th><th style="width:22%">事项</th><th>每周进展</th><th style="width:110px">来源</th><th style="width:150px">事项链接</th><th style="width:44px">删除</th></tr>';
-    (cats[cat]||[]).forEach(function(e){
+    /* 类别内分段：本级手工 → 拉取 → 集成（无该段行则不显示段标题） */
+    var segs=[['本级手工',function(x){return !_wkIsPullRow(x)&&!_wkIsAsmRow(x);}],
+              ['拉取',_wkIsPullRow],
+              ['集成',_wkIsAsmRow]];
+    segs.forEach(function(seg){
+      var arr2=(cats[cat]||[]).filter(function(e){return seg[1](e.r);});
+      if(!arr2.length)return;
+      h+='<tr class="wk-seg"><td colspan="6" style="font-size:11.5px;color:var(--text3);padding:4px 8px;background:#fafbfd;font-weight:600">▣ '+seg[0]+'　'+arr2.length+' 行</td></tr>';
+      arr2.forEach(function(e){
       var r=e.r;
       /* T-250u：来源/链接多值 chips——「;」拼接，单个可 ✕ 移除，＋ 打开多选勾选 */
       var nms=String(r.src_name||'').split(';').filter(Boolean);
@@ -16677,10 +16693,35 @@ function wkRowsHtml(){
         +'<td style="text-align:center">'+srcCell+'</td>'
         +'<td style="text-align:center">'+linkCell+'</td>'
         +'<td><span class="wk-rowdel" title="删除此行（可撤回）" onclick="wkDelRow('+e.i+')">✕</span></td></tr>';
-    });
+      });                                            // arr2.forEach（分段行）
+    });                                              // segs.forEach（本级手工/拉取/集成）
     h+='</table><div class="wk-addline"><span class="wk-add" onclick="wkAddRow(\''+cat+'\')">＋手工增加</span></div></div>';
   });
   return h;
+}
+/* T-250z4：来源人筛选（多选）——按拉取/集成的来源人姓名过滤表格行；'__self__'=本级手工行 */
+function wkPickSrcFilter(){
+  var names={}, hasSelf=false;
+  WK.rows.forEach(function(x){
+    var nms=String(x.src_name||'').split(';').filter(Boolean);
+    if(!nms.length){hasSelf=true;return;}
+    nms.forEach(function(n){names[n]=1;});
+  });
+  var items=Object.keys(names).map(function(n){return {key:n,label:n};});
+  if(hasSelf)items.unshift({key:'__self__',label:'本级内容（无来源标注）'});
+  if(!items.length){toast('当前表格还没有数据——先拉取或集成后再筛选');return;}
+  wkPickOpen('来源人筛选（可多选）',items,WK.srcFilter,function(out){
+    WK.srcFilter=out;
+    wkRefreshRows();
+    _wkSrcFilterLabel();
+    toast(out.length?'已按 '+out.length+' 个来源人筛选表格行':'已清空来源人筛选，显示全部行');
+  });
+}
+function _wkSrcFilterLabel(){
+  var b=document.getElementById('wkSrcFilterBtn');
+  if(!b)return;
+  var n=(WK.srcFilter||[]).length;
+  b.innerHTML='🧑 来源人筛选'+(n?'（已选 '+n+'）':'');
 }
 /* T-250u：卡片 id→名称 索引（事项链接显示事项名称；/api/cards 为可见顶层事项） */
 function wkEnsureCardIndex(refresh){
@@ -16978,7 +17019,7 @@ function wkSetField(i,f,v){
   if(!WK.rows[i]||WK.rows[i][f]===v)return;
   wkPushHist();WK.rows[i][f]=v;
 }
-function wkRefreshRows(){var el=document.getElementById('wkRows');if(el)el.innerHTML=wkRowsHtml();wkAsmBtns()}
+function wkRefreshRows(){var el=document.getElementById('wkRows');if(el)el.innerHTML=wkRowsHtml();wkAsmBtns();_wkSrcFilterLabel()}
 /* ---------- 行级撤回/前进（T-250i）----------
    全量快照栈：每次行级变更（改单元格/加行/删行/拉取覆盖）前压入当前行集快照（上限 50 步），
    撤回/前进 = 弹栈整集恢复 —— 行序、跨类别行与索引天然一致；
