@@ -11705,13 +11705,14 @@ def _wk_children(username, ctx, week):
     lv, nid = ctx['level'], ctx['node_id']
     out, seen = [], set()
 
-    def _add(acc, rk, chain):
+    def _add(acc, rk, chain, node_name=''):
         if not acc or acc in seen or acc == username:
             return
         seen.add(acc)
         out.append({'account': acc, 'name': _wk_member_name(acc), 'role_key': rk,
                     'role_name': _WEEKLY_ROLE_NAME.get(rk, ''),
                     'level': _WEEKLY_LVL.get(rk, 0), 'is_chain': 1 if chain else 0,
+                    'node_name': node_name or '',          # T-250z3：所属架构节点（看板分组）
                     'status': _wk_status_of(week, acc)})
 
     if lv == 2:                     # 组长 → 本组成员（任命 ∪ 组名绑定）
@@ -11726,23 +11727,25 @@ def _wk_children(username, ctx, week):
                 cands.setdefault(r['account'], 'member')
         for acc, rk in cands.items():
             cctx = _weekly_context(acc)
-            _add(acc, rk, bool(cctx and cctx.get('reviewer') and cctx['reviewer']['account'] == username))
+            _add(acc, rk, bool(cctx and cctx.get('reviewer') and cctx['reviewer']['account'] == username),
+                 gn[0]['name'] if gn else '')
     elif lv in (3, 4):              # 部门文书/部门长 → 部门子树内的组长与组员（任命 ∪ 绑定）
         sub = _org_node_descendants(nid) | {nid}
         marks = ','.join('?' * len(sub))
         cands = {}
-        for r in dbq(f'''SELECT a.role_key AS role_key, m.account AS account
+        for r in dbq(f'''SELECT a.role_key AS role_key, m.account AS account, n.name AS node_name
                          FROM org_appointments a JOIN team_members m ON m.id=a.member_id
+                         JOIN org_nodes n ON n.id=a.node_id
                          WHERE a.node_id IN ({marks}) AND a.role_key IN ('group_leader','member','dept_clerk')
                          ORDER BY a.node_id''', list(sub)):
-            cands.setdefault(r['account'], r['role_key'])
+            cands.setdefault(r['account'], (r['role_key'], r['node_name']))
         nnames = [x['name'] for x in dbq(f'SELECT name FROM org_nodes WHERE id IN ({marks})', list(sub))]
         for r in _wk_bound_accounts(nnames):          # T-250 本地化：绑定成员也入链
-            cands.setdefault(r['account'], 'member')
-        for acc, rk in cands.items():
+            cands.setdefault(r['account'], ('member', ''))   # 绑定成员无任命节点 → 前端归入锚点部门组
+        for acc, (rk, nn) in cands.items():
             cctx = _weekly_context(acc)
             # is_chain = 该成员的链上审核人就是我（解锁门槛；其余仅为可见/可催促）
-            _add(acc, rk, bool(cctx and cctx.get('reviewer') and cctx['reviewer']['account'] == username))
+            _add(acc, rk, bool(cctx and cctx.get('reviewer') and cctx['reviewer']['account'] == username), nn)
     elif lv == 5:                   # 中心文书 → 各部门长
         for r in dbq('''SELECT m.account AS account FROM org_appointments a
                         JOIN team_members m ON m.id=a.member_id
@@ -12096,8 +12099,13 @@ def weekly_board(week: str = '', role: str = '', username: str = Depends(require
 def weekly_remind(req: WeeklyRemindReq, username: str = Depends(require_auth), request: Request = None):
     """催促未填报的下级（同一周同一人 **半小时** 内只发一次，防轰炸——T-250j 用户口径）"""
     week = _wk_norm_week(req.week or _wk_default_week())
+    ctx = _weekly_context(username)
+    allowed = set(c['account'] for c in _wk_children(username, ctx, week) if c['is_chain']) if ctx else set()
     sent, skipped = [], []
     for t in req.targets or []:
+        if t not in allowed:
+            skipped.append({'account': t, 'reason': '跨级人员不可催促（仅限自己的链上下级）'})
+            continue
         r = dbq('SELECT count, last_at FROM weekly_report_reminds WHERE week=? AND target=?', (week, t))
         if r and r[0]['last_at']:
             try:

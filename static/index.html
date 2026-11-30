@@ -1458,7 +1458,7 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-cat:hover{border-color:#2563eb;background:#e3edfa}
 .wk-foldico{display:inline-block;width:12px;font-size:10px;color:#5b83c4}
 .wk-addline{margin:-2px 0 10px}
-.wk-catwrap.folded .wk-tbl,.wk-catwrap.folded .wk-addline{display:none}
+.wk-catwrap.folded .wk-tbl,.wk-catwrap.folded .wk-addline,.wk-catwrap.folded .wk-bgrp{display:none}
 .wk-tbl{width:100%;border-collapse:collapse;font-size:12.5px}
 .wk-tbl th{background:#f4f6fa;color:var(--text2);padding:6px 8px;border:1px solid var(--border);text-align:left;font-weight:600}
 .wk-tbl td{padding:4px 6px;border:1px solid var(--border)}
@@ -16468,7 +16468,7 @@ function clampAllPersonBoxes(root){
 
 // ==================== 周报集成（T-250） ====================
 // 全屏独立视图，与事项工作台零耦合：WK* 命名空间，不触碰看板/事项任何渲染逻辑。
-var WK={week:'',info:null,tab:'fill',rows:[],extras:'',viewAcc:'',seq:0,asmSel:{},fold:{},role:''};   // role=多角色人员的当前编辑岗位（链条点击切换）
+var WK={week:'',info:null,tab:'fill',rows:[],extras:'',viewAcc:'',seq:0,asmSel:{},fold:{},role:'',foldB:{}};   // role=多角色人员的当前编辑岗位（链条点击切换）
 var WK_CATS=['年度重点工作','业财融合工作','财务数智化工作','其他重点工作','文化及团队建设'];
 var WK_ST={draft:['⬜ 未提交',0],submitted:['📨 已提交',1],reviewed:['✅ 已审核',2],archived:['🔒 已归档',3]};
 function wkEsc(s){return esc(String(s==null?'':s));}
@@ -16560,17 +16560,18 @@ function wkFlowBar(info){
   });
   h+='<span class="wk-flow-node end">归档</span>';
   h+='</div>';
-  if(info.ctx.level>=2){                             // 未提交提示：作为流程栏框的组成部分
-    if(info.chain_pend&&info.chain_pend.length){
-      var pendAcc=(info.children||[]).filter(function(c){return c.is_chain&&(c.status===''||c.status==='draft');}).map(function(c){return c.account;});
-      h+='<div class="wk-flow-note" style="border-color:#ffe58f;background:#fffbe6"><b style="color:#d48806">⏳ 本周尚未提交：'+wkEsc(info.chain_pend.join('、'))+'</b>'
-        +(pendAcc.length?'<button class="wk-btn" style="margin-left:10px" onclick="wkRemindDo('+JSON.stringify(pendAcc).replace(/"/g,'&quot;')+')">🔔 一键催促</button>':'')
-        +'<div class="wk-hint">您不能代下级推进或代为填报；催促后将向其发送站内通知</div></div>';
-    }
-    else h+='<div class="wk-flow-note" style="border-color:#b7eb8f;background:#f6ffed"><b style="color:#389e0d">✅ 下级周报已齐，可提交上推</b></div>';
-  }
-  h+='</div>';
   return h;
+}
+/* T-250z3：上推解锁提示（挪至周报集成卡片最底部；删除代填报说明） */
+function wkFlowNote(info){
+  if(info.ctx.level<2)return '';
+  if(info.chain_pend&&info.chain_pend.length){
+    var pendAcc=(info.children||[]).filter(function(c){return c.is_chain&&(c.status===''||c.status==='draft');}).map(function(c){return c.account;});
+    return '<div class="wk-flow-note" style="border-color:#ffe58f;background:#fffbe6"><b style="color:#d48806">⏳ 本周尚未提交：'+wkEsc(info.chain_pend.join('、'))+'</b>'
+      +(pendAcc.length?'<button class="wk-btn" style="margin-left:10px" onclick="wkRemindDo('+JSON.stringify(pendAcc).replace(/"/g,'&quot;')+')">🔔 一键催促</button>':'')
+      +'</div>';
+  }
+  return '<div class="wk-flow-note" style="border-color:#b7eb8f;background:#f6ffed"><b style="color:#389e0d">✅ 下级周报已齐，可提交上推</b></div>';
 }
 function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——由 wkLoadPage 拼装）；T-250x：上级视图拆两部分
   var h='';
@@ -16582,7 +16583,7 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
       wkHistReset();
     }
     /* ── 第一部分：集成下级周报（流程栏 + 拉取/集成按钮 + 下级勾选核对） ── */
-    h+='<div class="wk-sec" id="wkAsmSec"><h4>集成下级周报</h4>';
+    h+='<div class="wk-sec" id="wkAsmSec"><h4>周报集成</h4>';
     h+=wkFlowBar(info);            // 提交全流程横向栏（含未提交提示，整体展示）
     h+='<div id="wkBtnRow" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">'
       +'<span class="wk-badge" title="获取本周数据并覆盖替换本组结果">拉取组</span>'
@@ -16600,6 +16601,7 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
       +'<button class="wk-btn" id="wkRedoBtn" onclick="wkRedo()" title="前进（Ctrl+Y）">⏭ 前进</button>'
       +'</div>';
     h+='<div id="wkChildrenBrief"></div>';
+    h+=wkFlowNote(info);           // T-250z3：上推解锁提示挪到卡片最底部
     h+='</div>';
     /* ── 第二部分：周报编辑（类别表格 + 附加说明 + 提交） ── */
     h+='<div class="wk-sec" id="wkFillSec"><h4>周报编辑</h4>';
@@ -16842,6 +16844,12 @@ function wkDelLinkAt(i,ii){
   wkRefreshRows();
 }
 /* T-250p：折叠 / 展开某类别（wk-catwrap.folded 由 CSS 隐藏表格与加行入口） */
+/* T-250z3：状态看板节点分组折叠（本地重渲染，不重新请求） */
+function wkToggleB(k){
+  WK.foldB[k]=!WK.foldB[k];
+  var el=document.getElementById('wkBoardSec');
+  if(el&&WK._boardRaw)el.innerHTML=wkBoardHtml(WK._boardRaw);
+}
 function wkToggleCat(cat){
   WK.fold[cat]=!WK.fold[cat];
   wkRefreshRows();
@@ -17107,17 +17115,32 @@ function wkBoardHtml(r){
     var s=r.summary;
     h+='<div style="font-size:12.5px;margin-bottom:8px">我的下一级：共 <b>'+s.total+'</b> 人，已提交 <b style="color:#389e0d">'+s.submitted+'</b> 人 ·「✅ 已审核」的行可【↩ 反审核】打回给对方重新提交</div>';
     if(!r.children.length)h+='<div class="wk-hint">您没有下一级填报人</div>';
-    r.children.forEach(function(c,i){
-      h+='<div class="wk-child"><b>'+wkEsc(c.name)+'</b><span class="wk-badge">'+wkEsc(c.role_name)+(c.is_chain?' · 我的下级':'')+'</span>'
-        +wkStBadge(c.status)
-        +(c.status==='submitted'?'<button class="wk-btn" onclick="wkViewChild(\''+wkEsc(c.account)+'\')">查看/审核</button><div id="wkv_'+wkEsc(c.account)+'" style="display:contents"></div>':'')
-        +(c.status==='reviewed'?'<button class="wk-btn" onclick="wkViewChild(\''+wkEsc(c.account)+'\')">查看内容</button><div id="wkv_'+wkEsc(c.account)+'" style="display:contents"></div><button class="wk-btn d" onclick="wkUnreview(\''+wkEsc(c.account)+'\')">↩ 反审核</button>':'')
-        +'<span style="flex:1"></span>'
-        +(c.status===''||c.status==='draft'?'<button class="wk-btn" onclick="wkRemind(\''+wkEsc(c.account)+'\')">🔔 催促</button>':'')
-        +'</div>';
+    /* T-250z3：按架构节点分组（可折叠）；催促仅限自己的链上下级（跨级不显示催促按钮） */
+    WK._boardRaw=r;
+    var grps={};
+    r.children.forEach(function(c,i){var k=c.node_name||'部门直管/其他';(grps[k]=grps[k]||[]).push({c:c,i:i});});
+    Object.keys(grps).forEach(function(k){
+      var arr=grps[k], folded=!!WK.foldB[k];
+      var sub=arr.filter(function(e){return e.c.status==='submitted'||e.c.status==='reviewed'||e.c.status==='archived';}).length;
+      h+='<div class="wk-catwrap'+(folded?' folded':'')+'">'
+        +'<div class="wk-cat" onclick="wkToggleB(\''+wkEsc(k)+'\')" title="点击折叠 / 展开该节点">'
+        +'<span class="wk-foldico">'+(folded?'▸':'▾')+'</span>'+wkEsc(k)
+        +'　·　'+arr.length+' 人，已提交 '+sub+(folded?'（已折叠）':'')+'</div>'
+        +'<div class="wk-bgrp">';
+      arr.forEach(function(e){
+        var c=e.c;
+        h+='<div class="wk-child"><b>'+wkEsc(c.name)+'</b><span class="wk-badge">'+wkEsc(c.role_name)+(c.is_chain?' · 我的下级':'')+'</span>'
+          +wkStBadge(c.status)
+          +(c.status==='submitted'?'<button class="wk-btn" onclick="wkViewChild(\''+wkEsc(c.account)+'\')">查看/审核</button><div id="wkv_'+wkEsc(c.account)+'" style="display:contents"></div>':'')
+          +(c.status==='reviewed'?'<button class="wk-btn" onclick="wkViewChild(\''+wkEsc(c.account)+'\')">查看内容</button><div id="wkv_'+wkEsc(c.account)+'" style="display:contents"></div><button class="wk-btn d" onclick="wkUnreview(\''+wkEsc(c.account)+'\')">↩ 反审核</button>':'')
+          +'<span style="flex:1"></span>'
+          +(c.is_chain&&(c.status===''||c.status==='draft')?'<button class="wk-btn" onclick="wkRemind(\''+wkEsc(c.account)+'\')">🔔 催促</button>':'')
+          +'</div>';
+      });
+      h+='</div></div>';
     });
-    if(r.children.some(function(c){return c.status===''||c.status==='draft'})&&r.children.length)
-      h+='<div style="margin-top:10px"><button class="wk-btn" onclick="wkRemindAll()">🔔 一键催促全部未提交</button></div>';
+    if(r.children.some(function(c){return c.is_chain&&(c.status===''||c.status==='draft')})&&r.children.length)
+      h+='<div style="margin-top:10px"><button class="wk-btn" onclick="wkRemindAll()">🔔 一键催促全部未提交（我的下级）</button></div>';
   }else if(r.mode==='admin'){
     h+='<div class="wk-hint" style="margin-bottom:8px">管理员全景（各中心 → 部门聚合）·「✅ 已审核」行可【↩ 反审核】打回给对方重新提交</div>';
     r.centers.forEach(function(cn){
@@ -17154,7 +17177,7 @@ function wkBoardHtml(r){
 }
 function wkRemind(acc){wkRemindDo([acc])}
 function wkRemindAll(){
-  var ts=(WK.info&&WK.info.children||[]).filter(function(c){return c.status===''||c.status==='draft'}).map(function(c){return c.account});
+  var ts=(WK.info&&WK.info.children||[]).filter(function(c){return c.is_chain&&(c.status===''||c.status==='draft')}).map(function(c){return c.account});
   wkRemindDo(ts);
 }
 function wkRemindDo(targets){
