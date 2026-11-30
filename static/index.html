@@ -778,8 +778,8 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 /* 统计带移到右半窄栏后（2026-11-03）：每格宽度只有 ~130px（原左半是 ~300px），
    原 padding 8px 14px + 20px 字号会挤 → 窄版：收内边距、降字号。 */
 .tb-stat-band .stat-card{padding:5px 7px}   /* #205r：5 卡同行 → 收内边距/字号保证单行不挤 */
-.tb-stat-band .stat-label{font-size:10px}
-.tb-stat-band .stat-value{font-size:14px;letter-spacing:0}
+.tb-stat-band .stat-label{font-size:11.5px}
+.tb-stat-band .stat-value{font-size:16px;letter-spacing:0}
 .stat-value.blue{color:var(--primary)}.stat-value.green{color:#178740}.stat-value.orange{color:#a46907}.stat-value.red{color:#d73d3d}.stat-value.gray{color:#8a93a6}
 /* 部门页顶部切换条：只在部门主页面显示 */
 .dept-switch-bar{display:flex;align-items:center;gap:10px;max-width:1440px;margin:0 auto;padding:12px 24px 0;flex-wrap:wrap}
@@ -929,11 +929,11 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
   padding:2px 10px;border-radius:11px;font-size:11.5px;font-weight:600;line-height:18px;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex-shrink:0;box-sizing:border-box}
 /* 五类配色：c1 主蓝 / c2 绿 / c3 紫 / c4 琥珀（与置顶暖金同系）/ c5 粉 */
-.cat-badge.cat-c1{background:#e8f1fb;border:1px solid #b5d4f4;color:#185fa5}
-.cat-badge.cat-c2{background:#f0f9eb;border:1px solid #b7e1a1;color:#2e7d32}
-.cat-badge.cat-c3{background:#f3f0ff;border:1px solid #d3c9f5;color:#6b4fc3}
-.cat-badge.cat-c4{background:#fff7e6;border:1px solid #ffd591;color:#d46b08}
-.cat-badge.cat-c5{background:#fdf0f5;border:1px solid #f2b8cf;color:#c2185b}
+.cat-badge.cat-c1{background:#eef5fc;color:#185fa5}
+.cat-badge.cat-c2{background:#f2f9ec;color:#2e7d32}
+.cat-badge.cat-c3{background:#f6f4fd;color:#6b4fc3}
+.cat-badge.cat-c4{background:#fdf6e9;color:#d46b08}
+.cat-badge.cat-c5{background:#fdf3f8;color:#c2185b}
 /* 综合配置弹窗（T-211-cis）：折叠箭头 + 类别色点（与板块行 cat-badge 五色系一致） */
 .syn-chev{display:inline-block;color:var(--text2);font-size:10px;transition:transform .15s;flex-shrink:0;width:14px;text-align:center;cursor:pointer;user-select:none}
 .syn-chev.open{transform:rotate(90deg)}
@@ -1753,7 +1753,7 @@ body{
 .progress-overview{gap:10px}
 .stat-card{position:relative;overflow:hidden;border-radius:var(--radius);box-shadow:var(--shadow);transition:transform .25s,box-shadow .25s;animation:fadeUp .35s ease both}
 .stat-card::before{content:'';position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--primary);opacity:.92}
-.stat-card:hover{transform:translateY(-3px);box-shadow:var(--shadow-md)}
+.stat-card:hover{transform:translateY(-1.5px);box-shadow:var(--shadow-md)}
 /* 统计卡片点击筛选（2026-11-04）：可点击的三张卡（已完成/进行中/未完成） */
 .stat-click{cursor:pointer}
 .stat-click.on{border-color:var(--primary);background:#f0f5ff;box-shadow:0 0 0 2px rgba(22,119,255,.18)}
@@ -1924,10 +1924,10 @@ function goLogin(){
     <nav class="page-tabs" id="pageTabs" role="tablist" aria-label="页面切换">
       <button class="page-tab on" id="ptabWorkbench" role="tab" aria-selected="true"
               onclick="switchPage('workbench')" title="事项工作台：架构 / 看板 / 事项管理（当前全部功能）">
-        <span class="pt-ico">📋</span>事项工作台</button>
+        事项工作台</button>
       <button class="page-tab" id="ptabWeekly" role="tab" aria-selected="false"
               onclick="switchPage('weekly')" title="周报工作台：按组织层级逐层上推（周报撰写 / 周报历史）">
-        <span class="pt-ico">📊</span>周报工作台</button>
+        周报工作台</button>
     </nav>
   </div>
   <div class="header-actions">
@@ -1937,7 +1937,7 @@ function goLogin(){
       <img class="header-avatar" id="headerAvatar" alt="" hidden><span id="userName"></span><span class="role-tag" id="roleTag"></span>
     </span>
     <!-- （T-250c）📋 顶栏按钮已移除：周报集成入口统一走顶部导航「周报集成」页签 -->
-    <button class="header-btn msg-btn" id="msgBtn" onclick="openMsgPanel()" title="消息中心">🔔<span class="msg-badge" id="msgBadge" hidden>0</span></button>
+    <button class="header-btn msg-btn" id="msgBtn" onclick="openMsgPanel()" title="消息中心"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle"><path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 01-3.4 0"/></svg><span class="msg-badge" id="msgBadge" hidden>0</span></button>
     <!-- ⚠️ 【架构管理】与【看板管理】入口已按需求移至顶部导航区：
          并入【架构部门】/【可选看板】两带的标题行右侧（见 .tb-band-head）。 -->
     <!-- ⚠️【账号管理】与【操作日志】已于 2026-11-03 收进下方【更多】菜单 ——
@@ -1958,17 +1958,17 @@ function goLogin(){
       <div class="header-more-menu" id="headerMoreMenu" hidden>
         <!-- 架构管理（2026-11-10 #120）：从【架构部门】带标题行移入本菜单。
              id 保持 wgBtn → renderPermissionEntries() 的权限显隐逻辑零改动。 -->
-        <button id="wgBtn" onclick="openWgModal()" title="架构管理（按权限显示）">🏗️ 架构管理</button>
-        <button id="teamBtn" onclick="openTeamModal()" title="账号管理（仅管理员）">👥 账号管理</button>
+        <button id="wgBtn" onclick="openWgModal()" title="架构管理（按权限显示）">架构管理</button>
+        <button id="teamBtn" onclick="openTeamModal()" title="账号管理（仅管理员）">账号管理</button>
         <!-- 人员管理（T-191）：全字段人员信息表 + 头像/照片统一管理。
              ⚠️ 权限（T-191d）：部门负责人及以上（本部门）；总经理/中心负责人/管理员 → 全部；
              显隐由 applyPermissionUI 按 ME.can_manage_staff 控制（后端能力位，前端不推断）。
              图标只用一个人头 👤 —— 🧑‍💼 是复合 emoji，部分字体渲染成两个图形 -->
-        <button id="staffBtn" onclick="openStaffModal()" title="人员管理：人员信息全字段清单 + 头像/照片统一管理（部门负责人及以上）">👤 人员管理</button>
-        <button id="onlineBtn" onclick="openOnlineModal()" title="在线用户管理（仅超级管理员）">🟢 在线用户</button>
-        <button id="petBtn" onclick="openPetSettingModal()" title="登录页小精灵设置（仅超级管理员，全局生效）">🐾 精灵设置</button>
+        <button id="staffBtn" onclick="openStaffModal()" title="人员管理：人员信息全字段清单 + 头像/照片统一管理（部门负责人及以上）">人员管理</button>
+        <button id="onlineBtn" onclick="openOnlineModal()" title="在线用户管理（仅超级管理员）">在线用户</button>
+        <button id="petBtn" onclick="openPetSettingModal()" title="登录页小精灵设置（仅超级管理员，全局生效）">精灵设置</button>
     <!-- （T-250g）「💾 偏好备份」按钮已移除：排序偏好已有保存功能（user_prefs.sort_cfg 多方案），备份功能撤销 -->
-        <button id="auditBtn" onclick="openAuditModal()" title="操作日志（仅管理员）">📋 操作日志</button>
+        <button id="auditBtn" onclick="openAuditModal()" title="操作日志（仅管理员）">操作日志</button>
         <!-- ⚠️ 备份/恢复按钮已移除（2026-11-10 #121 用户判断）：浏览器端 JSON 导出/
              覆盖式导入与本地 bat 快照链（prod_/dev_/local_ 快照 + 数据库同步回滚.bat）
              功能重叠，且覆盖式恢复误操作风险高。前端 exportData/importData 一并移除；
@@ -2150,7 +2150,7 @@ function goLogin(){
            （共用边框/圆角连续，按钮贴右侧成整体）。搜索行为 = 仅点击按钮或回车触发，
            输入过程不再自动搜索（原 oninput 防抖已移除）。 -->
       <span class="search-group">
-        <input type="text" class="search-input" id="searchInput" placeholder="🔍 搜索事项 / 板块…"
+        <input type="text" class="search-input" id="searchInput" placeholder="搜索事项 / 板块…"
                onkeydown="if(event.key==='Enter'){event.preventDefault();reload(1)}"
                title="搜索事项（名称/描述）与板块名；未选看板时在全部可见看板范围内搜索。输入后点击「搜索」或按回车">
         <button type="button" class="search-btn" onclick="reload(1)" title="执行搜索">搜索</button>
@@ -2158,7 +2158,7 @@ function goLogin(){
       <!-- 板块状态筛选（2026-11-06 #81）：按板块完成情况（未完成/进行中/已完成）多选，
            客户端过滤板块行（cols 载荷自带 completion）。与人员/周数/归属年份四框等宽对称。 -->
       <span class="combo-filter" id="colStatusWrap" title="按板块状态筛选（可多选）">
-        <span class="cf-label">🚦 状态</span>
+        <span class="cf-label">状态</span>
         <span class="cf-field">
           <input type="text" class="cf-input" id="colStatusInput" autocomplete="off" readonly
                  placeholder="" onclick="toggleColStatusDrop(event)" onfocus="toggleColStatusDrop(event)"
@@ -2174,7 +2174,7 @@ function goLogin(){
            #205k-bis（用户反馈）：框内不留「专项/日常」提示词，与其他框一致留空；
            选中后由计数徽标占位。 -->
       <span class="combo-filter" id="attrFilterWrap" title="按板块性质筛选（专项/日常，可多选）">
-        <span class="cf-label">🏷️ 性质</span>
+        <span class="cf-label">性质</span>
         <span class="cf-field">
           <input type="text" class="cf-input" id="attrFilterInput" autocomplete="off" readonly
                  placeholder="" onclick="toggleAttrDrop(event)" onfocus="toggleAttrDrop(event)"
@@ -2188,7 +2188,7 @@ function goLogin(){
            交互/样式与性质框完全同款（多选+全选/清空+分面计数）。
            位置：性质与负责人之间（用户指定）。 -->
       <span class="combo-filter" id="catFilterWrap" title="按板块类别筛选（可多选）">
-        <span class="cf-label">📁 类别</span>
+        <span class="cf-label">类别</span>
         <span class="cf-field">
           <input type="text" class="cf-input" id="catFilterInput" autocomplete="off" readonly
                  placeholder="" onclick="toggleCatDrop(event)" onfocus="toggleCatDrop(event)"
@@ -2202,7 +2202,7 @@ function goLogin(){
            按**板块负责人**（board_columns.owner，存账号）客户端过滤板块行，
            候选 = 当前看板各板块负责人的姓名（架构树 + 「无负责人」选项）。 -->
       <span class="combo-filter" id="personFilterWrap">
-        <span class="cf-label">👤 负责人</span>
+        <span class="cf-label">负责人</span>
         <span class="cf-field">
           <input type="text" class="cf-input" id="personFilterInput" autocomplete="off" readonly
                  placeholder="" onclick="openPersonFilterPicker(this)"
@@ -2218,7 +2218,7 @@ function goLogin(){
            按**板块参与人**（board_columns.participants，逗号分隔账号）客户端过滤板块行，
            候选 = 当前看板各板块参与人的姓名（架构树）。 -->
       <span class="combo-filter" id="ccFilterWrap">
-        <span class="cf-label">👥 参与人</span>
+        <span class="cf-label">参与人</span>
         <span class="cf-field">
           <input type="text" class="cf-input" id="ccFilterInput" autocomplete="off" readonly
                  placeholder="" onclick="openCcFilterPicker(this)"
@@ -2236,7 +2236,7 @@ function goLogin(){
            服务端交互完全兼容；仅渲染层从「chips 带」换成「combo 框」。
            id 保持 yearFilter / yearDrop → 全局点击委托零改动。 -->
       <span class="combo-filter" id="yearFilter" title="按归属年份筛选板块（可多选，可直接输入年份回车）">
-        <span class="cf-label">🗓️ 年份</span>
+        <span class="cf-label">年份</span>
         <span class="cf-field">
           <input type="text" class="cf-input" id="yearFilterInput" autocomplete="off"
                  placeholder="" onclick="toggleYearDrop(event)" onfocus="toggleYearDrop(event)"
@@ -2254,7 +2254,7 @@ function goLogin(){
            现在统一：点击输入框 → 打开树弹窗，在树里搜索/勾选/取消。 -->
       <!-- 周数筛选：可输入（数字/周标签）+ 多选 -->
       <span class="combo-filter" id="weekFilterWrap">
-        <span class="cf-label">📅 周数</span>
+        <span class="cf-label">周数</span>
         <span class="cf-field">
           <input type="text" class="cf-input" id="weekFilterInput" autocomplete="off"
                  placeholder="" onfocus="openFilterCombo('week')" onclick="openFilterCombo('week')"
@@ -2287,7 +2287,7 @@ function goLogin(){
 <div class="wrap" id="pageWeekly" hidden>
   <div id="weeklyView" style="display:flex;flex-direction:column;min-height:72vh">
     <div class="wk-top" style="border:1px solid var(--border);border-radius:var(--radius);margin-bottom:12px">
-      <b style="font-size:15px;color:var(--text)">📋 周报工作台</b>
+      <b style="font-size:15px;color:var(--text)">周报工作台</b>
       <div class="wk-tabs">
         <button class="wk-tab on" id="wktInt" onclick="wkShow('int')" title="按周填报 / 状态看板 / 待办（周数单选）">周报撰写</button>
         <button class="wk-tab" id="wktHis" onclick="wkShow('his')" title="跨周多选回看您提交的周报">周报历史</button>
@@ -2489,7 +2489,7 @@ function goLogin(){
      （预览开着时点「＋ 新建板块」→ 新建弹窗被遮）；提到 105 保证任何入口都在预览之上 -->
 <div class="modal-overlay" id="columnModal" style="display:none;z-index:105">
   <div class="modal modal-edit">
-    <div class="modal-header"><h2 id="c_modal_title">🗂️ 新建板块</h2>
+    <div class="modal-header"><h2 id="c_modal_title">新建板块</h2>
       <!-- 完成情况按钮（T-191j 界面统一）：与事项编辑弹窗的 e_status_ops 同位同款，
            状态/完成情况的设置统一收敛到弹窗头部，表单区内不再出现下拉 -->
       <div style="display:flex;gap:8px;align-items:center;margin-left:auto">
@@ -2635,7 +2635,7 @@ function goLogin(){
      确认 → 沿用该发起人的配置（生效）；拒绝 → 该发起人的综合看板结果中不包含本人。 -->
 <div class="modal-overlay" id="synInviteModal" style="display:none">
   <div class="modal" style="width:min(520px,94vw)">
-    <div class="modal-header"><h2>📨 综合看板邀请</h2><button class="modal-close" onclick="closeModal('synInviteModal')">✕</button></div>
+    <div class="modal-header"><h2>综合看板邀请</h2><button class="modal-close" onclick="closeModal('synInviteModal')">✕</button></div>
     <div class="modal-body">
       <div id="syn_invite_list"></div>
       <div style="font-size:11.5px;color:var(--text3);margin-top:8px">确认后您将沿用对应发起人的综合看板配置；拒绝后该发起人的综合看板中不会包含您（其结果保持为空）。</div>
@@ -2647,7 +2647,7 @@ function goLogin(){
      用户对接收到的方案选择「适用」（#129c 单选：同一时间一个方案），并支持退出已选方案（可随时重新选择） -->
 <div class="modal-overlay" id="synMyModal" style="display:none;z-index:110">
   <div class="modal" style="width:480px;max-width:94vw">
-    <div class="modal-header"><h2>🧩 选择综合看板方案</h2><button class="modal-close" onclick="synMyCancel()">✕</button></div>
+    <div class="modal-header"><h2>选择综合看板方案</h2><button class="modal-close" onclick="synMyCancel()">✕</button></div>
     <div class="modal-body" style="padding:12px 16px;gap:10px">
       <div id="synMyList"></div>
       <div style="font-size:11.5px;color:var(--text3);line-height:1.7">
@@ -2667,7 +2667,7 @@ function goLogin(){
      左板块树（看板折叠展开板块级勾选）+ 右追加人员，各带工具条（计数/全选/清空/搜索） -->
 <div class="modal-overlay" id="synConfigModal" style="display:none">
   <div class="modal" style="width:min(1100px,96vw)">
-    <div class="modal-header"><h2 style="white-space:nowrap">⚙️ 综合看板配置 <span id="syn_cfg_dept" style="font-size:13px;color:var(--text2)"></span></h2>
+    <div class="modal-header"><h2 style="white-space:nowrap">综合看板配置 <span id="syn_cfg_dept" style="font-size:13px;color:var(--text2)"></span></h2>
       <button class="modal-close" onclick="closeModal('synConfigModal')">✕</button></div>
     <div class="modal-body" style="padding-top:12px">
       <!-- T-233 方案管理条：多方案持续配置（T-245：取消「外部显示方案」默认设置 ——
@@ -2730,7 +2730,7 @@ function goLogin(){
      结存弹窗在 DOM 中位于看板管理之前 → 同层级时被盖住，表现为「弹窗打开后无法操作」） -->
 <div class="modal-overlay" id="colSealModal" style="display:none;z-index:130">
   <div class="modal" style="width:min(620px,94vw)">
-    <div class="modal-header"><h2 style="white-space:nowrap">📦 结存板块 <span id="col_seal_board" style="font-size:13px;color:var(--text2)"></span></h2>
+    <div class="modal-header"><h2 style="white-space:nowrap">结存板块 <span id="col_seal_board" style="font-size:13px;color:var(--text2)"></span></h2>
       <button class="modal-close" onclick="closeModal('colSealModal')">✕</button></div>
     <div class="modal-body" style="padding-top:12px">
       <div style="border:1px solid var(--border);border-radius:10px;overflow:hidden">
@@ -2754,7 +2754,7 @@ function goLogin(){
 <!-- 新建看板弹窗（#205ad-cis 部门负责人及以上；#206 归属部门必选） -->
 <div class="modal-overlay" id="boardModal" style="display:none">
   <div class="modal" style="width:min(520px,94vw)">
-    <div class="modal-header"><h2>🗂️ 新建看板</h2><button class="modal-close" onclick="closeModal('boardModal')">✕</button></div>
+    <div class="modal-header"><h2>新建看板</h2><button class="modal-close" onclick="closeModal('boardModal')">✕</button></div>
     <div class="modal-body">
       <div class="form-group"><label>看板名称 <span style="color:var(--danger)">*</span></label><input type="text" class="form-input" id="b_name" placeholder="例如：2026 预算执行看板"></div>
       <div class="form-group"><label>归属部门 <span style="color:var(--danger)">*</span></label>
@@ -2865,7 +2865,7 @@ function goLogin(){
              已填内容按周保留（服务端按周存储 + 前端未保存草稿缓存）。 -->
         <div class="wp-box" id="d_wp_box" style="display:none">
           <div class="subtask-head">
-            <span class="subtask-title">📅 每周进展</span>
+            <span class="subtask-title">每周进展</span>
             <span class="subtask-count" id="d_wp_count"></span>
             <span class="wp-hint" id="d_wp_hint">按事项周数逐周登记进展；周数变更后已填内容按周保留</span>
             <!-- T-250b：编辑锁对齐外部目录 —— 进入编辑态立即认领 + 🔒 带人名提示；他人持锁实时可见 -->
@@ -7948,7 +7948,7 @@ function renderBoard(cards,cols,q,colHits,allCols){
     const _lockBy=meta?(meta.locked_by||''):'';
     const _lockDisp=meta?(meta.locked_by_name||meta.locked_by||''):'';
     const _lockTag=(_lockBy&&_lockBy!==ME.username)
-      ?`<span class="lock-tag col-lock-tag" title="${esc(_lockDisp)} 正在编辑该板块">🔒 ${esc(_lockDisp)} 已锁定</span>`
+      ?`<span class="lock-tag col-lock-tag" title="${esc(_lockDisp)} 正在编辑该板块">${esc(_lockDisp)} 已锁定</span>`
       :'';
     // ── 板块行布局（2026-11-04 #55）：与事项行同构 → 字段列纵向对齐 ──
     // 字段：类别 / 负责人 / 创建 / 截止 / 倒计时（板块无周数 → 周数列复用为类别位）
@@ -7985,8 +7985,8 @@ function renderBoard(cards,cols,q,colHits,allCols){
     const _copyPayload=JSON.stringify({col_key:colKey,column_name:k,board_id:boardId,column_id:meta?(meta.column_id||''):'',nature:meta?(meta.nature||'日常'):'日常',year:year,created_at:meta?(meta.created_at||''):''});
     const _colOps=[
       {label:'＋ 新建事项',fn:function(){openNewModal(boardId,colKey);}},
-      {label:pinned?'📌 取消置顶':'📌 置顶',fn:function(){toggleColumnPin(colKey,pinned?0:1);}},
-      {label:'📋 复制',fn:function(){openCopyModal('column',JSON.parse(_copyPayload));}}
+      {label:pinned?'取消置顶':'置顶',fn:function(){toggleColumnPin(colKey,pinned?0:1);}},
+      {label:'复制',fn:function(){openCopyModal('column',JSON.parse(_copyPayload));}}
     ];
     const _colOpsId=rowOpsRegister(_colOps);
     // 板块默认折叠（2026-11-17 #142 用户需求）：选中看板（单选/多选一致）后板块
@@ -8591,7 +8591,7 @@ function renderSortSetBody(){
   const body=document.getElementById('sortSetBody');
   body.innerHTML=['card','col'].map(function(kind){
     const cfg=SORT_CFG[kind];
-    const title=kind==='card'?'📋 事项排序':'🗂️ 板块排序';
+    const title=kind==='card'?'事项排序':'板块排序';
     const rows=SORT_FIELDS.map(function(f){
       const idx=cfg.order.indexOf(f),on=idx>=0,dir=cfg.dir[f]||'asc';
       const enumTip=SORT_ENUM[f]?' title="按枚举值排序：'+Object.keys(SORT_ENUM[f]).join(' → ')+'"':'';
@@ -8914,7 +8914,7 @@ function cardItem(c,seq){
   // 显示口径（2026-11-12）：锁定提示统一显示**姓名**（后端 locked_by_name），姓名为空回退账号
   const lockedDisp=c.locked_by_name||locked||'';
   const lockedByOther=locked&&locked!==ME.username;
-  const lockHtml=lockedByOther?`<span class="lock-tag">🔒 ${esc(lockedDisp)} 已锁定</span>`:'';
+  const lockHtml=lockedByOther?`<span class="lock-tag">${esc(lockedDisp)} 已锁定</span>`:'';
   // 「逾期」标识列已移除（2026-11-13）：释放的 46px 槽位让给标题列（标题 flex:1 自动吸收）
   // 「添加子事项」是行内唯一的子事项入口：原来的「子事项 N」按钮已移除 ——
   // 已有子事项时左侧展开箭头就能看到目录，计数再单独占一个操作位属于重复
@@ -8927,8 +8927,8 @@ function cardItem(c,seq){
   const pinned=isPinned('card',c.card_id);
   // 置顶/复制合并为「操作 ▾」下拉（2026-11-04 #55）：省出的槽位宽度让给标题
   const _cid=c.card_id;
-  const _opsItems=[{label:pinned?'📌 取消置顶':'📌 置顶',fn:function(){toggleCardPin(_cid,pinned?0:1);}}];
-  if(ME.can_edit)_opsItems.push({label:'📋 复制',fn:function(){copyCardFromRow(_cid,'card');}});
+  const _opsItems=[{label:pinned?'取消置顶':'置顶',fn:function(){toggleCardPin(_cid,pinned?0:1);}}];
+  if(ME.can_edit)_opsItems.push({label:'复制',fn:function(){copyCardFromRow(_cid,'card');}});
   if(canAddSub)_opsItems.push({label:'＋ 子事项',fn:function(){openNewSubModal(_cid);}});
   const opsId=rowOpsRegister(_opsItems);
   // 有子事项时给出目录展开箭头
@@ -9049,7 +9049,7 @@ function subNodeHtml(n,level,parentId){
   const _subLocked=n.locked_by;
   const _subLockDisp=n.locked_by_name||_subLocked||'';
   const _subLockHtml=(_subLocked&&_subLocked!==ME.username)
-    ?`<span class="lock-tag" title="${esc(_subLockDisp)} 正在编辑该事项">🔒 ${esc(_subLockDisp)} 已锁定</span>`:'';
+    ?`<span class="lock-tag" title="${esc(_subLockDisp)} 正在编辑该事项">${esc(_subLockDisp)} 已锁定</span>`:'';
   // 本期只支持「主事项 → 子事项」两层：子事项不再渲染自己的子节点（也不给展开箭头）
   const kids=[];
   const open=!!SUBTREE_OPEN[n.card_id];
@@ -9063,8 +9063,8 @@ function subNodeHtml(n,level,parentId){
   // 置顶/复制合并为「操作 ▾」（#55，与主事项行同构）
   const _sid=n.card_id;
   const _spinned=isPinned('card',_sid);
-  const _subOps=[{label:_spinned?'📌 取消置顶':'📌 置顶',fn:function(){toggleCardPin(_sid,_spinned?0:1);}}];
-  if(ME.can_edit)_subOps.push({label:'📋 复制',fn:function(){copyCardFromRow(_sid,'sub');}});
+  const _subOps=[{label:_spinned?'取消置顶':'置顶',fn:function(){toggleCardPin(_sid,_spinned?0:1);}}];
+  if(ME.can_edit)_subOps.push({label:'复制',fn:function(){copyCardFromRow(_sid,'sub');}});
   const _opsId=rowOpsRegister(_subOps);
   return `<div class="sub-node ${n.status==='done'?'done':''}">
     <span class="s-chev leaf">▶</span>
@@ -10082,7 +10082,7 @@ function openColumnModal(){
   releaseEditLock(COLUMN_LOCK_KEY);COLUMN_LOCK_KEY='';   // 新建模式无编辑锁
   COLUMN_MODE='create';COLUMN_EDIT_KEY='';COLUMN_EDIT_BOARD='';YEAR_TOUCHED=false;
   // T-220：标题复位 —— 编辑态曾把标题改为「✏️ 编辑板块」，新建时不重置会残留
-  document.getElementById('c_modal_title').textContent='🗂️ 新建板块';
+  document.getElementById('c_modal_title').textContent='新建板块';
   COL_PARTS=[];          // 新建板块：无参与人
   const boards=ME.boards;
   document.getElementById('c_board').innerHTML=boards.map(b=>`<option value="${b.board_id}"${curBoard===b.board_id?' selected':''}>${esc(b.board_name)}</option>`).join('');
@@ -10158,7 +10158,7 @@ async function openColumnEdit(d,fromDetail){
   // 板块参与人回填（账号数组）
   COL_PARTS=(d.parts||'').split(',').map(function(x){return x.trim();}).filter(Boolean);
   Promise.all([bcLoadAclMembers(), ensureOrgTree(false)]).then(colInitPickers);   // T-191l：member-picker 初始化
-  document.getElementById('c_modal_title').textContent='✏️ 编辑板块';
+  document.getElementById('c_modal_title').textContent='编辑板块';
   document.getElementById('c_submit').textContent='保存';
   // T-191l：编辑态不再显示「保存后板块名称…」提示文案（对齐事项编辑弹窗：无底部 tip）
   const _tip=document.getElementById('c_tip');
@@ -10360,7 +10360,7 @@ function renderColumnDetailOps(lockInfo){
   const parts=[];
   if(lockInfo&&lockInfo.locked_by&&lockInfo.locked_by!==ME.username){
     // 显示口径（2026-11-12）：锁定提示统一显示姓名，姓名为空回退账号
-    parts.push(`<span class="lock-tag">🔒 ${esc(lockInfo.locked_by_name||lockInfo.locked_by)} 已锁定</span>`);
+    parts.push(`<span class="lock-tag">${esc(lockInfo.locked_by_name||lockInfo.locked_by)} 已锁定</span>`);
   }
   // 完成情况按钮（T-191j 界面统一）：与事项预览头部的状态按钮同位同款 ——
   // 弹窗里完成情况的唯一呈现与唯一设置入口（元信息行不再重复展示）。
@@ -10522,7 +10522,7 @@ async function openCopyModal(kind,payload){
   const titleEl=document.getElementById('cp_name_label');
   const tipEl=document.getElementById('cp_tip');
   if(kind==='board'){
-    document.getElementById('cp_title').textContent='📋 复制看板';
+    document.getElementById('cp_title').textContent='复制看板';
     titleEl.textContent='看板名称';
     document.getElementById('cp_name').value=(P.board_name||'')+COPY_SUFFIX;
     // 归属部门选项：与看板管理同一份（架构层级）
@@ -10535,7 +10535,7 @@ async function openCopyModal(kind,payload){
       +'勾选「整套复制」可<b>连带复制该看板下的板块、事项与子事项</b>；不勾选则只复制看板本身。<br>'
       +'归属年份在【板块】层绑定，看板层不设置年份。';
   }else if(kind==='column'){
-    document.getElementById('cp_title').textContent='📋 复制板块';
+    document.getElementById('cp_title').textContent='复制板块';
     titleEl.textContent='板块名称';
     document.getElementById('cp_name').value=(P.column_name||'')+COPY_SUFFIX;
     document.getElementById('cp_created').value=(P.created_at||'').slice(0,10)||cpToday();
@@ -10548,7 +10548,7 @@ async function openCopyModal(kind,payload){
       +'板块配置（负责人/参与人/性质/年份/完成情况/待办清单/说明/截止时间）同步继承。'
       +'评论（历史讨论）与个人级置顶不复制。';
   }else{
-    document.getElementById('cp_title').textContent=(kind==='sub'?'📋 复制子事项':'📋 复制主事项');
+    document.getElementById('cp_title').textContent=(kind==='sub'?'复制子事项':'复制主事项');
     titleEl.textContent='事项标题';
     document.getElementById('cp_name').value=(P.card_name||'')+COPY_SUFFIX;
     document.getElementById('cp_week').value=P.week_no||cpWeekOf();
@@ -11755,7 +11755,7 @@ function wpApplyEditState(){
   const other=badge&&badge.dataset.other==='1';
   if(eb){
     eb.style.display=(WP_STATE.card&&ME.can_edit&&!other)?'':'none';
-    eb.textContent=WP_EDITING?'✅ 完成编辑':'✏️ 编辑';
+    eb.textContent=WP_EDITING?'完成编辑':'编辑';
     eb.style.marginLeft=WP_EDITING?'':'auto';
   }
   if(badge)badge.style.marginLeft=other?'auto':'';
@@ -11766,11 +11766,11 @@ function wpRenderLock(hb,hn){
   if(!badge)return;
   if(hb&&hb!==ME.username){
     badge.hidden=false;badge.dataset.other='1';
-    badge.textContent='🔒 '+(hn||hb)+' 编辑中';
+    badge.textContent=(hn||hb)+' 编辑中';
     badge.title=(hn||hb)+' 正在编辑每周进展';
   }else if(WP_EDITING){
     badge.hidden=false;badge.dataset.other='';
-    badge.textContent='✏️ 编辑中';
+    badge.textContent='编辑中';
     badge.title='您正在编辑每周进展（其他用户此时不可编辑）';
   }else{
     badge.hidden=true;badge.dataset.other='';
@@ -12028,7 +12028,7 @@ function renderDetailOps(c){
   // 显示口径（2026-11-12）：锁定提示统一显示姓名，姓名为空回退账号
   const lockedDisp=c.locked_by_name||c.locked_by||'';
   const parts=[];
-  if(lockedByOther)parts.push(`<span class="lock-tag">🔒 ${esc(lockedDisp)} 已锁定</span>`);
+  if(lockedByOther)parts.push(`<span class="lock-tag">${esc(lockedDisp)} 已锁定</span>`);
   // 状态按钮：弹窗里状态的唯一呈现，也是唯一的状态设置入口
   parts.push(statusPickerHtml(c.status,'d'));
   parts.push(`<button class="btn-primary" style="padding:4px 12px;font-size:12px" onclick="openDetailEdit()" title="打开编辑弹窗">编辑</button>`);
