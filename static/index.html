@@ -17240,6 +17240,7 @@ function _wkValidateRows(){
 }
 function wkSave(){
   var verr=_wkValidateRows();if(verr){toast(verr);return}
+  sgBegin();                                         // T-265e：保存/提交全流程转圈遮罩（防重复交互）
   var ex=document.getElementById('wkExtras');
   api('/api/weekly/save?role='+encodeURIComponent(WK.role||''),{method:'POST',body:JSON.stringify({week:WK.week,content:WK.rows,extras:ex?ex.value:'',report_id:WK.editRid||0})})
     .then(function(r){
@@ -17247,12 +17248,14 @@ function wkSave(){
       WK.baseline=_wkSnap();                         // T-263：保存成功即刷新脏检查基线（行集保留在内存）
       wkReload();
     })
-    .catch(function(e){toast(e.message||'保存失败')});
+    .catch(function(e){toast(e.message||'保存失败')})
+    .then(function(){sgFinish()});
 }
 /* T-265e：提交=先自动保存草稿，再提交转正——提交被拦截（下级未提交/已审核等）时内容不丢，
    已留存在草稿中，可从周报历史继续编辑 */
 function wkSubmit(){
   var verr=_wkValidateRows();if(verr){toast(verr);return}
+  sgBegin();                                         // T-265e：两段式全程遮罩（保存+提交完成才释放）
   var ex=document.getElementById('wkExtras');
   var extras=ex?ex.value:'';
   var doSubmit=function(rid,draftTitle){
@@ -17262,16 +17265,18 @@ function wkSubmit(){
         WK.editRid=0;WK.editTitle='';                // 草稿已转正，退出编辑态
         WK.baseline=_wkSnap();
         wkReload();
+        sgFinish();
       })
       .catch(function(e){
         toast((e.message||'提交失败')+'（内容已自动保存为草稿「'+_wkShortWeek(draftTitle||'')+'」，可从周报历史继续编辑）');
         WK.baseline=_wkSnap();
         wkReload();
+        sgFinish();
       });
   };
   api('/api/weekly/save?role='+encodeURIComponent(WK.role||''),{method:'POST',body:JSON.stringify({week:WK.week,content:WK.rows,extras:extras,report_id:WK.editRid||0})})
     .then(function(sr){doSubmit(sr.report_id,sr.title||'');})
-    .catch(function(e){toast(e.message||'保存失败');});
+    .catch(function(e){toast(e.message||'保存失败');sgFinish();});
 }
 function wkUnreview(acc){
   // T-250e：反审核 → 打回草稿，对方可修改后重新提交
