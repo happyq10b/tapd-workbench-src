@@ -1461,7 +1461,7 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-catwrap.folded .wk-tbl,.wk-catwrap.folded .wk-addline,.wk-catwrap.folded .wk-bgrp{display:none}
 .wk-tbl{width:100%;border-collapse:collapse;font-size:12.5px}
 .wk-tbl th{background:#f4f6fa;color:var(--text2);padding:6px 8px;border:1px solid var(--border);text-align:left;font-weight:600}
-.wk-tbl td{padding:4px 6px;border:1px solid var(--border)}
+.wk-tbl td{padding:4px 6px;border:1px solid var(--border);word-break:break-word}
 .wk-tbl input{width:100%;border:1px solid transparent;background:transparent;padding:4px 6px;font-size:12.5px;color:var(--text);border-radius:4px}
 .wk-tbl input:focus{border-color:#9db8e8;background:#fff;outline:none}
 .wk-tbl textarea{width:100%;border:1px solid transparent;background:transparent;padding:4px 6px;font-size:12.5px;color:var(--text);border-radius:4px;min-height:34px;resize:vertical;font-family:inherit}
@@ -16614,6 +16614,7 @@ function wkLoadPage(){
     WK.baseline=_wkSnap();                         // T-263：装载/回填完成即建立未保存脏检查基线
     wkHistBtns();wkAsmBtns();_wkSrcFilterLabel();   // T-250q/T-250z4：按钮初始可见性同步
     wkApplyColW();                                   // T-263d：撰写页表格列宽自适应/拖拽持久化
+    _wkAutoGrow();                                   // T-265k：textarea 按内容增高
     wkFillWeekSel();                                // T-250z9：周选项填充（动态周数条）
     wkBarBtnsRender(info);                          // T-250z5：拉取/集成动作按钮渲染到周数筛选条右侧
     if(info.ctx&&info.ctx.level>=2)wkChildrenBrief(info);
@@ -16774,9 +16775,9 @@ function wkRowsHtml(){
           return '<span class="wk-chip wk-linkchip" title="打开事项详情（工作台）"><span class="wk-lname wk-jump" style="font-size:11px" onclick="wkOpenCard(\''+wkEsc(id)+'\')">'+wkEsc(nm||'事项')+'</span><span class="wk-chipx" title="移除该链接" onclick="wkDelLinkAt('+e.i+','+ii+')">✕</span></span>';
         }).join(' ')
         +'<span class="wk-chipadd" title="勾选事项链接（可多选）" onclick="wkPickLink('+e.i+')">＋</span>';
-      h+='<tr><td><input value="'+wkEsc(r.board)+'" onchange="wkSetField('+e.i+',\'board\',this.value)"></td>'
-        +'<td><input value="'+wkEsc(r.item)+'" onchange="wkSetField('+e.i+',\'item\',this.value)"></td>'
-        +'<td><textarea onchange="wkSetField('+e.i+',\'progress\',this.value)">'+wkEsc(r.progress)+'</textarea></td>'
+      h+='<tr><td><textarea onchange="wkSetField('+e.i+',\'board\',this.value)" oninput="this.style.height=\'auto\';this.style.height=Math.min(Math.max(this.scrollHeight,34),400)+\'px\'">'+wkEsc(r.board)+'</textarea></td>'
+        +'<td><textarea onchange="wkSetField('+e.i+',\'item\',this.value)" oninput="this.style.height=\'auto\';this.style.height=Math.min(Math.max(this.scrollHeight,34),400)+\'px\'">'+wkEsc(r.item)+'</textarea></td>'
+        +'<td><textarea onchange="wkSetField('+e.i+',\'progress\',this.value)" oninput="this.style.height=\'auto\';this.style.height=Math.min(Math.max(this.scrollHeight,34),400)+\'px\'">'+wkEsc(r.progress)+'</textarea></td>'
         +'<td>'+srcCell+'</td>'
         +'<td>'+linkCell+'</td>'
         +'<td><span class="wk-rowdel" title="删除此行（可撤回）" onclick="wkDelRow('+e.i+')">✕</span></td></tr>';
@@ -17116,7 +17117,14 @@ function wkApplyColW(){
     hkColSetup(t,2,true);
   });
 }
-function wkRefreshRows(){var el=document.getElementById('wkRows');if(el)el.innerHTML=wkRowsHtml();wkApplyColW();wkAsmBtns();_wkSrcFilterLabel()}
+/* T-265k：textarea 按内容自动增高（渲染后与输入时），上限 400px 防极端炸高 */
+function _wkAutoGrow(){
+  [].slice.call(document.querySelectorAll('#wkRows textarea')).forEach(function(t){
+    t.style.height='auto';
+    t.style.height=Math.min(Math.max(t.scrollHeight,34),400)+'px';
+  });
+}
+function wkRefreshRows(){var el=document.getElementById('wkRows');if(el)el.innerHTML=wkRowsHtml();wkApplyColW();_wkAutoGrow();wkAsmBtns();_wkSrcFilterLabel()}
 /* ---------- 行级撤回/前进（T-250i）----------
    全量快照栈：每次行级变更（改单元格/加行/删行/拉取覆盖）前压入当前行集快照（上限 50 步），
    撤回/前进 = 弹栈整集恢复 —— 行序、跨类别行与索引天然一致；
@@ -17641,7 +17649,7 @@ function hkColSetup(tbl,flexIdx,auto){
     var tds=tr.children;
     if(tds[0]&&tds[0].colSpan>1)return;                    // 分段/空态行不参与测量
     for(var i=0;i<ths.length&&i<tds.length;i++){
-      var inp=tds[i].querySelector('input');
+      var inp=tds[i].querySelector('input,textarea');
       cols[i].push(inp?String(inp.value):(tds[i].textContent||'').replace(/\s+/g,' ').trim());
     }
   });
