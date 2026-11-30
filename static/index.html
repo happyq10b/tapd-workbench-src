@@ -16560,7 +16560,8 @@ function wkFlowBar(info){
     h+='<span class="'+cls+'"'+attr+'>'+label+'</span><span class="wk-flow-arrow">→</span>';
   });
   h+='<span class="wk-flow-node end">归档</span>';
-  h+='</div>';
+  h+='</div>';                                   // 闭合 .wk-flow
+  h+='</div>';                                   // T-250z6：闭合 .wk-flowbox（此前缺失导致后续卡片嵌进周报集成卡）
   return h;
 }
 /* T-250z3：上推解锁提示（挪至周报集成卡片最底部；删除代填报说明） */
