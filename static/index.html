@@ -15198,7 +15198,7 @@ function syncColLockTag(colKey,info){
 function connectWS(){
   const wsBase=window.__IS_FILE__?'ws://127.0.0.1:8000':((location.protocol==='https:'?'wss://':'ws://')+location.host);
   const ws=new WebSocket(wsBase+'/ws?token='+encodeURIComponent(TOKEN));
-  ws.onmessage=e=>{const m=JSON.parse(e.data);
+  ws.onmessage=e=>{if(e.data==='pong')return;const m=JSON.parse(e.data);
     if(m.type==='force_logout'){toast('账号已在其他设备登录，本机已下线');goLogin();return}
     if(m.type==='edit_lock'&&m.key&&m.key.indexOf('org:')===0){
       // T-0184：架构节点编辑锁变化 → 架构管理弹窗开着时实时刷新行内 🔒 提示
@@ -16608,16 +16608,25 @@ function wkYearChange(){
   if(!ysel||!sel)return;
   var y=ysel.value, wks=_wkYearWeeks(y);
   var wk=wks[0];
+  var proceed=function(){
+    sel.options.length=0;
+    wks.forEach(function(lab){
+      var o=document.createElement('option');o.value=lab;o.textContent=_wkShortWeek(lab);sel.appendChild(o);
+    });
+    sel.value=WK.week;
+    wkLoadPage();
+  };
   if(wk&&wk!==WK.week){
-    if(_wkDirty()&&!confirm('切换周期将丢弃撰写页未保存内容，确定？')){ysel.value=WK.week.slice(0,4);return;}
-    WK.week=wk;WK.rows=[];WK.editRid=0;WK.editTitle='';
+    var apply=function(){WK.week=wk;WK.rows=[];WK.editRid=0;WK.editTitle='';proceed();};
+    if(_wkDirty()){
+      ysel.value=WK.week.slice(0,4);   // 先还原年份显示，确认后再切
+      wxConfirm('切换周期','撰写页有未保存内容，切换将丢弃，确定切换？',function(){ysel.value=y;apply();},{danger:true,okText:'丢弃并切换'});
+      return;
+    }
+    apply();
+    return;
   }
-  sel.options.length=0;
-  wks.forEach(function(lab){
-    var o=document.createElement('option');o.value=lab;o.textContent=_wkShortWeek(lab);sel.appendChild(o);
-  });
-  sel.value=WK.week;
-  wkLoadPage();
+  proceed();
 }
 function openWeekly(){
   // T-250l/z9：周报工作台装载（周数条随 wkFillHtml 渲染，选项在渲染后填充）
@@ -16638,7 +16647,18 @@ function wkShow(v){
   if(v==='his')openWeeklyHist();else wkLoadPage();
 }
 function closeWeekly(){switchPage('workbench')}   // T-250c：✕ = 回到事项工作台页签
-function wkReload(){var w=document.getElementById('wkWeek').value;if(w!==WK.week){if(_wkDirty()&&!confirm('换周将丢弃撰写页未保存内容，确定？')){document.getElementById('wkWeek').value=WK.week;return;}WK.rows=[];WK.editRid=0;}WK.week=w;wkLoadPage()}   // 换周清空行集（防跨周串行）
+function wkReload(){
+  var w=document.getElementById('wkWeek').value;
+  if(w!==WK.week&&_wkDirty()){
+    document.getElementById('wkWeek').value=WK.week;   // 先还原周显示，确认后再切
+    wxConfirm('切换周数','撰写页有未保存内容，切换将丢弃，确定切换？',function(){
+      document.getElementById('wkWeek').value=w;WK.rows=[];WK.editRid=0;WK.week=w;wkLoadPage();
+    },{danger:true,okText:'丢弃并切换'});
+    return;
+  }
+  if(w!==WK.week){WK.rows=[];WK.editRid=0;}
+  WK.week=w;wkLoadPage();
+}   // 换周清空行集（防跨周串行）
 function _wkSnap(){var ex=document.getElementById('wkExtras');return JSON.stringify(WK.rows)+'|'+(ex?ex.value:'');}   // T-263 脏检查快照（行集+附加说明）
 function _wkDirty(){return WK_VIEW==='int'&&WK.baseline!==null&&_wkSnap()!==WK.baseline;}
 function _wkDiscard(){WK.rows=[];WK.editRid=0;WK.editTitle='';WK.baseline=null;wkHistReset();}
@@ -16684,6 +16704,24 @@ function wxConfirm(title,msg,onOk,opts){
   m.addEventListener('click',function(e){if(e.target===m)close();});
   m.querySelector('[data-act=cancel]').onclick=close;
   m.querySelector('[data-act=ok]').onclick=function(){close();if(onOk)onOk();};
+}
+function wxPrompt(title,msg,onOk,opts){
+  opts=opts||{};
+  var m=document.createElement('div');m.className='wx-dialog-mask';
+  m.innerHTML='<div class="wx-dialog"><h3>'+wkEsc(title||'输入')+'</h3><p>'+wkEsc(msg||'')+'</p>'
+    +'<input class="wk-week" style="width:100%;margin-bottom:16px" placeholder="'+wkEsc(opts.placeholder||'')+'">'
+    +'<div class="wx-dialog-foot"><button class="wk-btn" data-act="cancel">取消</button>'
+    +'<button class="wk-btn p" data-act="ok">'+wkEsc(opts.okText||'确定')+'</button></div></div>';
+  document.body.appendChild(m);
+  var close=function(){m.remove();document.removeEventListener('keydown',onKey);};
+  var onKey=function(e){if(e.key==='Escape')close();};
+  document.addEventListener('keydown',onKey);
+  m.addEventListener('click',function(e){if(e.target===m)close();});
+  var inp=m.querySelector('input');
+  setTimeout(function(){if(inp)inp.focus();},60);
+  if(inp)inp.addEventListener('keydown',function(e){if(e.key==='Enter')m.querySelector('[data-act=ok]').click();});
+  m.querySelector('[data-act=cancel]').onclick=close;
+  m.querySelector('[data-act=ok]').onclick=function(){var v=inp?inp.value:'';close();if(onOk)onOk(v);};
 }
 function wxMenuToggle(ev,btn){
   if(ev)ev.stopPropagation();
@@ -16762,10 +16800,11 @@ function wkEditBanner(info){
 }
 /* T-263：中心文书一键归档当周（归档后全链路只读，不可逆操作需确认） */
 function wkArchiveWeek(){
-  if(!confirm('确定一键归档 '+WK.week+' 的全部周报？\n归档后全周所有人的周报仅可查看，不能再保存/提交/审核/打回/反审核。'))return;
-  api('/api/weekly/archive',{method:'POST',body:JSON.stringify({week:WK.week,role:WK.role||''})})
-    .then(function(){toast('已归档 '+WK.week+'（全链路只读）');wkReload()})
-    .catch(function(e){toast(e.message||'归档失败')});
+  wxConfirm('一键归档','确定归档 '+WK.week+' 的全部周报？\n归档后全周所有人的周报仅可查看，不能再保存/提交/审核/打回/反审核。',function(){
+    api('/api/weekly/archive',{method:'POST',body:JSON.stringify({week:WK.week,role:WK.role||''})})
+      .then(function(){toast('已归档 '+WK.week+'（全链路只读）');wkReload()})
+      .catch(function(e){toast(e.message||'归档失败')});
+  },{danger:true,okText:'归档'});
 }
 function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——由 wkLoadPage 拼装）；T-250x：上级视图拆两部分
   var h='';
@@ -17116,16 +17155,19 @@ function wkAssemble(){
     WK.rows.forEach(function(x){if(_wkIsAsmRow(x))have[x.src_name]=(have[x.src_name]||0)+1;});
     if(!WK.rows.length&&(WK.info&&WK.info.items||[]).length)(WK.info.items).forEach(function(x){if(x.src_name)have[x.src_name]=(have[x.src_name]||0)+1;});
     var dup=r.sources.filter(function(s){return have[s.name];}).map(function(s){return s.name+'（已有 '+have[s.name]+' 行）';});
-    if(dup.length&&!confirm('以下人员的集成数据已存在：'+dup.join('、')+'。\n确认后其内容将被最新周报覆盖更新（未勾选人员不受影响）'))return;
-    wkPushHist();
-    var selNames={};r.sources.forEach(function(s){selNames[s.name]=1;});
-    WK.rows=WK.rows.filter(function(x){return !(x._grp==='a1'&&selNames[x.src_name]);})       // 清 a1 组已勾选下级的旧行
-      .concat(r.rows.map(function(x){x._grp='a1';return x;}));
-    _wkMergeCardNames(r.rows);                     // T-250u：链接名称兜底（含不可见卡）
-    _wkAsmClearSel();                              // 清空勾选框
-    wkRefreshRows();_wkAsmScroll();
-    toast('已集成 '+r.sources.length+' 名下级的 '+r.rows.length+' 行周报（'+r.sources.map(function(s){return s.name+' '+s.rows+'行';}).join('、')+'）'+(dup.length?'，重复人员已覆盖更新':'')
-      +(r.pend.length?('；未提交：'+r.pend.join('、')):''));
+    var doApply=function(){
+      wkPushHist();
+      var selNames={};r.sources.forEach(function(s){selNames[s.name]=1;});
+      WK.rows=WK.rows.filter(function(x){return !(x._grp==='a1'&&selNames[x.src_name]);})       // 清 a1 组已勾选下级的旧行
+        .concat(r.rows.map(function(x){x._grp='a1';return x;}));
+      _wkMergeCardNames(r.rows);                     // T-250u：链接名称兜底（含不可见卡）
+      _wkAsmClearSel();                              // 清空勾选框
+      wkRefreshRows();_wkAsmScroll();
+      toast('已集成 '+r.sources.length+' 名下级的 '+r.rows.length+' 行周报（'+r.sources.map(function(s){return s.name+' '+s.rows+'行';}).join('、')+'）'+(dup.length?'，重复人员已覆盖更新':'')
+        +(r.pend.length?('；未提交：'+r.pend.join('、')):''));
+    };
+    if(dup.length){wxConfirm('覆盖集成确认','以下人员的集成数据已存在：'+dup.join('、')+'。\n确认后其内容将被最新周报覆盖更新（未勾选人员不受影响）',doApply,{danger:true,okText:'覆盖更新'});return}
+    doApply();
   }).catch(function(e){toast(e.message||'集成失败')});
 }
 /* 追加集成：勾选下级 → 纯追加（组 a2），不覆盖任何已有内容；来源中已有该人员时先确认 */
@@ -17146,21 +17188,23 @@ function wkAssembleAppend(){
 function wkAsmClear(){
   var n=WK.rows.filter(_wkIsAsmRow).length;
   if(!n){toast('当前表格中没有集成数据');return}
-  if(!confirm('确定清空全部集成数据（共 '+n+' 行）？\n本级行与拉取行保留；可用撤回恢复。'))return;
-  wkPushHist();
-  WK.rows=WK.rows.filter(function(x){return !_wkIsAsmRow(x)});
-  wkRefreshRows();
-  toast('已清空 '+n+' 行集成数据（可撤回）');
+  wxConfirm('清空集成','确定清空全部集成数据（共 '+n+' 行）？\n本级行与拉取行保留；可用撤回恢复。',function(){
+    wkPushHist();
+    WK.rows=WK.rows.filter(function(x){return !_wkIsAsmRow(x)});
+    wkRefreshRows();
+    toast('已清空 '+n+' 行集成数据（可撤回）');
+  },{danger:true,okText:'清空'});
 }
 /* T-250s：剔除拉取——仅移除拉取产生的行（来源=本人），集成数据与本级行保留 */
 function wkAsmClearPull(){
   var n=WK.rows.filter(_wkIsPullRow).length;
   if(!n){toast('当前表格中没有拉取产生的数据');return}
-  if(!confirm('确定剔除全部拉取数据（共 '+n+' 行）？\n集成数据与本级行保留；可用撤回恢复。'))return;
-  wkPushHist();
-  WK.rows=WK.rows.filter(function(x){return !_wkIsPullRow(x)});
-  wkRefreshRows();
-  toast('已剔除 '+n+' 行拉取数据（可撤回）');
+  wxConfirm('剔除拉取','确定剔除全部拉取数据（共 '+n+' 行）？\n集成数据与本级行保留；可用撤回恢复。',function(){
+    wkPushHist();
+    WK.rows=WK.rows.filter(function(x){return !_wkIsPullRow(x)});
+    wkRefreshRows();
+    toast('已剔除 '+n+' 行拉取数据（可撤回）');
+  },{danger:true,okText:'剔除'});
 }
 /* 剔除集成：从当前表格移除该人员的全部集成行（可撤回） */
 function wkAsmRemove(acc){
@@ -17245,18 +17289,21 @@ function wkPull(scope){
   var label=scope==='board'?'追加拉取':'拉取事项';
   api('/api/weekly/pull?week='+encodeURIComponent(WK.week)+'&scope='+scope).then(function(r){
     if(!r.rows.length){toast('所选周没有可'+label+'的板块事项');return}
-    if(WK.rows.length&&!confirm('即将覆盖当前数据：将替换「'+label+'」的结果（其余内容保留）。\n确认覆盖？'))return;
-    wkPushHist();
-    // 与另一拉取组去重：已在对方结果中的事项不再重复写入（互不修改对方数据）
-    var other=grp==='p1'?'p2':'p1', otherIds={};
-    WK.rows.forEach(function(x){ if(x._grp===other&&x.src_card)String(x.src_card).split(';').forEach(function(id){if(id)otherIds[id]=1;}); });
-    var fresh=r.rows.filter(function(x){ return !(x.src_card&&otherIds[String(x.src_card).split(';')[0]]); })
-                    .map(function(x){ x._grp=grp; return x; });
-    if(!fresh.length){toast('本次'+label+'的事项均已在另一拉取结果中，未产生新数据');return}
-    WK.rows=WK.rows.filter(function(x){return x._grp!==grp}).concat(fresh);   // 仅替换本组行
-    _wkMergeCardNames(fresh);                      // T-250u：链接名称兜底（含不可见卡）
-    wkRefreshRows();_wkAsmScroll();
-    toast('「'+label+'」已覆盖为 '+fresh.length+' 行（快照副本，不回写工作台）');
+    var doApply=function(){
+      wkPushHist();
+      // 与另一拉取组去重：已在对方结果中的事项不再重复写入（互不修改对方数据）
+      var other=grp==='p1'?'p2':'p1', otherIds={};
+      WK.rows.forEach(function(x){ if(x._grp===other&&x.src_card)String(x.src_card).split(';').forEach(function(id){if(id)otherIds[id]=1;}); });
+      var fresh=r.rows.filter(function(x){ return !(x.src_card&&otherIds[String(x.src_card).split(';')[0]]); })
+                      .map(function(x){ x._grp=grp; return x; });
+      if(!fresh.length){toast('本次'+label+'的事项均已在另一拉取结果中，未产生新数据');return}
+      WK.rows=WK.rows.filter(function(x){return x._grp!==grp}).concat(fresh);   // 仅替换本组行
+      _wkMergeCardNames(fresh);                      // T-250u：链接名称兜底（含不可见卡）
+      wkRefreshRows();_wkAsmScroll();
+      toast('「'+label+'」已覆盖为 '+fresh.length+' 行（快照副本，不回写工作台）');
+    };
+    if(WK.rows.length){wxConfirm('覆盖确认','即将覆盖当前数据：将替换「'+label+'」的结果（其余内容保留）。\n确认覆盖？',doApply,{danger:true,okText:'覆盖'});return}
+    doApply();
   }).catch(function(e){toast(e.message||'拉取失败')});
 }
 function wkChildrenBrief(info){
@@ -17367,11 +17414,11 @@ function wkSubmit(){
 }
 function wkUnreview(acc){
   // T-250e：反审核 → 打回草稿，对方可修改后重新提交
-  var cmt=prompt('反审核说明（可空，将随打回通知对方）：','');
-  if(cmt===null)return;
-  api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:WK.week,target:acc,action:'unreview',comment:cmt})})
-    .then(function(){toast('已反审核并打回，对方可修改后重新提交');wkReload()})
-    .catch(function(e){toast(e.message||'操作失败')});
+  wxPrompt('反审核','反审核说明（可空，将随打回通知对方）：',function(cmt){
+    api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:WK.week,target:acc,action:'unreview',comment:cmt})})
+      .then(function(){toast('已反审核并打回，对方可修改后重新提交');wkReload()})
+      .catch(function(e){toast(e.message||'操作失败')});
+  },{okText:'反审核'});
 }
 function wkReview(acc,action){
   var c=document.getElementById('wkc_'+acc);
@@ -17431,9 +17478,16 @@ function wkBarBtnsRender(info){
 function wkSetRole(rk){
   if(WK.role===rk)return;
   if(WK_VIEW==='his'){WK.role=rk;openWeeklyHist();return;}   // T-263：历史页链条点击=切换角色隔离视角
-  if(_wkDirty()&&!confirm('当前撰写内容未保存，切换角色将丢弃，确定切换？'))return;
+  if(_wkDirty()){
+    wxConfirm('切换角色','当前撰写内容未保存，切换角色将丢弃，确定切换？',function(){
+      WK.role=rk;
+      _wkDiscard();                              // T-263：切换视角重建编辑区（草稿从历史回填）
+      wkLoadPage();
+    },{danger:true,okText:'丢弃并切换'});
+    return;
+  }
   WK.role=rk;
-  _wkDiscard();                                  // T-263：切换视角重建编辑区（草稿从历史回填）
+  _wkDiscard();
   wkLoadPage();
 }
 /* ---------- 待办（T-250j2：单页整合——去填报/去审核改为页内锚点滚动） ---------- */
@@ -17664,7 +17718,13 @@ function _hkItemsTable(items,rep,flows){
 /* T-263：从周报历史回填草稿到撰写页（未保存内容先确认）；周数筛选同步切到草稿所属周，
    保证「保存/提交」的 week 与草稿一致（否则被后端「周数不匹配」拦截） */
 function wkEditDraft(rid){
-  if(typeof _wkDirty==='function'&&_wkDirty()&&!confirm('撰写页有未保存内容，回填草稿将覆盖，确定继续？'))return;
+  if(typeof _wkDirty==='function'&&_wkDirty()){
+    wxConfirm('回填草稿','撰写页有未保存内容，回填草稿将覆盖，确定继续？',function(){_wkEditDraftGo(rid);},{danger:true,okText:'覆盖并回填'});
+    return;
+  }
+  _wkEditDraftGo(rid);
+}
+function _wkEditDraftGo(rid){
   api('/api/weekly/items?report_id='+rid).then(function(r){
     var rep=r.report||{};
     WK.pendingBackfill={rid:rid,title:rep.title||'',extras:rep.extras||'',rows:(r.items||[]).map(_wkItemRow)};
@@ -17675,10 +17735,12 @@ function wkEditDraft(rid){
 }
 /* T-263：删除本人草稿/打回行 */
 function wkHistDelDraft(rid,label){
-  if(!confirm('确定删除「'+(label||'该草稿')+'」？删除后不可恢复。'))return;
-  api('/api/weekly/draft/delete',{method:'POST',body:JSON.stringify({report_id:rid})})
-    .then(function(){toast('已删除');openWeeklyHist()})
-    .catch(function(e){toast(e.message||'删除失败')});
+  /* T-266：延迟执行型撤销——5 秒内点「撤销」则不删，落库前数据原样保留 */
+  wxUndoToast('将删除「'+_wkShortWeek(label||'该草稿')+'」',function(){
+    api('/api/weekly/draft/delete',{method:'POST',body:JSON.stringify({report_id:rid})})
+      .then(function(){toast('已删除');openWeeklyHist()})
+      .catch(function(e){toast(e.message||'删除失败')});
+  });
 }
 /* T-263：历史页内审核下级周报（通过/打回） */
 function hkReview(rid,action){
@@ -17694,21 +17756,22 @@ function hkReview(rid,action){
 function wkHistUnreview(rid){
   var x=(WK_H.children||[]).find(function(c){return c.id===rid;});
   if(!x)return;
-  var cmt=prompt('反审核说明（可空，将随打回通知对方）：','');
-  if(cmt===null)return;
-  api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:x.week,target:x.username,action:'unreview',comment:cmt})})
-    .then(function(){toast('已反审核并打回');openWeeklyHist()})
-    .catch(function(e){toast(e.message||'操作失败')});
+  wxPrompt('反审核','反审核说明（可空，将随打回通知对方）：',function(cmt){
+    api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:x.week,target:x.username,action:'unreview',comment:cmt})})
+      .then(function(){toast('已反审核并打回');openWeeklyHist()})
+      .catch(function(e){toast(e.message||'操作失败')});
+  },{okText:'反审核'});
 }
 /* T-262：admin 删除历史周报（连同内容行与审核留痕，不可恢复） */
 function hkDel(rid,label){
-  if(!confirm('确定删除'+(label||'该条')+'的历史周报？\n将连同周报内容与审核留痕一并删除，不可恢复。'))return;
-  api('/api/weekly/history/delete',{method:'POST',body:JSON.stringify({report_id:rid})})
-    .then(function(){
-      toast('已删除该条历史周报');
-      if(typeof openWeeklyHist==='function')openWeeklyHist();
-    })
-    .catch(function(e){toast(e.message||'删除失败')});
+  wxUndoToast('将删除'+(label||'该条')+'的历史周报（连同内容与审核留痕）',function(){
+    api('/api/weekly/history/delete',{method:'POST',body:JSON.stringify({report_id:rid})})
+      .then(function(){
+        toast('已删除该条历史周报');
+        if(typeof openWeeklyHist==='function')openWeeklyHist();
+      })
+      .catch(function(e){toast(e.message||'删除失败')});
+  });
 }
 /* T-262/T-263d：列宽拖拽通用化——历史页与撰写页表格共用。
    key=localStorage 存储键；flexIdx=自适应列（不设宽，吸收剩余空间）；auto=无已存宽度时按内容自适应。
