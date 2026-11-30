@@ -16508,6 +16508,11 @@ function wkFillWeekSel(){
       var o=document.createElement('option');o.value=lab;o.textContent=lab;sel.appendChild(o);
     });
   }
+  // T-263b：草稿回填可能切到近 6 周之外的历史周——选项缺失时补插，保证下拉框与 WK.week 一致
+  if(WK.week&&![].some.call(sel.options,function(o){return o.value===WK.week;})){
+    var o=document.createElement('option');o.value=WK.week;o.textContent=WK.week;
+    sel.insertBefore(o,sel.firstChild);
+  }
   if(WK.week&&[].some.call(sel.options,function(o){return o.value===WK.week;}))sel.value=WK.week;
 }
 function openWeekly(){
@@ -17432,12 +17437,14 @@ function _hkItemsTable(items,rep,flows){
   return '<table class="wk-tbl"><tr><th style="width:104px">类别</th><th style="width:128px">板块</th><th style="width:168px">事项</th><th>每周进展</th><th style="width:86px">来源</th><th style="width:158px">事项链接</th></tr>'+its+'</table>'
     +(fl?'<div style="margin-top:8px"><b>审核留痕：</b>'+fl+'</div>':'');
 }
-/* T-263：从周报历史回填草稿到撰写页（未保存内容先确认） */
+/* T-263：从周报历史回填草稿到撰写页（未保存内容先确认）；周数筛选同步切到草稿所属周，
+   保证「保存/提交」的 week 与草稿一致（否则被后端「周数不匹配」拦截） */
 function wkEditDraft(rid){
   if(typeof _wkDirty==='function'&&_wkDirty()&&!confirm('撰写页有未保存内容，回填草稿将覆盖，确定继续？'))return;
   api('/api/weekly/items?report_id='+rid).then(function(r){
     var rep=r.report||{};
     WK.pendingBackfill={rid:rid,title:rep.title||'',extras:rep.extras||'',rows:(r.items||[]).map(_wkItemRow)};
+    if(rep.week&&rep.week!==WK.week)WK.week=rep.week;      // 同步到草稿所属周
     if(WK_VIEW!=='int'){WK.rows=[];wkShow('int');}
     else wkLoadPage();
   }).catch(function(e){toast(e.message||'读取失败')});
