@@ -16745,7 +16745,7 @@ function wkRowsHtml(){
     var folded=!!WK.fold[cat];   // T-250p：类别折叠态（重渲染保留）
     h+='<div class="wk-catwrap'+(folded?' folded':'')+'">'
       +'<div class="wk-cat" onclick="wkToggleCat(\''+cat+'\')" title="点击折叠 / 展开该类别"><span class="wk-foldico">'+(folded?'▸':'▾')+'</span>'+wkEsc(cat)+(folded?'　·　'+(cats[cat]||[]).length+' 行（已折叠）':'')+'</div>'
-      +'<table class="wk-tbl" data-wkcat="'+wkEsc(cat)+'"><tr><th style="width:14%">板块</th><th style="width:22%">事项</th><th>每周进展</th><th style="width:110px">来源</th><th style="width:150px">事项链接</th><th style="width:44px">删除</th></tr>';
+      +'<table class="wk-tbl" data-wkcat="'+wkEsc(cat)+'"><tr><th data-fld="board" style="width:14%">板块</th><th data-fld="item" style="width:22%">事项</th><th data-fld="progress">每周进展</th><th data-fld="src" style="width:110px">来源</th><th data-fld="link" style="width:150px">事项链接</th><th data-fld="del" style="width:44px">删除</th></tr>';
     /* 类别内分段：本级手工 → 拉取 → 集成（无该段行则不显示段标题） */
     var segs=[['本级手工',function(x){return !_wkIsPullRow(x)&&!_wkIsAsmRow(x);}],
               ['拉取',_wkIsPullRow],
@@ -17110,7 +17110,7 @@ function wkSetField(i,f,v){
 /* T-263d：撰写页表格列宽（策略与历史页一致：进入先按内容自适应，拖拽后按内容签名持久化） */
 function wkApplyColW(){
   [].slice.call(document.querySelectorAll('#wkRows table[data-wkcat]')).forEach(function(t){
-    hkColSetup(t,'wkFillColW:'+t.getAttribute('data-wkcat'),2,true);
+    hkColSetup(t,2,true);
   });
 }
 function wkRefreshRows(){var el=document.getElementById('wkRows');if(el)el.innerHTML=wkRowsHtml();wkApplyColW();wkAsmBtns();_wkSrcFilterLabel()}
@@ -17526,7 +17526,7 @@ function hkOwnView(gid,rid){
   el.innerHTML='<div class="wk-hint" style="padding:8px">加载中…</div>';
   api('/api/weekly/items?report_id='+rid).then(function(r){
     el.innerHTML='<div class="wk-view">'+_hkItemsTable(r.items,r.report,r.flows)+(r.report.extras?'<div style="margin-top:6px"><b>附加说明：</b>'+wkEsc(r.report.extras)+'</div>':'')+'</div>';
-    hkColSetup(el.querySelector('table'),'wkHistColW',3,true);
+    hkColSetup(el.querySelector('table'),3,true);
   }).catch(function(e){el.innerHTML='<div class="wk-view">'+wkEsc(e.message||'读取失败')+'</div>'});
 }
 /* T-263：展开下级周报（正式件）——submitted 行带 通过/打回 操作 */
@@ -17543,7 +17543,7 @@ function hkChildView(gid,rid){
         +'<button class="wk-btn p" onclick="hkReview('+rid+',\'approve\')">✔ 通过</button>'
         +'<button class="wk-btn d" onclick="hkReview('+rid+',\'reject\')">↩ 打回</button></div>':'')
       +'</div>';
-    hkColSetup(el.querySelector('table'),'wkHistColW',3,true);
+    hkColSetup(el.querySelector('table'),3,true);
   }).catch(function(e){el.innerHTML='<div class="wk-view">'+wkEsc(e.message||'查看失败')+'</div>'});
 }
 function _hkItemsTable(items,rep,flows){
@@ -17562,7 +17562,7 @@ function _hkItemsTable(items,rep,flows){
     .map(function(f){return '<div class="wk-hint">'+wkEsc(f.created_at)+' · '+wkEsc(f.reviewer)+' · '
       +({approve:'审核通过',reject:'打回',unreview:'反审核打回'}[f.action]||f.action)
       +(f.comment?'（'+wkEsc(f.comment)+'）':'')+'</div>';}).join('');
-  return '<table class="wk-tbl"><tr><th style="width:104px">类别</th><th style="width:128px">板块</th><th style="width:168px">事项</th><th>每周进展</th><th style="width:86px">来源</th><th style="width:158px">事项链接</th></tr>'+its+'</table>'
+  return '<table class="wk-tbl"><tr><th data-fld="cat" style="width:104px">类别</th><th data-fld="board" style="width:128px">板块</th><th data-fld="item" style="width:168px">事项</th><th data-fld="progress">每周进展</th><th data-fld="src" style="width:86px">来源</th><th data-fld="link" style="width:158px">事项链接</th></tr>'+its+'</table>'
     +(fl?'<div style="margin-top:8px"><b>审核留痕：</b>'+fl+'</div>':'');
 }
 /* T-263：从周报历史回填草稿到撰写页（未保存内容先确认）；周数筛选同步切到草稿所属周，
@@ -17623,7 +17623,11 @@ function _hkMeasure(txt,font){
   _hkMctx.font=font||'12.5px "Microsoft YaHei",system-ui,sans-serif';
   return _hkMctx.measureText(txt||'').width;
 }
-function hkColSetup(tbl,key,flexIdx,auto){
+/* T-265h：列宽全局联动——按字段（data-fld）存取统一映射 wkColWGlobal，
+   任意表格拖某字段列宽 → 同页所有同字段列实时同步 + 持久化；无全局宽度的字段走内容自适应 */
+function _wkColWRead(){try{var v=JSON.parse(localStorage.getItem('wkColWGlobal')||'{}');return v&&typeof v==='object'?v:{}}catch(e){return{}}}
+function _wkColWWrite(g){try{localStorage.setItem('wkColWGlobal',JSON.stringify(g))}catch(e){}}
+function hkColSetup(tbl,flexIdx,auto){
   if(!tbl)return;
   flexIdx=(flexIdx===undefined)?-1:flexIdx;
   tbl.classList.add('colrs');
@@ -17638,31 +17642,33 @@ function hkColSetup(tbl,key,flexIdx,auto){
       cols[i].push(inp?String(inp.value):(tds[i].textContent||'').replace(/\s+/g,' ').trim());
     }
   });
-  var sig=key+':'+cols.map(function(a){var s=a.join('\u0001');return s.length+':'+s.slice(0,240);}).join('|');
-  var saved=null;
-  try{saved=JSON.parse(localStorage.getItem(key)||'null');}catch(e){}
-  var useSaved=!!(saved&&saved.sig===sig&&saved.w);
+  var saved=_wkColWRead();
   ths.forEach(function(th,i){
-    if(useSaved){if(saved.w[i])th.style.width=saved.w[i]+'px';}
+    var fld=th.getAttribute('data-fld')||('');
+    if(fld&&saved[fld]){th.style.width=saved[fld]+'px';}
     else if(auto&&i!==flexIdx){
       var mx=0;
       cols[i].forEach(function(t){var w=_hkMeasure(t);if(w>mx)mx=w;});
       var hw=_hkMeasure((th.textContent||'').trim(),'bold 12.5px "Microsoft YaHei",system-ui,sans-serif');
       th.style.width=Math.min(Math.max(Math.ceil(Math.max(mx,hw))+24,56),460)+'px';
     }
-    var h=document.createElement('span');h.className='col-rs';h.title='拖动调整列宽';
+    if(!fld)return;                                        // 无字段标识的列不参与全局联动
+    var h=document.createElement('span');h.className='col-rs';h.title='拖动调整列宽（同名列表全局同步）';
     h.addEventListener('mousedown',function(ev){
       ev.preventDefault();ev.stopPropagation();
       var x0=ev.clientX,w0=th.getBoundingClientRect().width;
-      function mv(e){th.style.width=Math.max(46,w0+e.clientX-x0)+'px';}
+      var same=[];                                         // 同字段的其他列（实时联动）
+      [].slice.call(document.querySelectorAll('th[data-fld="'+fld+'"]')).forEach(function(o){if(o!==th)same.push(o);});
+      function mv(e){
+        var w=Math.max(46,w0+e.clientX-x0);
+        th.style.width=w+'px';
+        same.forEach(function(o){o.style.width=w+'px';});  // 拖拽中实时同步
+      }
       function up(){
         document.removeEventListener('mousemove',mv);document.removeEventListener('mouseup',up);
-        try{
-          var cur=null;
-          try{cur=JSON.parse(localStorage.getItem(key)||'null');}catch(e){}
-          var w=ths.map(function(t){return Math.round(t.getBoundingClientRect().width);});
-          localStorage.setItem(key,JSON.stringify({sig:sig,w:w,prev:cur&&cur.sig===sig?cur.w:null}));
-        }catch(e){}
+        var g=_wkColWRead();
+        g[fld]=Math.round(th.getBoundingClientRect().width);
+        _wkColWWrite(g);
       }
       document.addEventListener('mousemove',mv);document.addEventListener('mouseup',up);
     });
