@@ -2231,6 +2231,8 @@ function goLogin(){
       <select id="wkWeek" class="wk-week" onchange="wkReload()"></select>
       <span style="width:1px;height:18px;background:var(--border);margin:0 6px"></span>
       <button class="wk-btn" id="wkSrcFilterBtn" onclick="wkPickSrcFilter()" title="按拉取/集成的来源人姓名筛选表格行（可多选）">🧑 来源人筛选</button>
+      <span style="flex:1"></span>
+      <span id="wkBarBtns" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"></span>
     </div>
     <div class="wk-body" id="wkBody" style="padding:0"></div>
     <div id="wkHisBody" style="display:none">
@@ -16518,6 +16520,7 @@ function wkLoadPage(){
       +'<div id="wkBoardSec"><div style="color:var(--text3);font-size:13px;padding:12px">看板加载中…</div></div>'
       +wkTodoHtml(info);
     wkHistBtns();wkAsmBtns();_wkSrcFilterLabel();   // T-250q/T-250z4：按钮初始可见性同步
+    wkBarBtnsRender(info);                          // T-250z5：拉取/集成动作按钮渲染到周数筛选条右侧
     if(info.ctx&&info.ctx.level>=2)wkChildrenBrief(info);
     api('/api/weekly/board?week='+encodeURIComponent(WK.week)+'&role='+encodeURIComponent(WK.role||'')).then(function(r){
       if(seq!==WK.seq)return;
@@ -16583,31 +16586,20 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
     /* ── 第一部分：集成下级周报（流程栏 + 拉取/集成按钮 + 下级勾选核对） ── */
     h+='<div class="wk-sec" id="wkAsmSec"><h4>周报集成</h4>';
     h+=wkFlowBar(info);            // 提交全流程横向栏（含未提交提示，整体展示）
-    h+='<div id="wkBtnRow" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">'
-      +'<span class="wk-badge" title="获取本周数据并覆盖替换本组结果">拉取组</span>'
-      +'<button class="wk-btn" onclick="wkPull(\'owner\')" title="拉取本周您作为事项负责人的事项（覆盖替换本组结果，其余内容保留）">🔽 拉取事项</button>'
-      +'<button class="wk-btn" onclick="wkPull(\'board\')" title="拉取本周您作为板块负责人的板块下全部事项（覆盖替换本组结果，其余内容保留）">➕ 追加拉取</button>'
-      +'<span style="width:1px;height:20px;background:var(--border);margin:0 4px"></span>'
-      +'<span class="wk-badge" title="在已有数据基础上追加下级周报">集成组</span>'
-      +'<button class="wk-btn p" onclick="wkAssemble()" title="把勾选下级（仅✅已审核可勾）的周报集成进表格：重新集成的下级内容自动更新，不产生重复">🧩 集成下级</button>'
-      +'<button class="wk-btn p" onclick="wkAssembleAppend()" title="把勾选下级的周报追加到表格末尾，不覆盖已有内容（重复来源先确认）">➕ 追加集成</button>'
-      +'<span style="width:1px;height:20px;background:var(--border);margin:0 4px"></span>'
-      +'<button class="wk-btn d" id="wkPullClearBtn" hidden onclick="wkAsmClearPull()" title="仅剔除由拉取产生的数据（集成数据与本级行保留，可撤回）">✂️ 剔除拉取</button>'
-      +'<button class="wk-btn d" id="wkAsmClearBtn" hidden onclick="wkAsmClear()" title="清空全部集成数据（本级行与拉取行保留，可撤回）">🗑 清空集成</button>'
-      +'<span style="flex:1"></span>'
-      +'<button class="wk-btn" id="wkUndoBtn" onclick="wkUndo()" title="撤回上一步行级操作（Ctrl+Z）">⟲ 撤回</button>'
-      +'<button class="wk-btn" id="wkRedoBtn" onclick="wkRedo()" title="前进（Ctrl+Y）">⏭ 前进</button>'
-      +'</div>';
     h+='<div id="wkChildrenBrief"></div>';
     h+=wkFlowNote(info);           // T-250z3：上推解锁提示挪到卡片最底部
     h+='</div>';
     /* ── 第二部分：周报编辑（类别表格 + 附加说明 + 提交） ── */
-    h+='<div class="wk-sec" id="wkFillSec"><h4>周报编辑</h4>';
+    h+='<div class="wk-sec" id="wkFillSec"><h4 style="display:flex;align-items:center;gap:8px">周报编辑<span style="flex:1"></span>'
+      +'<button class="wk-btn" id="wkUndoBtn" onclick="wkUndo()" title="撤回上一步行级操作（Ctrl+Z）">⟲ 撤回</button>'
+      +'<button class="wk-btn" id="wkRedoBtn" onclick="wkRedo()" title="前进（Ctrl+Y）">⏭ 前进</button></h4>';
     if(info.my&&info.my.status!=='draft')h+='<div style="margin-bottom:8px">当前状态：'+wkStBadge(info.my.status)+'　提交时间：'+wkEsc((info.my.submitted_at||'').slice(0,16))+'</div>';
     h+='<div id="wkRows">'+wkRowsHtml()+'</div>';
     h+='<div style="margin-top:8px"><b style="font-size:12.5px">本级附加说明</b><textarea id="wkExtras" class="wk-tbl" style="width:100%;min-height:56px;border:1px solid var(--border);margin-top:4px" placeholder="本周重点工作 / 风险与协调事项…">'+wkEsc(info.my?info.my.extras:'')+'</textarea></div>';
   }else{
-    h+='<div class="wk-sec" id="wkFillSec"><h4>周报编辑</h4>';
+    h+='<div class="wk-sec" id="wkFillSec"><h4 style="display:flex;align-items:center;gap:8px">周报编辑<span style="flex:1"></span>'
+      +'<button class="wk-btn" id="wkUndoBtn" onclick="wkUndo()" title="撤回上一步行级操作（Ctrl+Z）">⟲ 撤回</button>'
+      +'<button class="wk-btn" id="wkRedoBtn" onclick="wkRedo()" title="前进（Ctrl+Y）">⏭ 前进</button></h4>';
     if(!info.ctx){h+='<div class="wk-hint">您暂未列入周报链（无架构任命）——如为管理员请用「状态看板」全景查看。</div>';}
     else{
       h+=wkFlowBar(info);   // T-250y：组员同样展示提交全流程栏（每个节点都在）
@@ -16616,13 +16608,6 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
         WK.rows=info.items.map(function(x){return {category:x.category,board:x.board,item:x.item,progress:x.progress,src_card:x.src_card||'',src_name:x.src_name||'',_grp:x.src_grp||''};});
         wkHistReset();                  // T-250i：恢复初始态 → 清空历史栈
       }
-      h+='<div id="wkBtnRow" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">'
-        +'<button class="wk-btn p" onclick="wkPull(\'owner\')" title="拉取本周您作为事项负责人的事项（覆盖替换本组结果，其余内容保留）">🔽 拉取事项</button>'
-        +'<button class="wk-btn" onclick="wkPull(\'board\')" title="拉取本周您作为板块负责人的板块下全部事项（覆盖替换本组结果，其余内容保留）">➕ 追加拉取</button>'
-        +'<button class="wk-btn d" id="wkPullClearBtn" hidden onclick="wkAsmClearPull()" title="仅剔除由拉取产生的数据（本级行保留，可撤回）">✂️ 剔除拉取</button>'
-        +'<button class="wk-btn" id="wkUndoBtn" onclick="wkUndo()" title="撤回上一步行级操作（Ctrl+Z）">⟲ 撤回</button>'
-        +'<button class="wk-btn" id="wkRedoBtn" onclick="wkRedo()" title="前进（Ctrl+Y）">⏭ 前进</button>'
-        +'</div>';
       h+='<div id="wkRows">'+wkRowsHtml(info.ctx.level)+'</div>';
     }
   }
@@ -17231,6 +17216,27 @@ function wkRemindDo(targets){
 var WK_ROLES={member:'组员',group_leader:'组长',dept_clerk:'部门文书',dept_head:'部门长',
               center_clerk:'中心文书',gm:'总经理',center_head:'中心负责人'};
 function wkRenderHistRemoved(){ /* T-250k：旧渲染器已删（历史改独立页面 openWeeklyHist） */ }
+/* T-250z5：拉取/集成动作按钮渲染到周数筛选条右侧（按角色层级出按钮） */
+function wkBarBtnsRender(info){
+  var el=document.getElementById('wkBarBtns');
+  if(!el)return;
+  var lv=info.ctx?info.ctx.level:0, h='';
+  if(info.ctx){
+    h+='<span class="wk-badge" title="获取本周数据并覆盖替换本组结果">拉取组</span>'
+      +'<button class="wk-btn" onclick="wkPull(\'owner\')" title="拉取本周您作为事项负责人的事项（覆盖替换本组结果，其余内容保留）">🔽 拉取事项</button>'
+      +'<button class="wk-btn" onclick="wkPull(\'board\')" title="拉取本周您作为板块负责人的板块下全部事项（覆盖替换本组结果，其余内容保留）">➕ 追加拉取</button>'
+      +'<button class="wk-btn d" id="wkPullClearBtn" hidden onclick="wkAsmClearPull()" title="仅剔除由拉取产生的数据（集成数据与本级行保留，可撤回）">✂️ 剔除拉取</button>';
+    if(lv>=2){
+      h+='<span style="width:1px;height:18px;background:var(--border);margin:0 4px"></span>'
+        +'<span class="wk-badge" title="在已有数据基础上追加下级周报">集成组</span>'
+        +'<button class="wk-btn p" onclick="wkAssemble()" title="把勾选下级（仅✅已审核可勾）的周报集成进表格：重新集成的下级内容自动更新，不产生重复">🧩 集成下级</button>'
+        +'<button class="wk-btn p" onclick="wkAssembleAppend()" title="把勾选下级的周报追加到表格末尾，不覆盖已有内容（重复来源先确认）">➕ 追加集成</button>'
+        +'<button class="wk-btn d" id="wkAsmClearBtn" hidden onclick="wkAsmClear()" title="清空全部集成数据（本级行与拉取行保留，可撤回）">🗑 清空集成</button>';
+    }
+  }
+  el.innerHTML=h;
+  wkAsmBtns();                                   // 同步剔除拉取/清空集成可见性
+}
 /* T-250z2：点击链条上自己的环节切换当前编辑岗位（流程/审核人/下级随锚点变化） */
 function wkSetRole(rk){
   if(WK.role===rk)return;
