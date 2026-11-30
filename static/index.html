@@ -16471,7 +16471,7 @@ function clampAllPersonBoxes(root){
 
 // ==================== 周报集成（T-250） ====================
 // 全屏独立视图，与事项工作台零耦合：WK* 命名空间，不触碰看板/事项任何渲染逻辑。
-var WK={week:'',info:null,tab:'fill',rows:[],extras:'',viewAcc:'',seq:0,asmSel:{},fold:{},role:'',srcFilter:[]};   // srcFilter=来源人筛选（['姓名',...]|'__self__'=本级手工行）   // role=多角色人员的当前编辑岗位（链条点击切换）
+var WK={week:'',info:null,tab:'fill',rows:[],extras:'',viewAcc:'',seq:0,asmSel:{},fold:{},role:'',srcFilter:[],foldSeg:{}};   // foldSeg=主表分段（本级手工/拉取/集成）折叠态   // srcFilter=来源人筛选（['姓名',...]|'__self__'=本级手工行）   // role=多角色人员的当前编辑岗位（链条点击切换）
 var WK_CATS=['年度重点工作','业财融合工作','财务数智化工作','其他重点工作','文化及团队建设'];
 var WK_ST={draft:['⬜ 未提交',0],submitted:['📨 已提交',1],reviewed:['✅ 已审核',2],archived:['🔒 已归档',3]};
 function wkEsc(s){return esc(String(s==null?'':s));}
@@ -16649,7 +16649,10 @@ function wkRowsHtml(){
     segs.forEach(function(seg){
       var arr2=(cats[cat]||[]).filter(function(e){return seg[1](e.r);});
       if(!arr2.length)return;
-      h+='<tr class="wk-seg"><td colspan="6" style="font-size:11.5px;color:var(--text3);padding:4px 8px;background:#fafbfd;font-weight:600">▣ '+seg[0]+'　'+arr2.length+' 行</td></tr>';
+      var segKey=cat+'|'+seg[0];
+      var segFolded=!!WK.foldSeg[segKey];            // T-250z8：分段折叠态（重渲染保留）
+      h+='<tr class="wk-seg" data-key="'+wkEsc(segKey)+'"><td colspan="6" onclick="wkToggleSeg(this)" style="font-size:11.5px;color:var(--text3);padding:4px 8px;background:#fafbfd;font-weight:600;cursor:pointer" title="点击折叠 / 展开该分段">▣ <span class="wk-foldico">'+(segFolded?'▸':'▾')+'</span>'+seg[0]+'　'+arr2.length+' 行'+(segFolded?'（已折叠）':'')+'</td></tr>';
+      if(segFolded)return;
       arr2.forEach(function(e){
       var r=e.r;
       /* T-250u：来源/链接多值 chips——「;」拼接，单个可 ✕ 移除，＋ 打开多选勾选 */
@@ -16863,6 +16866,13 @@ function wkDelLinkAt(i,ii){
 }
 /* T-250p：折叠 / 展开某类别（wk-catwrap.folded 由 CSS 隐藏表格与加行入口） */
 
+/* T-250z8：主表分段（本级手工/拉取/集成）折叠 / 展开（wkRefreshRows 本地重渲染，状态保留） */
+function wkToggleSeg(td){
+  var k=td.parentElement.getAttribute('data-key');
+  if(!k)return;
+  WK.foldSeg[k]=!WK.foldSeg[k];
+  wkRefreshRows();
+}
 function wkToggleCat(cat){
   WK.fold[cat]=!WK.fold[cat];
   wkRefreshRows();
