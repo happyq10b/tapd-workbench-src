@@ -503,7 +503,8 @@ button{font-family:inherit}
 /* 筛选区保持**单行**：flex-wrap:nowrap 让「搜索 / 状态 / 人员 / 周数 / 日期区间」
    始终排在同一行，日期区间不再被挤到第二行。
    空间不够时由弹性项（搜索框、两个可输入控件）自行收缩，日期区间宽度固定不缩。 */
-.toolbar-left{display:flex;gap:8px;flex-wrap:nowrap;flex:1;align-items:center;min-width:0}
+.toolbar-left{display:flex;gap:8px;flex-wrap:wrap;flex:1;align-items:center;min-width:0}
+.toolbar-break{flex-basis:100%;height:0;flex-shrink:0}
 /* #205y（2026-11-18）：.sort-filter 已随筛选栏排序下拉移除而删除（样式回滚） */
 /* 需求5 补强（2026-11-02 UI设计师）：工具栏也要锁宽度。
    T-005 只锁了顶部栏三兄弟（.topbar / .topbar-main / .topbar-aside），
@@ -523,7 +524,7 @@ button{font-family:inherit}
    ⚠️ 配套：`.toolbar` 必须保持 flex-wrap:wrap —— 筛选明细行要靠它换行到独立一行。
    ⚠️ 搜索框宽度改过（135→167，为完整显示 placeholder）→ 本行的锁定值需**同步**调整，
       否则左侧内容会被压缩、搜索框又被压回截断状态。 */
-.toolbar-left{flex:1 1 auto;min-width:745px}
+.toolbar-left{flex:1 1 auto;min-width:0}
 /* ↑ T-209（2026-11-24）：筛选行新增【类别】框（≈102px，性质与负责人之间），
    下限 640→745px —— 窄窗口时由搜索框（flex:1）收窄让位，不挤压筛选框。 */
 /* ↑ 2026-11-04 #56：右侧四按钮（展开/折叠/导入导出/新建板块）并入「操作 ▾」→
@@ -733,7 +734,7 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
   .tb-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
   .topbar-aside{order:0}
   .tb-stat-band .stat-value{font-size:16px}
-  .toolbar-left{flex-wrap:nowrap}
+  .toolbar-left{flex-wrap:wrap}
   .toolbar-right{flex-shrink:0}
 }
 /* ===== 需求5 断点收敛说明（T-005 修复，2026-11-02 UI设计师）=====
@@ -998,7 +999,12 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .fcol-cd{color:var(--text2);font-variant-numeric:tabular-nums}
 .fcol-cd.fcol-cd-over{color:var(--danger);font-weight:600}
 /* 空值占位：与「截止日期」同款（灰色 + 破折号），不占额外视觉重量 */
-.fcol-empty{color:var(--text3);opacity:.85}
+.fcol-empty{color:var(--text3);opacity:.58}
+/* T-267 P1：详情侧栏 tab */
+.dg-tabs{display:flex;gap:2px;border-bottom:1px solid var(--border);padding:0 10px;flex-shrink:0}
+.dg-tab{border:none;background:transparent;padding:7px 12px;font-size:12.5px;color:var(--text2);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;font-family:inherit}
+.dg-tab:hover{color:var(--text)}
+.dg-tab.on{color:var(--primary);border-bottom-color:var(--primary);font-weight:600}
 /* 行尾区块：整体右对齐（margin-left:auto）→ 锚定在行的最右端。
    区块内各可选元素用**定宽槽位** → 区块总宽恒定，
    再配合字段列的 margin-left:auto，字段列起点在所有行上完全一致（纵向对齐）。 */
@@ -1017,7 +1023,7 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .slot-status{width:58px;flex-shrink:0;display:inline-block;text-align:center}
 .slot-ops{width:64px;flex-shrink:0;display:inline-block;text-align:center}
 /* 2026-11-04 #55：置顶/复制（板块行还有折叠/展开）合并为「操作 ▾」下拉菜单 */
-.ops-btn{border:1px solid var(--border);background:#fff;color:var(--text2);padding:4px 10px;
+.ops-btn{border:1px solid var(--border);background:#fff;color:var(--text2);padding:4px 9px;letter-spacing:2px;font-weight:600;
   font-size:11.5px;border-radius:12px;cursor:pointer;transition:all .15s;white-space:nowrap;font-family:inherit}
 /* ↑ 2026-11-04 #56 用户反馈：尺寸与行内其他按钮（fold-btn/pin-btn）适配 */
 .ops-btn:hover{border-color:var(--primary);color:var(--primary);background:#f0f5ff}
@@ -2201,6 +2207,7 @@ function goLogin(){
       <!-- 负责人筛选（T-0189 由「人员」更名；#205x 2026-11-18 改**板块维度**）：
            按**板块负责人**（board_columns.owner，存账号）客户端过滤板块行，
            候选 = 当前看板各板块负责人的姓名（架构树 + 「无负责人」选项）。 -->
+      <span class="toolbar-break"></span>
       <span class="combo-filter" id="personFilterWrap">
         <span class="cf-label">负责人</span>
         <span class="cf-field">
@@ -2271,7 +2278,7 @@ function goLogin(){
            #205y（2026-11-18）：#205u 的「↕️ 排序」下拉已移除（该行样式回滚到 #205u 之前），
            排序配置改由「排序设定」弹窗承担（见 dueFilterBtn 与 clearFilterBtn 之间的按钮）。 -->
       <!-- 操作按钮（T-0189）：从筛选明细行移到筛选框行末尾 —— 新建板块/展开/折叠 -->
-      <span class="slot-ops" style="flex-shrink:0;width:auto;margin-left:auto"><button class="btn-default ops-btn" id="toolbarOpsBtn" onclick="event.stopPropagation();rowOpsShow(event,'toolbarOps')" title="新建板块 / 展开 / 折叠" style="padding:7px 16px;font-size:13px;border-radius:var(--radius-sm)">操作 ▾</button></span>
+      <span class="slot-ops" style="flex-shrink:0;width:auto;margin-left:auto"><button class="btn-default ops-btn" id="toolbarOpsBtn" onclick="event.stopPropagation();rowOpsShow(event,'toolbarOps')" title="新建板块 / 展开 / 折叠" style="padding:7px 16px;font-size:13px;border-radius:var(--radius-sm)">⋯</button></span>
     </div>
   </div>
   <main class="board-content" id="boardContent"></main>
@@ -2889,13 +2896,18 @@ function goLogin(){
       </div>
       </div>
       <aside class="dg-side">
+        <div class="dg-tabs" id="dgTabs">
+          <button class="dg-tab" data-t="subtask" onclick="dSideTab('subtask')">待办</button>
+          <button class="dg-tab on" data-t="comments" onclick="dSideTab('comments')">评论</button>
+          <button class="dg-tab" data-t="actions" onclick="dSideTab('actions')">记录</button>
+        </div>
         <div class="side-box" id="d_subtask_box" style="display:none">
           <!-- T-216：标题用 h4 → 与「最近评论 / 操作记录」字体样式完全一致 -->
           <div class="subtask-head"><h4 style="margin:0 8px 0 0">待办任务</h4><span class="subtask-count" id="d_subtask_count"></span></div>
           <div id="d_subtask_list" class="subtask-list"></div>
         </div>
-        <div class="side-box"><h4>最近评论</h4><div id="d_comments" class="comment-list"></div></div>
-        <div class="side-box"><h4>操作记录</h4><div id="d_actions"></div></div>
+        <div class="side-box dg-pane" data-pane="comments"><h4>最近评论</h4><div id="d_comments" class="comment-list"></div></div>
+        <div class="side-box dg-pane" data-pane="actions"><h4>操作记录</h4><div id="d_actions"></div></div>
       </aside>
     </div>
   </div>
@@ -8005,7 +8017,7 @@ function renderBoard(cards,cols,q,colHits,allCols){
         <span class="item-tail">
           <span class="slot-subtask">${(meta?meta.card_count:0)>0?`<span class="st-mini ${meta.done_count===meta.card_count?'all':''}" title="板块下事项完成情况（已完成/总数）">【完成：${meta.done_count}/${meta.card_count}】</span>`:''}</span>
           <span class="slot-status">${_compTag}</span>
-          <span class="slot-ops"><button class="ops-btn" onclick="event.stopPropagation();rowOpsShow(event,'${_colOpsId}')" title="新建事项 / 置顶 / 复制">操作 ▾</button></span>
+          <span class="slot-ops"><button class="ops-btn" onclick="event.stopPropagation();rowOpsShow(event,'${_colOpsId}')" title="新建事项 / 置顶 / 复制">⋯</button></span>
         </span>
       </div>
       <div class="week-body">${list.map((c,i)=>cardItem(c,i+1)).join('')}</div>
@@ -8964,7 +8976,7 @@ function cardItem(c,seq){
     <span class="item-tail">
       <span class="slot-subtask">${c.subtask_total>0?`<span class="st-mini ${c.subtask_total===c.subtask_done?'all':''}">【待办：${c.subtask_done}/${c.subtask_total}】</span>`:''}</span>
       <span class="slot-status">${statusTag(c.card_id,c.status)}</span>
-      <span class="slot-ops"><button class="ops-btn" onclick="event.stopPropagation();rowOpsShow(event,'${opsId}')" title="置顶 / 复制 / 子事项">操作 ▾</button></span>
+      <span class="slot-ops"><button class="ops-btn" onclick="event.stopPropagation();rowOpsShow(event,'${opsId}')" title="置顶 / 复制 / 子事项">⋯</button></span>
     </span>
   </div>
   <div class="sub-tree" id="subtree_${c.card_id}" style="display:none"></div>
@@ -9077,7 +9089,7 @@ function subNodeHtml(n,level,parentId){
     <span class="sub-tail">
       <span class="slot-subtask">${n.subtask_total>0?`<span class="st-mini ${n.subtask_total===n.subtask_done?'all':''}">【待办：${n.subtask_done}/${n.subtask_total}】</span>`:''}</span>
       <span class="slot-status">${statusTag(n.card_id,n.status,'padding:1px 8px;font-size:11px',true)}</span>
-      <span class="slot-ops"><button class="ops-btn" onclick="event.stopPropagation();rowOpsShow(event,'${_opsId}')" title="置顶 / 复制">操作 ▾</button></span>
+      <span class="slot-ops"><button class="ops-btn" onclick="event.stopPropagation();rowOpsShow(event,'${_opsId}')" title="置顶 / 复制">⋯</button></span>
     </span>
   </div>`;
 }
@@ -10798,6 +10810,20 @@ async function saveSubtaskTitle(sid,title){
     await loadEditSubtasks(editing);
   }catch(e){toast(e.message);loadEditSubtasks(editing)}
 }
+/* ---------- T-267 P1：详情侧栏 tab（待办/评论/记录） ---------- */
+var DS_TAB='comments';
+function dSideTab(t){
+  DS_TAB=t;
+  document.querySelectorAll('#dgTabs .dg-tab').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-t')===t);});
+  dSyncPanes();
+}
+function dSyncPanes(){
+  document.querySelectorAll('.dg-side .dg-pane').forEach(function(p){
+    p.style.display=(p.getAttribute('data-pane')===DS_TAB)?'':'none';
+  });
+  var sub=document.getElementById('d_subtask_box');
+  if(sub)sub.style.display=(DS_TAB==='subtask')?'':'none';
+}
 // ---------- 右侧抽屉：父事项 + 子事项 ----------
 // ---------- 状态与置顶：主事项、子事项共用的展示/操作基元 ----------
 // 状态标签：主事项行、子事项目录行、抽屉子事项行共用同一套 class 与文案，保证视觉一致
@@ -11613,6 +11639,7 @@ async function openDetail(id){
   const cs=await cs_p;
   const acts=await acts_p;
   document.getElementById('d_title').textContent=c.card_name||'';
+  if(typeof dSideTab==='function')dSideTab('comments');   // T-267：详情侧栏默认评论 tab
   // 缓存当前卡片：从详情进编辑时直接复用，省掉 openEdit 再拉一次 size=2000 全量列表
   DETAIL_CARD=c;
   // 编辑入口已从列表行移到这里：编辑按钮 + 状态
@@ -15261,6 +15288,7 @@ function connectWS(){
             const box=document.getElementById('d_subtask_box');
             if(st.subtasks.length){box.style.display='';renderSubtasks(st.subtasks,document.getElementById('d_subtask_list'),document.getElementById('d_subtask_count'),ME.can_edit,cid)}
             else box.style.display='none';
+            if(typeof dSyncPanes==='function')dSyncPanes();
           });
         }
       }
