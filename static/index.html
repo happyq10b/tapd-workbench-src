@@ -3646,7 +3646,9 @@ function api(path,opts={}){
   const p=(async function(){try{return await fetch(apiUrl(path),o)}catch(e){
     if(!/^(POST|PUT|DELETE|PATCH)$/i.test(String(opts.method||'GET'))){   // T-250j2：GET 网络错误重试一次
       await new Promise(function(res){setTimeout(res,500)});return await fetch(apiUrl(path),o);
-    }throw e}})().then(async r=>{
+    }throw e}})().catch(function(e){   // T-263b：网络层失败给友好提示（浏览器原生 "Failed to fetch" 对用户无意义）
+    if(e instanceof TypeError&&String(e.message||'').indexOf('fetch')>=0)throw new Error('服务连接失败，请稍后重试');
+    throw e;}).then(async r=>{
     if(r.status===401){goLogin();throw new Error('unauth')}
     const d=await r.json().catch(()=>({}));
     if(!r.ok){
