@@ -11670,18 +11670,6 @@ def _weekly_context(username):
         reviewer['role_name'] = _WEEKLY_ROLE_NAME.get(reviewer['role_key'], '')
     best['reviewer'] = reviewer
     best['role_name'] = _WEEKLY_ROLE_NAME.get(best['role_key'], '')
-    # T-250y：流程栏全节点姓名——沿祖先链收集各周报岗位的任命人（每岗位取首个命中；
-    # 跳过本岗位与组员——组员为群体不具名）。部门/中心文书兼任组长/组员不影响节点齐全。
-    fnames = {}
-    for rk in ('group_leader', 'dept_clerk', 'dept_head', 'center_clerk', 'gm', 'center_head'):
-        if rk == best['role_key']:
-            continue
-        for anid in _wk_ancestor_chain(nid):
-            hit = _wk_appt_on(anid, rk)
-            if hit:
-                fnames[rk] = hit['name']
-                break
-    best['flow_names'] = fnames
     return best
 
 
