@@ -11554,6 +11554,11 @@ class WeeklySaveReq(BaseModel):
     week: str = ''
     content: List[dict] = []
     extras: str = ''
+    report_id: int = 0            # T-263：定向草稿（从周报历史回填编辑时带上；0=新建草稿/正式件直提）
+
+
+class WeeklyRowDeleteReq(BaseModel):
+    report_id: int
 
 
 class WeeklySubmitReq(BaseModel):
@@ -11710,9 +11715,42 @@ def _weekly_context(username, role_pick=''):
 
 
 def _wk_report_of(week, username):
-    rows = dbq('''SELECT * FROM weekly_reports WHERE week=? AND username=? ORDER BY level DESC, id DESC LIMIT 1''',
-               (week, username))
+    """取本人该周周报——T-263 多草稿模型：正式件（已提交/已审核/归档）优先，否则取最新草稿/打回行"""
+    rows = dbq('''SELECT * FROM weekly_reports WHERE week=? AND username=?
+                  ORDER BY CASE WHEN status IN ('submitted','reviewed','archived') THEN 0 ELSE 1 END,
+                           id DESC LIMIT 1''', (week, username))
     return dict(rows[0]) if rows else None
+
+
+def _wk_week_archived(week):
+    """T-263：该周是否已被中心文书一键归档（归档周全链路只读）"""
+    return bool(dbq('SELECT week FROM weekly_archive WHERE week=?', (week,)))
+
+
+def _wk_report_row(rid):
+    """按主键取单行 dict（T-263：dbq 返回 list，取行统一走这里）"""
+    rows = dbq('SELECT * FROM weekly_reports WHERE id=?', (rid,))
+    return dict(rows[0]) if rows else None
+
+
+def _wk_official_of(week, username, level):
+    """本人该周该层级的正式件（已提交/已审核/归档；T-263 提交转正目标行）"""
+    rows = dbq('''SELECT * FROM weekly_reports WHERE week=? AND username=? AND level=?
+                  AND status IN ('submitted','reviewed','archived') ORDER BY id DESC LIMIT 1''',
+               (week, username, level))
+    return dict(rows[0]) if rows else None
+
+
+def _wk_new_draft(week, username, ctx):
+    """T-263：新建一份草稿行，显示名 = 周-草稿N（同人同周按存量草稿数递增）"""
+    r = dbq("SELECT COUNT(*) AS n FROM weekly_reports WHERE week=? AND username=? AND status IN ('draft','rejected')",
+            (week, username))
+    n = (r[0]['n'] if r else 0) + 1
+    cur = dbe('''INSERT INTO weekly_reports (week, username, name, level, role_key, node_id, status, title)
+                 VALUES (?,?,?,?,?,?, 'draft', ?)''',
+              (week, username, _wk_member_name(username), ctx['level'], ctx['role_key'], ctx['node_id'],
+               '%s-草稿%d' % (week, n)))
+    return cur.lastrowid
 
 
 def _wk_status_of(week, username):
@@ -11847,15 +11885,15 @@ def _wk_admin_board(week):
 
 
 def _wk_upsert_report(week, username, ctx, status):
-    """创建/更新周报主行（UNIQUE(week,username,level)）"""
+    """创建/更新**正式件**行（T-263：仅匹配本人该周该层级的正式件，不误抓草稿行）"""
     nm = _wk_member_name(username)
-    row = _wk_report_of(week, username)
+    row = _wk_official_of(week, username, ctx['level'])
     if row:
         dbe('UPDATE weekly_reports SET name=?, level=?, role_key=?, node_id=?, status=?, updated_at=? WHERE id=?',
             (nm, ctx['level'], ctx['role_key'], ctx['node_id'], status, _wk_now(), row['id']))
         return row['id']
-    cur = dbe('INSERT INTO weekly_reports (week, username, name, level, role_key, node_id, status) VALUES (?,?,?,?,?,?,?)',
-              (week, username, nm, ctx['level'], ctx['role_key'], ctx['node_id'], status))
+    cur = dbe('INSERT INTO weekly_reports (week, username, name, level, role_key, node_id, status, title) VALUES (?,?,?,?,?,?,?,?)',
+              (week, username, nm, ctx['level'], ctx['role_key'], ctx['node_id'], status, week))
     return cur.lastrowid
 
 
@@ -11902,6 +11940,7 @@ def weekly_info(week: str = '', role: str = '', username: str = Depends(require_
                                       ' FROM weekly_report_items WHERE report_id=? ORDER BY seq', (my['id'],))]
     return {'week': week, 'ctx': ctx, 'my': my, 'children': children, 'unlocked': unlocked,
             'chain_pend': chain_pend, 'reject': reject, 'flows': flows, 'items': items,
+            'week_archived': _wk_week_archived(week),
             'today': _date.today().isoformat()}
 
 
@@ -11951,6 +11990,8 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', username
     T-250o2（用户口径）：仅手动触发；accounts=逗号分隔勾选名单（前端仅✅已审核可勾选）——
     为空则返回空 rows（不默认执行）；只读汇聚，不改下级周报本体。"""
     week = _wk_norm_week(week or _wk_default_week())
+    if _wk_week_archived(week):
+        raise HTTPException(409, '该周周报已归档，仅可查看，不能集成')
     ctx = _weekly_context(username, role)
     if not ctx:
         raise HTTPException(403, '您暂未列入周报链（无架构任命），无法集成下级周报')
@@ -12002,45 +12043,89 @@ def weekly_link_cards(names: str = '', username: str = Depends(require_auth)):
 
 @app.post('/api/weekly/save')
 def weekly_save(req: WeeklySaveReq, username: str = Depends(require_auth), request: Request = None, role: str = ''):
+    """T-263 多草稿：report_id 定向覆盖本人草稿/打回行；否则新建草稿（title=周-草稿N）。
+    归档周全链路只读；已提交/已审核/归档行仅可查看（不可作为保存目标）。"""
     week = _wk_norm_week(req.week or _wk_default_week())
+    if _wk_week_archived(week):
+        raise HTTPException(409, '该周周报已归档，仅可查看，不能修改')
     ctx = _weekly_context(username, role)
     if not ctx and not is_admin(username):
         raise HTTPException(403, '您暂未列入周报链（无架构任命），请联系管理员')
-    my = _wk_report_of(week, username)
-    if my and my['status'] in ('reviewed', 'archived'):
-        raise HTTPException(409, '周报已审核，如需修改请联系上级反审核打回')
-    # T-250e：submitted（上级未审核）也允许保存——覆盖原内容，保持待审核态
-    st = 'submitted' if (my and my['status'] == 'submitted') else 'draft'
-    rid = _wk_upsert_report(week, username, ctx, st)
+    if req.report_id:
+        row = _wk_report_row(req.report_id)
+        if not row or row['username'] != username:
+            raise HTTPException(403, '仅可编辑本人的周报草稿')
+        if row['week'] != week:
+            raise HTTPException(400, '周数不匹配（该草稿属于 %s）' % row['week'])
+        if row['status'] not in ('draft', 'rejected'):
+            raise HTTPException(409, '该记录已提交/已归档，仅可查看，不能保存')
+        dbe('UPDATE weekly_reports SET extras=?, updated_at=? WHERE id=?', (req.extras or '', _wk_now(), row['id']))
+        _wk_replace_items(row['id'], req.content)
+        audit_log(username, client_ip(request), 'weekly_save', week,
+                  f'保存草稿「{row["title"]}」（{row["status"]}，{len(req.content or [])} 行）')
+        return {'ok': True, 'report_id': row['id'], 'status': row['status'], 'title': row['title']}
+    if not ctx:
+        raise HTTPException(403, '您暂未列入周报链（无架构任命），请联系管理员')
+    rid = _wk_new_draft(week, username, ctx)
     _wk_replace_items(rid, req.content)
     dbe('UPDATE weekly_reports SET extras=?, updated_at=? WHERE id=?', (req.extras or '', _wk_now(), rid))
+    title = dbq('SELECT title FROM weekly_reports WHERE id=?', (rid,))[0]['title']
     audit_log(username, client_ip(request), 'weekly_save', week,
-              f'保存周报（状态 {st}，{len(req.content or [])} 行）' + ('，覆盖已提交内容' if st == 'submitted' else ''))
-    return {'ok': True, 'report_id': rid, 'status': st}
+              f'新建草稿「{title}」（{len(req.content or [])} 行）')
+    return {'ok': True, 'report_id': rid, 'status': 'draft', 'title': title}
 
 
 @app.post('/api/weekly/submit')
 def weekly_submit(req: WeeklySaveReq, username: str = Depends(require_auth), request: Request = None, role: str = ''):
+    """T-263 提交转正：report_id=草稿转正（title→周名，同层级正式件覆盖内容后删草稿）；
+    无 report_id=撰写页内容直提（按 ctx 层级 upsert 正式件）。已审核/归档拦截；归档周只读。"""
     week = _wk_norm_week(req.week or _wk_default_week())
+    if _wk_week_archived(week):
+        raise HTTPException(409, '该周周报已归档，仅可查看，不能提交')
     ctx = _weekly_context(username, role)
     if not ctx:
         raise HTTPException(403, '您暂未列入周报链（无架构任命），请联系管理员')
-    my = _wk_report_of(week, username)
-    if my and my['status'] in ('reviewed', 'archived'):
-        raise HTTPException(409, '周报已审核，如需修改请联系上级反审核打回')
-    # T-250e：上级未审核（submitted）→ 下级可重新提交并覆盖原内容
-    resub = bool(my and my['status'] == 'submitted')
     children = _wk_children(username, ctx, week)
     pend = [c for c in children if c['is_chain'] and c['status'] not in ('submitted', 'reviewed', 'archived')]
     if pend:
         names = '、'.join(c['name'] for c in pend[:8])
         more = ' 等 %d 人' % len(pend) if len(pend) > 8 else ''
         raise HTTPException(409, '以下下级尚未提交周报，无法上推（可一键催促）：' + names + more)
+    # 解析转正目标层级（草稿行自带其创建时的角色层级；直提用当前 ctx）
+    src_row = None
+    if req.report_id:
+        src_row = _wk_report_row(req.report_id)
+        if not src_row or src_row['username'] != username:
+            raise HTTPException(403, '仅可提交本人的周报草稿')
+        if src_row['week'] != week:
+            raise HTTPException(400, '周数不匹配（该草稿属于 %s）' % src_row['week'])
+        if src_row['status'] not in ('draft', 'rejected'):
+            raise HTTPException(409, '该记录已提交/已归档，仅可查看')
+        dlevel = src_row['level']
+    else:
+        dlevel = ctx['level']
     status = 'archived' if ctx['level'] >= 7 else 'submitted'
-    rid = _wk_upsert_report(week, username, ctx, status)
-    _wk_replace_items(rid, req.content)
-    dbe('UPDATE weekly_reports SET extras=?, submitted_at=?, updated_at=? WHERE id=?',
-        (req.extras or '', _wk_now(), _wk_now(), rid))
+    off = _wk_official_of(week, username, dlevel)
+    if off and off['status'] in ('reviewed', 'archived'):
+        raise HTTPException(409, '该周报已审核/归档，如需修改请联系上级反审核打回')
+    resub = bool(off and off['status'] == 'submitted')
+    if req.report_id and off:
+        # 草稿内容并入正式件（保留 flows 留痕），删除草稿行
+        _wk_replace_items(off['id'], req.content)
+        dbe('''UPDATE weekly_reports SET extras=?, status=?, title=?, submitted_at=?, updated_at=? WHERE id=?''',
+            (req.extras or '', status, week, _wk_now(), _wk_now(), off['id']))
+        dbe('DELETE FROM weekly_report_items WHERE report_id=?', (src_row['id'],))
+        dbe('DELETE FROM weekly_reports WHERE id=?', (src_row['id'],))
+        rid = off['id']
+    elif req.report_id:
+        rid = src_row['id']
+        dbe('''UPDATE weekly_reports SET status=?, title=?, submitted_at=?, updated_at=? WHERE id=?''',
+            (status, week, _wk_now(), _wk_now(), rid))
+    else:
+        rid = _wk_upsert_report(week, username, ctx, status)
+        _wk_replace_items(rid, req.content)
+        dbe('UPDATE weekly_reports SET extras=?, submitted_at=?, updated_at=? WHERE id=?',
+            (req.extras or '', _wk_now(), _wk_now(), rid))
     if ctx.get('reviewer'):
         rv = ctx['reviewer']
         _wk_notify(rv['account'], username, 'weekly_submit', week,
@@ -12048,8 +12133,8 @@ def weekly_submit(req: WeeklySaveReq, username: str = Depends(require_auth), req
                     if resub else
                     f'{_wk_member_name(username)} 已提交 {week} 周报（{_WEEKLY_ROLE_NAME.get(ctx["role_key"], "")}），待您审核'))
     audit_log(username, client_ip(request), 'weekly_submit', week,
-              f'{"重新" if resub else ""}提交周报（层级 {ctx["level"]}，状态 {status}）')
-    return {'ok': True, 'status': status, 'resubmitted': resub}
+              f'{"重新" if resub else ""}提交周报（层级 {dlevel}，状态 {status}）')
+    return {'ok': True, 'status': status, 'resubmitted': resub, 'report_id': rid}
 
 
 @app.get('/api/weekly/view')
@@ -12083,16 +12168,18 @@ def weekly_review(req: WeeklyReviewReq, username: str = Depends(require_auth), r
     action = req.action if req.action in ('approve', 'reject', 'unreview') else None
     if not action:
         raise HTTPException(400, 'action 应为 approve / reject / unreview')
-    # 状态机（T-250e）：submitted → approve(reviewed)/reject(draft)；reviewed → unreview(draft 打回)
+    if _wk_week_archived(week):
+        raise HTTPException(409, '该周周报已归档，仅可查看，不能审核/打回/反审核')
+    # 状态机（T-250e + T-263）：submitted → approve(reviewed)/reject(rejected 打回)；reviewed → unreview(rejected 打回)
     if action == 'unreview':
         if rep['status'] != 'reviewed':
             raise HTTPException(409, '该周报尚未审核，无需反审核（未审核的周报请用「驳回」）')
-        new_status = 'draft'
+        new_status = 'rejected'
     elif rep['status'] != 'submitted':
         raise HTTPException(409, '该成员本周无待审核的周报' +
                             ('；如需撤回已审核的周报请用「反审核」' if rep['status'] == 'reviewed' else ''))
     else:
-        new_status = 'reviewed' if action == 'approve' else 'draft'
+        new_status = 'reviewed' if action == 'approve' else 'rejected'
     dbe('UPDATE weekly_reports SET status=?, updated_at=? WHERE id=?', (new_status, _wk_now(), rep['id']))
     dbe('INSERT INTO weekly_report_flows (report_id, reviewer, action, comment) VALUES (?,?,?,?)',
         (rep['id'], username, action, req.comment or ''))
@@ -12130,6 +12217,8 @@ def weekly_board(week: str = '', role: str = '', username: str = Depends(require
 def weekly_remind(req: WeeklyRemindReq, username: str = Depends(require_auth), request: Request = None):
     """催促未填报的下级（同一周同一人 **半小时** 内只发一次，防轰炸——T-250j 用户口径）"""
     week = _wk_norm_week(req.week or _wk_default_week())
+    if _wk_week_archived(week):
+        raise HTTPException(409, '该周周报已归档，仅可查看，无需催促')
     ctx = _weekly_context(username)
     allowed = set(c['account'] for c in _wk_children(username, ctx, week) if c['is_chain']) if ctx else set()
     sent, skipped = [], []
@@ -12160,11 +12249,85 @@ def weekly_remind(req: WeeklyRemindReq, username: str = Depends(require_auth), r
 
 
 @app.get('/api/weekly/history')
-def weekly_history(username: str = Depends(require_auth)):
-    """我的全部周报（跨周历史）—— T-250j：提交后可回看每周提交的周报（含 id 供 T-262 admin 删除）"""
-    rows = [dict(r) for r in dbq('''SELECT id, week, level, role_key, status, extras, submitted_at, updated_at
-                                    FROM weekly_reports WHERE username=? ORDER BY id DESC''', (username,))]
-    return {'reports': rows}
+def weekly_history(role: str = '', username: str = Depends(require_auth)):
+    """T-263 历史周报改版：ctx（流程栏/角色切换）+ 本人周报（按当前角色隔离）+ 链上下级正式件 + 各周归档标记。
+    role=多角色人员指定查看岗位；下级仅展示正式件（submitted/reviewed/archived），草稿对上级不可见。"""
+    ctx = _weekly_context(username, role)
+    own = []
+    if ctx:
+        own = [dict(r) for r in dbq('''SELECT id, week, level, role_key, node_id, status, extras, title, submitted_at, updated_at
+                                       FROM weekly_reports WHERE username=? AND role_key=? ORDER BY id DESC''',
+                                    (username, ctx['role_key']))]
+    else:
+        own = [dict(r) for r in dbq('''SELECT id, week, level, role_key, node_id, status, extras, title, submitted_at, updated_at
+                                       FROM weekly_reports WHERE username=? ORDER BY id DESC''', (username,))]
+    children = []
+    if ctx:
+        accs = [c['account'] for c in _wk_children(username, ctx, _wk_default_week())]
+        if accs:
+            marks = ','.join('?' * len(accs))
+            children = [dict(r) for r in dbq(f'''SELECT id, week, username, name, level, role_key, status, title, submitted_at, updated_at
+                                                 FROM weekly_reports WHERE username IN ({marks})
+                                                 AND status IN ('submitted','reviewed','archived','rejected') ORDER BY id DESC''', accs)]
+    archives = {r['week']: r['archived_at'] for r in dbq('SELECT week, archived_at FROM weekly_archive')}
+    return {'ctx': ctx, 'own': own, 'children': children, 'archives': archives}
+
+
+@app.get('/api/weekly/items')
+def weekly_items(report_id: int = 0, username: str = Depends(require_auth)):
+    """T-263：按行 id 取本人周报内容（历史页回填草稿/查看指定行用；他人行仅管理员可读）"""
+    row = _wk_report_row(report_id)
+    if not row:
+        raise HTTPException(404, '该周报记录不存在（或已删除）')
+    if row['username'] != username and not is_admin(username):
+        raise HTTPException(403, '仅可读取本人的周报内容')
+    items = [dict(r) for r in dbq('''SELECT seq, category, board, item, progress, src_card, src_name, src_grp
+                                     FROM weekly_report_items WHERE report_id=? ORDER BY seq''', (report_id,))]
+    flows = [dict(r) for r in dbq('''SELECT reviewer, action, comment, created_at FROM weekly_report_flows
+                                     WHERE report_id=? ORDER BY id DESC LIMIT 10''', (report_id,))]
+    return {'report': dict(row), 'items': items, 'flows': flows}
+
+
+@app.post('/api/weekly/draft/delete')
+def weekly_draft_delete(req: WeeklyRowDeleteReq, username: str = Depends(require_auth), request: Request = None):
+    """T-263：删除本人的草稿/打回行（已提交/已审核/归档不可删；归档周只读）。按主键精确删除。"""
+    row = _wk_report_row(req.report_id)
+    if not row:
+        raise HTTPException(404, '该周报记录不存在（或已删除）')
+    if row['username'] != username and not is_admin(username):
+        raise HTTPException(403, '仅可删除本人的周报草稿')
+    if row['status'] not in ('draft', 'rejected'):
+        raise HTTPException(409, '已提交/已审核/归档的周报不可删除')
+    if _wk_week_archived(row['week']):
+        raise HTTPException(409, '该周周报已归档，仅可查看')
+    dbe('DELETE FROM weekly_report_items WHERE report_id=?', (req.report_id,))
+    dbe('DELETE FROM weekly_report_flows WHERE report_id=?', (req.report_id,))
+    dbe('DELETE FROM weekly_reports WHERE id=?', (req.report_id,))
+    audit_log(username, client_ip(request), 'weekly_draft_delete', row['week'],
+              f'删除草稿「{row["title"]}」（{row["status"]}）')
+    return {'ok': True}
+
+
+class WeeklyArchiveReq(BaseModel):
+    week: str = ''
+    role: str = ''
+
+
+@app.post('/api/weekly/archive')
+def weekly_archive_week(req: WeeklyArchiveReq, username: str = Depends(require_auth), request: Request = None):
+    """T-263：一键归档当周（**仅中心文书**发起）——全周所有人的周报转归档态，后续 save/submit/review/
+    unreview/remind/assemble/删除全部只读（weekly_archive 周级标记 + 行状态同步）。"""
+    week = _wk_norm_week(req.week or _wk_default_week())
+    ctx = _weekly_context(username, req.role)
+    if not ctx or ctx['role_key'] != 'center_clerk':
+        raise HTTPException(403, '仅中心文书可发起一键归档')
+    if _wk_week_archived(week):
+        raise HTTPException(409, '该周周报已归档，无需重复操作')
+    dbe('INSERT OR REPLACE INTO weekly_archive (week, archived_at, archived_by) VALUES (?,?,?)',
+        (week, _wk_now(), username))
+    dbe("UPDATE weekly_reports SET status='archived', updated_at=? WHERE week=?", (_wk_now(), week))
+    audit_log(username, client_ip(request), 'weekly_archive', week, '一键归档当周全部周报（中心文书）')
+    return {'ok': True, 'week': week}
 
 
 @app.post('/api/weekly/history/delete')
@@ -12172,14 +12335,16 @@ def weekly_history_delete(req: WeeklyHistDeleteReq, username: str = Depends(requ
     """T-262：删除历史周报记录（**仅管理员**）。按主键 id 精确删除主行 + 内容行 + 审核留痕（D2 最小化）。"""
     if not is_admin(username):
         raise HTTPException(403, '仅管理员可删除历史周报')
-    row = dbq('SELECT id, week, username, status FROM weekly_reports WHERE id=?', (req.report_id,))
+    row = _wk_report_row(req.report_id)
     if not row:
         raise HTTPException(404, '该周报记录不存在（或已删除）')
+    if _wk_week_archived(row['week']):
+        raise HTTPException(409, '该周周报已归档，仅可查看，不可删除')
     dbe('DELETE FROM weekly_report_items WHERE report_id=?', (req.report_id,))
     dbe('DELETE FROM weekly_report_flows WHERE report_id=?', (req.report_id,))
     dbe('DELETE FROM weekly_reports WHERE id=?', (req.report_id,))
-    audit_log(username, client_ip(request), 'weekly_hist_delete', row[0]['week'],
-              f'删除历史周报 id={req.report_id}（{row[0]["username"]} · {row[0]["status"]}）')
+    audit_log(username, client_ip(request), 'weekly_hist_delete', row['week'],
+              f'删除历史周报 id={req.report_id}（{row["username"]} · {row["status"]}）')
     return {'ok': True}
 
 
@@ -12190,8 +12355,8 @@ def weekly_todos(week: str = '', username: str = Depends(require_auth)):
     ctx = _weekly_context(username)
     mine = _wk_report_of(week, username)
     to_fill = []
-    if mine and mine['status'] == 'draft':
-        rej = dbq("SELECT comment, created_at FROM weekly_report_flows WHERE report_id=? AND action='reject'"
+    if mine and mine['status'] in ('draft', 'rejected'):
+        rej = dbq("SELECT comment, created_at FROM weekly_report_flows WHERE report_id=? AND action IN ('reject','unreview')"
                   ' ORDER BY id DESC LIMIT 1', (mine['id'],))
         to_fill.append({'week': week, 'reason': '被驳回' if rej else '待提交',
                         'comment': rej[0]['comment'] if rej else ''})

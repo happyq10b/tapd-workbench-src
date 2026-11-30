@@ -363,12 +363,12 @@ CREATE TABLE IF NOT EXISTS weekly_reports (
     level        INTEGER NOT NULL DEFAULT 1,   -- 链上层级：1组员 2组长 3部门文书 4部门长 5中心文书 6总经理 7中心负责人
     role_key     TEXT NOT NULL DEFAULT '',     -- 填报角色（org_appointments.role_key）
     node_id      INTEGER NOT NULL DEFAULT 0,   -- 填报锚点节点（组/部门/中心）
-    status       TEXT NOT NULL DEFAULT 'draft',-- draft/submitted/reviewed/archived（驳回回到 draft）
+    status       TEXT NOT NULL DEFAULT 'draft',-- draft草稿/rejected打回/submitted已提交/reviewed已审核/archived归档
     content      TEXT NOT NULL DEFAULT '{}',   -- 模板数据 JSON（拉取快照副本，与 cards 零关联）
     extras       TEXT NOT NULL DEFAULT '',     -- 本级附加栏（重点工作/风险协调等，按层级模板）
+    title        TEXT NOT NULL DEFAULT '',     -- T-263 显示名：2026年第48周 / 2026年第48周-草稿1（提交后转正为周名）
     submitted_at TEXT NOT NULL DEFAULT '',
-    updated_at   TEXT NOT NULL DEFAULT (datetime('now','localtime')),
-    UNIQUE(week, username, level)
+    updated_at   TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 CREATE TABLE IF NOT EXISTS weekly_report_items (
     id        INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1068,6 +1068,47 @@ def init_db(force_import=False):
     # T-250z：补 src_grp 列（行来源组标记：p1=拉取事项 / p2=追加拉取 / a1=集成下级 / a2=追加集成；幂等）
     if wcols and 'src_grp' not in wcols:
         conn.execute("ALTER TABLE weekly_report_items ADD COLUMN src_grp TEXT NOT NULL DEFAULT ''")
+    # ── T-263 历史周报调整：weekly_archive 周归档标记表（幂等）──
+    conn.execute('''CREATE TABLE IF NOT EXISTS weekly_archive (
+        week        TEXT PRIMARY KEY,                -- 归档周「2026年第48周」
+        archived_at TEXT NOT NULL DEFAULT '',
+        archived_by TEXT NOT NULL DEFAULT ''
+    )''')
+    # ── T-263：weekly_reports 加 title 列 + 多草稿（同一周同人多份草稿）→ 重建表去掉 UNIQUE(week,username,level) ──
+    _wr_sql = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='weekly_reports'").fetchone()
+    _wr_cols = [r[1] for r in conn.execute('PRAGMA table_info(weekly_reports)').fetchall()]
+    if _wr_cols and 'title' not in _wr_cols:
+        conn.execute("ALTER TABLE weekly_reports ADD COLUMN title TEXT NOT NULL DEFAULT ''")
+    if _wr_sql and 'UNIQUE' in (_wr_sql[0] or ''):
+        # 重建：去 UNIQUE（同周同人同层级允许多份草稿行），保留自增 id 与全部数据
+        conn.execute('''CREATE TABLE weekly_reports_t263 (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            week         TEXT NOT NULL,
+            username     TEXT NOT NULL,
+            name         TEXT NOT NULL DEFAULT '',
+            level        INTEGER NOT NULL DEFAULT 1,
+            role_key     TEXT NOT NULL DEFAULT '',
+            node_id      INTEGER NOT NULL DEFAULT 0,
+            status       TEXT NOT NULL DEFAULT 'draft', -- draft草稿/rejected打回/submitted已提交/reviewed已审核/archived归档
+            content      TEXT NOT NULL DEFAULT '{}',
+            extras       TEXT NOT NULL DEFAULT '',
+            title        TEXT NOT NULL DEFAULT '',      -- 显示名：2026年第48周 / 2026年第48周-草稿1
+            submitted_at TEXT NOT NULL DEFAULT '',
+            updated_at   TEXT NOT NULL DEFAULT ''
+        )''')
+        conn.execute('''INSERT INTO weekly_reports_t263
+                        (id,week,username,name,level,role_key,node_id,status,content,extras,submitted_at,updated_at)
+                        SELECT id,week,username,name,level,role_key,node_id,status,content,extras,submitted_at,updated_at
+                        FROM weekly_reports''')
+        conn.execute('DROP TABLE weekly_reports')
+        conn.execute('ALTER TABLE weekly_reports_t263 RENAME TO weekly_reports')
+    # 回填显示名：草稿/打回 = 周-草稿N（同人同周按 id 序编号），正式件（已提交/已审核/归档）= 周
+    conn.execute('''UPDATE weekly_reports SET title = week || '-草稿' || (
+                        SELECT COUNT(*) FROM weekly_reports w2
+                        WHERE w2.week = weekly_reports.week AND w2.username = weekly_reports.username
+                          AND w2.status IN ('draft','rejected') AND w2.id <= weekly_reports.id)
+                    WHERE status IN ('draft','rejected') AND IFNULL(title,'') = '' ''')
+    conn.execute("UPDATE weekly_reports SET title = week WHERE IFNULL(title,'') = ''")
     # 个人界面：users 表补 avatar / photo / status_text 列（幂等）
     ucols = [r[1] for r in conn.execute('PRAGMA table_info(users)').fetchall()]
     if 'avatar' not in ucols:
