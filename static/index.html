@@ -10824,7 +10824,7 @@ function statusOptions(cur){
 // extra：附加参数，子事项传 true 表示就地刷新目录/抽屉而不整页重载
 function pinBtn(cardId,pinned,fn,offLabel,extra){
   const args=`'${cardId}',${pinned?0:1}${extra!==undefined&&extra!==null?','+extra:''}`;
-  return `<button class="pin-btn ${pinned?'on':''}" onclick="${fn}(${args})" title="${pinned?'取消置顶':'置顶（在本级目录内优先显示）'}">${pinned?'📌 已置顶':(offLabel||'📌 事项置顶')}</button>`;
+  return `<button class="pin-btn ${pinned?'on':''}" onclick="${fn}(${args})" title="${pinned?'取消置顶':'置顶（在本级目录内优先显示）'}">${pinned?'已置顶':(offLabel||'事项置顶')}</button>`;
 }
 // ── 行操作合并菜单（#55）：置顶/复制（板块行还有折叠/展开）收进「操作 ▾」 ──
 var ROW_OPS={},ROW_OPS_SEQ=0;
