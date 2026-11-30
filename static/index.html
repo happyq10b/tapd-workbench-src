@@ -2226,14 +2226,6 @@ function goLogin(){
       </div>
       <span style="flex:1"></span>
     </div>
-    <div class="wk-top" id="wkWeekBar" style="border:1px solid var(--border);border-radius:var(--radius);margin-bottom:12px;padding:8px 18px;background:var(--bg,#fafbfd)">
-      <span class="wk-hint" style="font-size:12.5px;color:var(--text)"><b>周数筛选</b></span>
-      <select id="wkWeek" class="wk-week" onchange="wkReload()"></select>
-      <span style="width:1px;height:18px;background:var(--border);margin:0 6px"></span>
-      <button class="wk-btn" id="wkSrcFilterBtn" onclick="wkPickSrcFilter()" title="按拉取/集成的来源人姓名筛选表格行（可多选）">🧑 来源人筛选</button>
-      <span style="flex:1"></span>
-      <span id="wkBarBtns" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"></span>
-    </div>
     <div class="wk-body" id="wkBody" style="padding:0"></div>
     <div id="wkHisBody" style="display:none">
       <div class="wk-top" style="border:1px solid var(--border);border-radius:var(--radius);margin-bottom:12px;padding:8px 18px;background:var(--bg,#fafbfd)">
@@ -16475,21 +16467,32 @@ var WK={week:'',info:null,tab:'fill',rows:[],extras:'',viewAcc:'',seq:0,asmSel:{
 var WK_CATS=['年度重点工作','业财融合工作','财务数智化工作','其他重点工作','文化及团队建设'];
 var WK_ST={draft:['⬜ 未提交',0],submitted:['📨 已提交',1],reviewed:['✅ 已审核',2],archived:['🔒 已归档',3]};
 function wkEsc(s){return esc(String(s==null?'':s));}
-function openWeekly(){
-  // T-250l：周报工作台——周选项填充 + 按内层视图装载（集成/历史状态各自保留）
-  var sel=document.getElementById('wkWeek');
-  if(!sel.options.length){                     // 近 6 周（ISO 自然周）
-    var d=new Date();
-    for(var i=0;i<6;i++){
-      var t=new Date(d.getTime()-i*7*86400000);t.setHours(0,0,0,0);
-      t.setDate(t.getDate()+3-((t.getDay()+6)%7));
-      var w1=new Date(t.getFullYear(),0,4);
-      var wk=1+Math.round(((t-w1)/86400000-3+((w1.getDay()+6)%7))/7);
-      var lab=t.getFullYear()+'年第'+wk+'周';
-      var o=document.createElement('option');o.value=lab;o.textContent=lab;sel.appendChild(o);
-    }
+function _wkWeekLabels(n){
+  // 近 n 周（ISO 自然周）标签列表
+  var out=[],d=new Date();
+  for(var i=0;i<(n||6);i++){
+    var t=new Date(d.getTime()-i*7*86400000);t.setHours(0,0,0,0);
+    t.setDate(t.getDate()+3-((t.getDay()+6)%7));
+    var w1=new Date(t.getFullYear(),0,4);
+    var wk=1+Math.round(((t-w1)/86400000-3+((w1.getDay()+6)%7))/7);
+    out.push(t.getFullYear()+'年第'+wk+'周');
   }
-  WK.week=sel.value;
+  return out;
+}
+function wkFillWeekSel(){
+  // T-250z9：周数筛选条改为动态卡片——渲染后填充选项并选中当前周
+  var sel=document.getElementById('wkWeek');
+  if(!sel)return;
+  if(!sel.options.length){
+    _wkWeekLabels(6).forEach(function(lab){
+      var o=document.createElement('option');o.value=lab;o.textContent=lab;sel.appendChild(o);
+    });
+  }
+  if(WK.week&&[].some.call(sel.options,function(o){return o.value===WK.week;}))sel.value=WK.week;
+}
+function openWeekly(){
+  // T-250l/z9：周报工作台装载（周数条随 wkFillHtml 渲染，选项在渲染后填充）
+  if(!WK.week)WK.week=_wkWeekLabels(6)[0];
   wkEnsureCardIndex();                           // T-250u：预载卡片索引（链接显示事项名称）
   if(WK_VIEW==='his')openWeeklyHist();else wkLoadPage();
 }
@@ -16519,6 +16522,7 @@ function wkLoadPage(){
     body.innerHTML=wkFillHtml(info)
       +wkTodoHtml(info);
     wkHistBtns();wkAsmBtns();_wkSrcFilterLabel();   // T-250q/T-250z4：按钮初始可见性同步
+    wkFillWeekSel();                                // T-250z9：周选项填充（动态周数条）
     wkBarBtnsRender(info);                          // T-250z5：拉取/集成动作按钮渲染到周数筛选条右侧
     if(info.ctx&&info.ctx.level>=2)wkChildrenBrief(info);
   }).catch(function(e){body.innerHTML='<div class="wk-sec">加载失败：'+wkEsc(e.message||e)+'</div>'});
@@ -16581,6 +16585,7 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
     h+='<div id="wkChildrenBrief"></div>';
     h+=wkFlowNote(info);           // T-250z3：上推解锁提示挪到卡片最底部
     h+='</div>';
+    h+=wkWeekBarHtml();            // T-250z9：周数筛选卡（顺序=周报集成→周数筛选→周报编辑）
     /* ── 第二部分：周报编辑（类别表格 + 附加说明 + 提交） ── */
     h+='<div class="wk-sec" id="wkFillSec"><h4 style="display:flex;align-items:center;gap:8px">周报编辑<span style="flex:1"></span>'
       +'<button class="wk-btn" id="wkUndoBtn" onclick="wkUndo()" title="撤回上一步行级操作（Ctrl+Z）">⟲ 撤回</button>'
@@ -16589,6 +16594,7 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
     h+='<div id="wkRows">'+wkRowsHtml()+'</div>';
     h+='<div style="margin-top:8px"><b style="font-size:12.5px">本级附加说明</b><textarea id="wkExtras" class="wk-tbl" style="width:100%;min-height:56px;border:1px solid var(--border);margin-top:4px" placeholder="本周重点工作 / 风险与协调事项…">'+wkEsc(info.my?info.my.extras:'')+'</textarea></div>';
   }else{
+    h+=wkWeekBarHtml();            // T-250z9：周数筛选卡（组员视图在最前）
     h+='<div class="wk-sec" id="wkFillSec"><h4 style="display:flex;align-items:center;gap:8px">周报编辑<span style="flex:1"></span>'
       +'<button class="wk-btn" id="wkUndoBtn" onclick="wkUndo()" title="撤回上一步行级操作（Ctrl+Z）">⟲ 撤回</button>'
       +'<button class="wk-btn" id="wkRedoBtn" onclick="wkRedo()" title="前进（Ctrl+Y）">⏭ 前进</button></h4>';
@@ -17147,6 +17153,17 @@ function wkReview(acc,action){
 var WK_ROLES={member:'组员',group_leader:'组长',dept_clerk:'部门文书',dept_head:'部门长',
               center_clerk:'中心文书',gm:'总经理',center_head:'中心负责人'};
 function wkRenderHistRemoved(){ /* T-250k：旧渲染器已删（历史改独立页面 openWeeklyHist） */ }
+/* T-250z9：周数筛选条（动态卡片，wk-sec 白底与其他板块统一）；顺序=周报集成→周数筛选→周报编辑 */
+function wkWeekBarHtml(){
+  return '<div class="wk-sec" id="wkWeekBar" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">'
+    +'<span style="font-size:12.5px;color:var(--text);font-weight:600">周数筛选</span>'
+    +'<select id="wkWeek" class="wk-week" onchange="wkReload()"></select>'
+    +'<span style="width:1px;height:18px;background:var(--border);margin:0 6px"></span>'
+    +'<button class="wk-btn" id="wkSrcFilterBtn" onclick="wkPickSrcFilter()" title="按拉取/集成的来源人姓名筛选表格行（可多选）">🧑 来源人筛选</button>'
+    +'<span style="flex:1"></span>'
+    +'<span id="wkBarBtns" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"></span>'
+    +'</div>';
+}
 /* T-250z5：拉取/集成动作按钮渲染到周数筛选条右侧（按角色层级出按钮） */
 function wkBarBtnsRender(info){
   var el=document.getElementById('wkBarBtns');
