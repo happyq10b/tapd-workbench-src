@@ -1467,8 +1467,8 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-addline{margin:-2px 0 10px}
 .wk-catwrap.folded .wk-tbl,.wk-catwrap.folded .wk-addline,.wk-catwrap.folded .wk-bgrp{display:none}
 .wk-tbl{width:100%;border-collapse:collapse;font-size:12.5px}
-.wk-tbl th{background:#f4f6fa;color:var(--text2);padding:6px 8px;border:1px solid var(--border);text-align:left;font-weight:600}
-.wk-tbl td{padding:4px 6px;border:1px solid var(--border);word-break:break-word}
+.wk-tbl th{background:#f4f6fa;color:var(--text2);padding:6px 8px;border:1px solid var(--border);text-align:left;font-weight:600;vertical-align:middle}
+.wk-tbl td{padding:4px 6px;border:1px solid var(--border);word-break:break-word;vertical-align:middle}
 .wk-tbl input{width:100%;border:1px solid transparent;background:transparent;padding:4px 6px;font-size:12.5px;color:var(--text);border-radius:4px}
 .wk-tbl input:focus{border-color:#9db8e8;background:#fff;outline:none}
 .wk-tbl textarea{width:100%;border:1px solid transparent;background:transparent;padding:4px 6px;font-size:12.5px;color:var(--text);border-radius:4px;min-height:34px;resize:vertical;font-family:inherit}
@@ -17258,6 +17258,7 @@ function wkApplyColW(){
   [].slice.call(document.querySelectorAll('#wkRows table[data-wkcat]')).forEach(function(t){
     hkColSetup(t,2,true);
   });
+  if(typeof _colwCommit==='function')_colwCommit();   // T-267f2：全部类别表测算完成后统一提交
 }
 /* T-265k：textarea 按内容自动增高（渲染后与输入时），上限 400px 防极端炸高 */
 function _wkAutoGrow(){
@@ -17699,7 +17700,7 @@ function hkOwnView(gid,rid){
   el.innerHTML='<div style="padding:8px">'+wxSkel(3)+'</div>';
   api('/api/weekly/items?report_id='+rid).then(function(r){
     el.innerHTML='<div class="wk-view">'+_hkItemsTable(r.items,r.report,r.flows)+(r.report.extras?'<div style="margin-top:6px"><b>附加说明：</b>'+wkEsc(r.report.extras)+'</div>':'')+'</div>';
-    hkColSetup(el.querySelector('table'),3,true);
+    hkColSetup(el.querySelector('table'),3,true);_colwCommit();
   }).catch(function(e){el.innerHTML='<div class="wk-view">'+wkEsc(e.message||'读取失败')+'</div>'});
 }
 /* T-263：展开下级周报（正式件）——submitted 行带 通过/打回 操作 */
@@ -17716,7 +17717,7 @@ function hkChildView(gid,rid){
         +'<button class="wk-btn p" onclick="hkReview('+rid+',\'approve\')">通过</button>'
         +'<button class="wk-btn d" onclick="hkReview('+rid+',\'reject\')">打回</button></div>':'')
       +'</div>';
-    hkColSetup(el.querySelector('table'),3,true);
+    hkColSetup(el.querySelector('table'),3,true);_colwCommit();
   }).catch(function(e){el.innerHTML='<div class="wk-view">'+wkEsc(e.message||'查看失败')+'</div>'});
 }
 function _hkItemsTable(items,rep,flows){
@@ -17809,6 +17810,26 @@ function _hkMeasure(txt,font){
    任意表格拖某字段列宽 → 同页所有同字段列实时同步 + 持久化；无全局宽度的字段走内容自适应 */
 function _wkColWRead(){try{var v=JSON.parse(localStorage.getItem('wkColWGlobal')||'{}');return v&&typeof v==='object'?v:{}}catch(e){return{}}}
 function _wkColWWrite(g){try{localStorage.setItem('wkColWGlobal',JSON.stringify(g))}catch(e){}}
+/* T-267f：手动调整标记——用户拖过的字段此后固定为手动宽度；未拖过的字段随内容变化持续自适应 */
+function _wkColWManual(){try{var v=JSON.parse(localStorage.getItem('wkColWManual')||'{}');return v&&typeof v==='object'?v:{}}catch(e){return{}}}
+function _wkColWManualWrite(m){try{localStorage.setItem('wkColWManual',JSON.stringify(m))}catch(e){}}
+/* T-267f2：自适应批处理——同一批渲染的多张表先各自提议宽度，全部完成后取最大值
+   统一写入全局并应用到所有同字段列（恒等宽），再统一重适配行高 */
+var _COLW_PROPOSE={};
+function _colwPropose(fld,w){if(fld)_COLW_PROPOSE[fld]=Math.max(_COLW_PROPOSE[fld]||0,w);}
+function _colwCommit(){
+  var keys=Object.keys(_COLW_PROPOSE);
+  if(keys.length){
+    var g=_wkColWRead(),m=_wkColWManual();
+    keys.forEach(function(f){if(!m[f])g[f]=_COLW_PROPOSE[f];});
+    _wkColWWrite(g);
+    keys.forEach(function(f){
+      [].slice.call(document.querySelectorAll('th[data-fld="'+f+'"]')).forEach(function(th){th.style.width=_COLW_PROPOSE[f]+'px';});
+    });
+  }
+  _COLW_PROPOSE={};
+  if(typeof _wkAutoGrow==='function')_wkAutoGrow();
+}
 function hkColSetup(tbl,flexIdx,auto){
   if(!tbl)return;
   flexIdx=(flexIdx===undefined)?-1:flexIdx;
@@ -17825,21 +17846,22 @@ function hkColSetup(tbl,flexIdx,auto){
     }
   });
   var saved=_wkColWRead();
+  var manual=_wkColWManual();
   ths.forEach(function(th,i){
     var fld=th.getAttribute('data-fld')||('');
-    if(fld&&saved[fld]){th.style.width=saved[fld]+'px';}
+    if(fld&&manual[fld]&&saved[fld]){th.style.width=saved[fld]+'px';}   // 用户拖过 → 固定手动宽度
     else if(auto&&i!==flexIdx){
       var mx=0;
       cols[i].forEach(function(t){var w=_hkMeasure(t);if(w>mx)mx=w;});
       var hw=_hkMeasure((th.textContent||'').trim(),'bold 12.5px "Microsoft YaHei",system-ui,sans-serif');
       var w=Math.min(Math.max(Math.ceil(Math.max(mx,hw))+24,56),460);
       if(fld){
-        // T-265h2：自适应结果写入全局映射——同字段首次测算后全界面收敛为同一宽度（同字段恒等宽）
-        var g=_wkColWRead();
-        if(g[fld]===undefined){g[fld]=w;_wkColWWrite(g);th.style.width=w+'px';}
-        else th.style.width=g[fld]+'px';                   // 已有收敛值（其他表先渲染）→ 采用之
+        // T-267f：未手动调整的字段随内容变化重自适应（拉取/集成/预览先自动适配，再允许手动覆盖）；
+        // 提议收集后由 _colwCommit 统一取最大值落全局——保证同字段恒等宽（T-265h2 口径保持）
+        _colwPropose(fld,w);th.style.width=w+'px';
       }else th.style.width=w+'px';
     }
+    else if(fld&&saved[fld]){th.style.width=saved[fld]+'px';}
     if(!fld)return;                                        // 无字段标识的列不参与全局联动
     var h=document.createElement('span');h.className='col-rs';h.title='拖动调整列宽（本列+右邻列，其余列不变；同名列表全局同步）';
     h.addEventListener('mousedown',function(ev){
@@ -17877,6 +17899,7 @@ function hkColSetup(tbl,flexIdx,auto){
           g.th.style.width=(g.w0+delta)+'px';
           if(g.next)g.next.style.width=(g.n0-delta)+'px';
         });
+        if(typeof _wkAutoGrow==='function')_wkAutoGrow();   // T-267f：列宽变化 → 行高随内容重适配（防截断/防留白）
       }
       function mv(e){applyDelta(clampDelta(e.clientX-x0));}
       function up(){
@@ -17885,6 +17908,7 @@ function hkColSetup(tbl,flexIdx,auto){
         g[fld]=Math.round(th.getBoundingClientRect().width);
         if(nf)g[nf]=Math.round((nextTh||prevTh).getBoundingClientRect().width);   // 邻列新宽一并持久化
         _wkColWWrite(g);
+        var m=_wkColWManual();m[fld]=true;if(nf)m[nf]=true;_wkColWManualWrite(m);   // T-267f：记入手动标记（本列+邻列）
       }
       document.addEventListener('mousemove',mv);document.addEventListener('mouseup',up);
     });
