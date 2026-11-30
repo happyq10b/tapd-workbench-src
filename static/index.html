@@ -1484,6 +1484,8 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-chipx:hover{color:var(--danger)}
 .wk-chipadd{cursor:pointer;color:#2563eb;border:1px dashed #9dbce8;border-radius:50%;width:16px;height:16px;line-height:14px;font-size:12px;font-weight:600;padding:0;margin:1px 2px;vertical-align:middle;display:inline-flex;align-items:center;justify-content:center;text-align:center;flex:none}
 .wk-chipadd:hover{background:#eef5ff}
+/* T-263c：周报集成卡下级备注（随周报上推，超长换行） */
+.wk-remark{font-size:12px;color:var(--text2);background:#f8faff;border:1px solid #dfe9f8;border-radius:6px;padding:4px 10px;margin:2px 0 4px 26px;white-space:pre-wrap;word-break:break-word;line-height:1.5}
 .wk-flowbox{border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg2,#fafbfd);padding:8px 12px;margin:6px 0 10px}
 .wk-flow{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .wk-flow-node{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:12px;font-size:12px;border:1px solid var(--border);color:var(--text2);background:#fff}
@@ -16647,7 +16649,7 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
     if(info.my&&info.my.status!=='draft')h+='<div style="margin-bottom:8px">当前正式件：'+wkEsc(info.my.title||WK.week)+' · '+wkStBadge(info.my.status)+'　提交时间：'+wkEsc((info.my.submitted_at||'—').slice(0,16))+'</div>';
     h+=wkEditBanner(info);
     h+='<div id="wkRows">'+wkRowsHtml()+'</div>';
-    h+='<div style="margin-top:8px"><b style="font-size:12.5px">本级附加说明</b><textarea id="wkExtras" class="wk-tbl" style="width:100%;min-height:56px;border:1px solid var(--border);margin-top:4px" placeholder="本周重点工作 / 风险与协调事项…"></textarea></div>';
+    h+='<div style="margin-top:8px"><b style="font-size:12.5px">备注</b><textarea id="wkExtras" class="wk-tbl" style="width:100%;min-height:56px;border:1px solid var(--border);margin-top:4px" placeholder="可填写补充说明 / 风险协调等（随周报上推，展示在上级的周报集成卡）"></textarea></div>';
   }else{
     h+=wkWeekBarHtml();            // T-250z9：周数筛选卡（组员视图在最前）
     h+='<div class="wk-sec" id="wkFillSec"><h4 style="display:flex;align-items:center;gap:8px">周报编辑<span style="flex:1"></span>'
@@ -16667,7 +16669,6 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
     else if(_st==='rejected')h+='<div class="wk-hint">↩️ 上级已打回：请到「周报历史」找到该打回记录点「编辑」修改后重新提交</div>';
     else if(_st==='reviewed')h+='<div class="wk-hint">✅ 上级已审核通过，本周报已锁定；如需修改请联系上级「反审核打回」</div>';
     else if(_st==='archived')h+='<div class="wk-hint">🔒 本周报已归档（不可修改）</div>';
-    else h+='<div class="wk-hint">提交后进入 '+wkEsc(info.ctx.reviewer?info.ctx.reviewer.role_name:'归档')+' 环节；内容为独立周报，不影响事项工作台</div>';
   }
   h+='</div>';
   return h;
@@ -17135,6 +17136,7 @@ function wkChildrenBrief(info){
       +'<b>'+wkEsc(c.name)+'</b></label>'
       +'<span class="wk-badge">'+wkEsc(c.role_name)+'</span>'+wkStBadge(c.status)
       +'<span style="flex:1"></span>'+btns+'</div>'
+      +(c.extras?'<div class="wk-remark" title="该下级随周报提交的备注">📝 '+wkEsc(c.extras)+'</div>':'')
       +'<div id="wkv_'+wkEsc(c.account)+'"></div>';
   }).join(''):'<div class="wk-hint">您没有链上下级填报人</div>';
 }

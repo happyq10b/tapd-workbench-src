@@ -11786,11 +11786,13 @@ def _wk_children(username, ctx, week):
         if not edge or edge['account'] != username or edge['role_key'] != rk_me:
             return                      # 审核边不是「我×当前角色」→ 不属于本视角下级
         seen.add(acc)
+        rep = _wk_report_of(week, acc)  # T-263c：备注（extras）随下级行下发，供周报集成卡展示
         out.append({'account': acc, 'name': _wk_member_name(acc), 'role_key': rk,
                     'role_name': _WEEKLY_ROLE_NAME.get(rk, ''),
                     'level': _WEEKLY_LVL.get(rk, 0), 'is_chain': 1,
                     'node_name': node_name or '',          # 所属架构节点（看板分组）
-                    'status': _wk_status_of(week, acc)})
+                    'status': _wk_status_of(week, acc),
+                    'extras': (rep['extras'] or '') if rep else ''})
 
     if lv == 2:                     # 组长 → 本组成员（任命 ∪ 组名绑定）
         gn = dbq('SELECT name FROM org_nodes WHERE id=?', (nid,))
