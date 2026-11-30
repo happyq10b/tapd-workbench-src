@@ -17195,8 +17195,8 @@ function wkChildrenBrief(info){
       +'<input type="checkbox" '+(can?'':'disabled')+' '+(WK.asmSel[c.account]?'checked':'')+' onchange="wkAsmSel(\''+wkEsc(c.account)+'\',this.checked)">'
       +'<b>'+wkEsc(c.name)+'</b></label>'
       +'<span class="wk-badge">'+wkEsc(c.role_name)+'</span>'+wkStBadge(c.status)
-      +'<span style="flex:1"></span>'+btns+'</div>'
-      +(c.extras?'<div class="wk-remark" title="该下级随周报提交的备注">📝 '+wkEsc(c.extras)+'</div>':'')
+      +(c.extras?'<span class="wk-remark-inline" onclick="this.classList.toggle(\'open\')" title="点击展开 / 收起备注">📝 '+wkEsc(c.extras)+'</span>':'<span style="flex:1"></span>')
+      +btns+'</div>'
       +'<div id="wkv_'+wkEsc(c.account)+'"></div>';
   }).join(''):'<div class="wk-hint">您没有链上下级填报人</div>';
 }
