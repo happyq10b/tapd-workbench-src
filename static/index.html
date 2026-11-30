@@ -1183,7 +1183,7 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .pwd-eye svg{width:15px;height:15px}
 .icon-btn:hover{color:var(--primary);background:#f0f5ff}
 .icon-btn.delete:hover{color:var(--danger);background:#fff1f0}
-.empty{padding:48px;text-align:center;color:var(--text2);font-size:13px}
+.empty{padding:40px;text-align:center;color:var(--text3);font-size:12.5px;letter-spacing:.3px}
 /* 「请选择看板」空态强调（2026-11-10 #128）：加大加粗，主文字色更醒目 */
 .empty.empty-strong{font-size:17px;font-weight:700;color:var(--text);letter-spacing:.5px}
 .modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:100;display:flex;align-items:center;justify-content:center;animation:overlayIn .18s ease;transition:opacity .16s ease}
@@ -2281,6 +2281,7 @@ function goLogin(){
       <span class="slot-ops" style="flex-shrink:0;width:auto;margin-left:auto"><button class="btn-default ops-btn" id="toolbarOpsBtn" onclick="event.stopPropagation();rowOpsShow(event,'toolbarOps')" title="新建板块 / 展开 / 折叠" style="padding:7px 16px;font-size:13px;border-radius:var(--radius-sm)">⋯</button></span>
     </div>
   </div>
+  <div class="wx-alert info" id="chkBanner" style="display:none;margin:0 0 8px">勾选模式已启用：勾选板块＝全选其下事项；完成操作后点【关闭勾选】退出</div>
   <main class="board-content" id="boardContent"></main>
 </div>
 </div><!-- /pageWorkbench -->
@@ -12563,6 +12564,7 @@ function syncChkModeBtn(btn){
   btn.title=CHK_MODE?'勾选模式已启用，点击关闭并清空全部勾选'
                     :'点击开启勾选模式（板块/事项/子事项前显示勾选框）';
   btn.classList.toggle('on',CHK_MODE);
+  var _bn=document.getElementById('chkBanner');if(_bn)_bn.style.display=CHK_MODE?'':'none';   // T-267 P2：勾选模式提示条
   // #161/#196 「全选当前」「负责板块」「负责事项」「参与事项」仅在勾选启用后出现
   ['chkAllBtn','chkMineColBtn','chkMineOwnerBtn','chkMineCcBtn'].forEach(function(id){
     const b=document.getElementById(id);
