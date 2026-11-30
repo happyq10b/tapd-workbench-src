@@ -17481,7 +17481,7 @@ function wkHistRender(){
     subs.forEach(function(x){
       var gid='hc_'+x.id;
       inner+='<div class="wk-child"><b>'+wkEsc(x.name||x.username)+'</b><span class="wk-badge">'+wkEsc(WK_ROLES[x.role_key]||'')+'</span>'
-        +'<b style="color:var(--text2)">'+wkEsc(_wkShortWeek(x.title||x.week))+'</b>'+wkStBadge(x.status)
+        +wkStBadge(x.status)
         +'<span class="wk-hint">提交：'+wkEsc((x.submitted_at||'—').slice(0,16))+'</span>'
         +(x.extras?'<span class="wk-remark-inline" onclick="this.classList.toggle(\'open\')" title="点击展开 / 收起备注">📝 '+wkEsc(x.extras)+'</span>':'<span style="flex:1"></span>')
         +(!arch&&x.status==='submitted'?'<button class="wk-btn" onclick="hkToggleView(\''+gid+'\',function(){return hkChildView(\''+gid+'\','+x.id+')})" title="查看内容并审核（通过/打回）">查看/审核</button>'
@@ -17495,7 +17495,7 @@ function wkHistRender(){
   body.innerHTML='<div class="wk-sec"><h4>🗂️ 周报历史（当前角色：'+wkEsc(WK_H.ctx?WK_H.ctx.role_name:'—')+'）</h4>'+chainBar
     +'<div class="wk-hint" style="margin:6px 0">'+(WK_H.superView
       ?'🛡️ 管理员视角：当前角色的**全部人员**周报（草稿除外）；记录仅可查看，删除权仅限超级管理员。'
-      :'我的草稿/打回可「编辑」回填到周报撰写页；下级周报仅可查看（可打回/反审核）。不同角色的周报历史相互隔离。')+'</div>'
+      :'')+'</div>'
     +(inner||'<div class="wk-hint">所选周/状态下暂无周报记录</div>')+'</div>';
 }
 function hkToggleView(gid,loader){
