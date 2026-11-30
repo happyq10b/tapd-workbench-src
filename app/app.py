@@ -12250,29 +12250,63 @@ def weekly_remind(req: WeeklyRemindReq, username: str = Depends(require_auth), r
     return {'ok': True, 'sent': sent, 'skipped': skipped}
 
 
+_WK_CHAIN_ORDER = ['member', 'group_leader', 'dept_clerk', 'dept_head', 'center_clerk', 'gm', 'center_head']
+
+
 @app.get('/api/weekly/history')
 def weekly_history(role: str = '', username: str = Depends(require_auth)):
     """T-263 历史周报改版：ctx（流程栏/角色切换）+ 本人周报（按当前角色隔离）+ 链上下级正式件 + 各周归档标记。
-    role=多角色人员指定查看岗位；下级仅展示正式件（submitted/reviewed/archived），草稿对上级不可见。"""
+    role=多角色人员指定查看岗位；下级仅展示正式件（submitted/reviewed/archived/rejected），草稿对上级不可见。
+    T-264 超管视角：超级管理员（仅内置 admin）可切换任意链角色，查看该角色下**全部人员**的非草稿周报；
+    草稿仅本人可见（超管列表同样不展示他人草稿）。响应附 srcs（各周报的来源人集合，供历史页来源人筛选）。"""
+    is_super = (username == SUPER_ADMIN)
     ctx = _weekly_context(username, role)
     own = []
-    if ctx:
+    children = []
+    super_view = False
+    if is_super:
+        super_view = True
+        rk = role if role in _WK_CHAIN_ORDER else 'member'
         own = [dict(r) for r in dbq('''SELECT id, week, level, role_key, node_id, status, extras, title, submitted_at, updated_at
                                        FROM weekly_reports WHERE username=? AND role_key=? ORDER BY id DESC''',
-                                    (username, ctx['role_key']))]
+                                    (username, rk))]
+        # 该角色下全部人员的非草稿周报（草稿仅本人可见，超管列表同样不展示）
+        children = [dict(r) for r in dbq('''SELECT id, week, username, name, level, role_key, status, extras, title, submitted_at, updated_at
+                                            FROM weekly_reports WHERE role_key=? AND status!='draft' ORDER BY id DESC''', (rk,))]
+        ctx = {'role_key': rk, 'role_name': _WEEKLY_ROLE_NAME.get(rk, ''),
+               'my_roles': [{'role_key': k, 'role_name': _WEEKLY_ROLE_NAME.get(k, ''),
+                             'level': _WEEKLY_LVL.get(k, 0)} for k in _WK_CHAIN_ORDER],
+               'super_view': True}
     else:
-        own = [dict(r) for r in dbq('''SELECT id, week, level, role_key, node_id, status, extras, title, submitted_at, updated_at
-                                       FROM weekly_reports WHERE username=? ORDER BY id DESC''', (username,))]
-    children = []
-    if ctx:
-        accs = [c['account'] for c in _wk_children(username, ctx, _wk_default_week())]
-        if accs:
-            marks = ','.join('?' * len(accs))
-            children = [dict(r) for r in dbq(f'''SELECT id, week, username, name, level, role_key, status, title, submitted_at, updated_at
-                                                 FROM weekly_reports WHERE username IN ({marks})
-                                                 AND status IN ('submitted','reviewed','archived','rejected') ORDER BY id DESC''', accs)]
+        if ctx:
+            own = [dict(r) for r in dbq('''SELECT id, week, level, role_key, node_id, status, extras, title, submitted_at, updated_at
+                                           FROM weekly_reports WHERE username=? AND role_key=? ORDER BY id DESC''',
+                                        (username, ctx['role_key']))]
+        else:
+            own = [dict(r) for r in dbq('''SELECT id, week, level, role_key, node_id, status, extras, title, submitted_at, updated_at
+                                           FROM weekly_reports WHERE username=? ORDER BY id DESC''', (username,))]
+        if ctx:
+            accs = [c['account'] for c in _wk_children(username, ctx, _wk_default_week())]
+            if accs:
+                marks = ','.join('?' * len(accs))
+                children = [dict(r) for r in dbq(f'''SELECT id, week, username, name, level, role_key, status, extras, title, submitted_at, updated_at
+                                                     FROM weekly_reports WHERE username IN ({marks})
+                                                     AND status IN ('submitted','reviewed','archived','rejected') ORDER BY id DESC''', accs)]
     archives = {r['week']: r['archived_at'] for r in dbq('SELECT week, archived_at FROM weekly_archive')}
-    return {'ctx': ctx, 'own': own, 'children': children, 'archives': archives}
+    # T-264：各周报的来源人集合（历史页来源人筛选用；src_name 行内「;」分隔）
+    ids = [r['id'] for r in own] + [r['id'] for r in children]
+    srcs = {}
+    if ids:
+        marks = ','.join('?' * len(ids))
+        for r in dbq(f"SELECT report_id, src_name FROM weekly_report_items WHERE report_id IN ({marks}) AND IFNULL(src_name,'')!=''",
+                     ids):
+            for nm in (r['src_name'] or '').replace('；', ';').split(';'):
+                nm = nm.strip()
+                if nm:
+                    srcs.setdefault(r['report_id'], set()).add(nm)
+    srcs = {k: sorted(v) for k, v in srcs.items()}
+    return {'ctx': ctx, 'own': own, 'children': children, 'archives': archives,
+            'super_view': super_view, 'srcs': srcs}
 
 
 @app.get('/api/weekly/items')
@@ -12338,11 +12372,13 @@ def weekly_archive_week(req: WeeklyArchiveReq, username: str = Depends(require_a
 @app.post('/api/weekly/history/delete')
 def weekly_history_delete(req: WeeklyHistDeleteReq, username: str = Depends(require_auth), request: Request = None):
     """T-262：删除历史周报记录（**仅管理员**）。按主键 id 精确删除主行 + 内容行 + 审核留痕（D2 最小化）。"""
-    if not is_admin(username):
-        raise HTTPException(403, '仅管理员可删除历史周报')
+    if username != SUPER_ADMIN:
+        raise HTTPException(403, '仅超级管理员可删除历史周报')
     row = _wk_report_row(req.report_id)
     if not row:
         raise HTTPException(404, '该周报记录不存在（或已删除）')
+    if row['status'] == 'draft' and row['username'] != username:
+        raise HTTPException(403, '草稿仅本人可见，不可由他人删除')
     if _wk_week_archived(row['week']):
         raise HTTPException(409, '该周周报已归档，仅可查看，不可删除')
     dbe('DELETE FROM weekly_report_items WHERE report_id=?', (req.report_id,))

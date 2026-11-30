@@ -16721,8 +16721,8 @@ function wkRowsHtml(){
       h+='<tr><td><input value="'+wkEsc(r.board)+'" onchange="wkSetField('+e.i+',\'board\',this.value)"></td>'
         +'<td><input value="'+wkEsc(r.item)+'" onchange="wkSetField('+e.i+',\'item\',this.value)"></td>'
         +'<td><textarea onchange="wkSetField('+e.i+',\'progress\',this.value)">'+wkEsc(r.progress)+'</textarea></td>'
-        +'<td style="text-align:center">'+srcCell+'</td>'
-        +'<td style="text-align:center">'+linkCell+'</td>'
+        +'<td>'+srcCell+'</td>'
+        +'<td>'+linkCell+'</td>'
         +'<td><span class="wk-rowdel" title="删除此行（可撤回）" onclick="wkDelRow('+e.i+')">✕</span></td></tr>';
       });                                            // arr2.forEach（分段行）
     });                                              // segs.forEach（本级手工/拉取/集成）
@@ -17270,11 +17270,12 @@ function wkTodoHtml(info){
   return h;
 }
 // ---------- 周报历史独立界面（T-250k / T-263 改版）：本人（按角色隔离）+ 链上下级正式件，角色/周数/状态筛选 ----------
-var WK_H={cands:[],sel:{},stSel:{},own:[],children:[],ctx:null,archives:{}};
+var WK_H={cands:[],sel:{},stSel:{},srcSel:{},srcCands:[],own:[],children:[],ctx:null,archives:{},srcs:{},superView:false};
 var HK_STS=['draft','rejected','submitted','reviewed','archived'];
 function openWeeklyHist(){
   api('/api/weekly/history?role='+encodeURIComponent(WK.role||'')).then(function(r){
     WK_H.own=r.own||[];WK_H.children=r.children||[];WK_H.ctx=r.ctx||null;WK_H.archives=r.archives||{};
+    WK_H.superView=!!r.super_view;WK_H.srcs=r.srcs||{};   // T-264：超管视角标记 + 各周报来源人集合
     var set={};
     WK_H.own.concat(WK_H.children).forEach(function(x){set[x.week]=1;});
     var d=new Date();
@@ -17289,6 +17290,8 @@ function openWeeklyHist(){
     if(!Object.keys(WK_H.sel).length)WK_H.cands.forEach(function(w){WK_H.sel[w]=true;});   // 默认全选
     Object.keys(WK_H.sel).forEach(function(w){if(WK_H.cands.indexOf(w)<0)delete WK_H.sel[w];});
     if(!Object.keys(WK_H.stSel).length)HK_STS.forEach(function(s){WK_H.stSel[s]=true;});   // 状态默认全选
+    Object.keys(WK_H.srcSel||{}).forEach(function(n){if(!WK_H.srcCands||WK_H.srcCands.indexOf(n)<0)delete WK_H.srcSel[n];});
+    WK_H.srcCands=(function(){var u={};Object.keys(WK_H.srcs||{}).forEach(function(rid){(WK_H.srcs[rid]||[]).forEach(function(n){u[n]=1;});});return Object.keys(u).sort();})();
     wkHistPaintFilter();wkHistRender();
   }).catch(function(e){document.getElementById('histBody').innerHTML='<div class="wk-sec">加载失败：'+wkEsc(e.message||e)+'</div>'});
 }
@@ -17317,8 +17320,23 @@ function wkHistPaintFilter(){
     +'<button class="wk-btn" style="padding:2px 8px" onclick="hkStAll(false)">清空</button></div>'
     +'<div class="hk-dd-list">'+HK_STS.map(function(s){
       return '<label><input type="checkbox" '+(WK_H.stSel[s]?'checked':'')+' onchange="hkStCheck(\''+s+'\',this.checked)"><span>'+wkStBadge(s)+'</span></label>';
-    }).join('')+'</div></div></div>';
+    }).join('')+'</div></div></div>'
+    +(WK_H.srcCands.length?'<div class="hk-dd"><button class="wk-btn" id="hkSrcBtn" onclick="hkSrcToggle(event)" title="按来源人筛选周报记录（可多选，即时生效）">🧑 来源人（<span id="hkSrcCnt">'+(WK_H.srcSel?Object.keys(WK_H.srcSel).length:0)+'</span>）<span class="wk-foldico">▾</span></button>'
+      +'<div class="hk-dd-panel" id="hkSrcPanel" style="display:none">'
+      +'<div style="display:flex;gap:8px;align-items:center"><span class="wk-hint" style="flex:1">按来源人筛选（可多选；不选=不过滤）</span>'
+      +'<button class="wk-btn" style="padding:2px 8px" onclick="hkSrcAll(false)">清空</button></div>'
+      +'<div class="hk-dd-list">'+WK_H.srcCands.map(function(n){
+        return '<label><input type="checkbox" '+(WK_H.srcSel[n]?'checked':'')+' onchange="hkSrcCheck(\''+n+'\',this.checked)"><span>'+wkEsc(n)+'</span></label>';
+      }).join('')+'</div></div></div>':'');
 }
+function hkSrcToggle(ev){
+  if(ev)ev.stopPropagation();
+  var p=document.getElementById('hkSrcPanel');if(!p)return;
+  p.style.display=p.style.display==='none'?'block':'none';
+}
+function hkSrcSyncBtn(){var el=document.getElementById('hkSrcCnt');if(el)el.textContent=(WK_H.srcSel?Object.keys(WK_H.srcSel).length:0);}
+function hkSrcCheck(n,on){if(on)WK_H.srcSel[n]=true;else delete WK_H.srcSel[n];hkSrcSyncBtn();wkHistRender();}
+function hkSrcAll(on){WK_H.srcSel={};hkSrcSyncBtn();wkHistRender();}
 function hkStToggle(ev){
   if(ev)ev.stopPropagation();
   var p=document.getElementById('hkStPanel');if(!p)return;
@@ -17350,12 +17368,18 @@ function hkDDAll(on){
   wkHistRender();
 }
 document.addEventListener('click',function(ev){
-  ['hkDDPanel','hkStPanel'].forEach(function(id){
+  ['hkDDPanel','hkStPanel','hkSrcPanel'].forEach(function(id){
     var p=document.getElementById(id);
     if(p&&p.style.display!=='none'&&!p.contains(ev.target)&&!((ev.target.closest||function(){return null}).call(ev.target,'#'+(id==='hkDDPanel'?'hkDDBtn':'hkStBtn'))))p.style.display='none';
   });
 });
-function _hkPass(x){return WK_H.sel[x.week]&&WK_H.stSel[x.status];}
+function _hkPass(x){
+  if(!WK_H.sel[x.week]||!WK_H.stSel[x.status])return false;
+  var selN=WK_H.srcSel?Object.keys(WK_H.srcSel).filter(function(k){return WK_H.srcSel[k];}):[];
+  if(!selN.length)return true;
+  var srcs=WK_H.srcs[x.id]||[];
+  return srcs.some(function(n){return WK_H.srcSel[n];});
+}
 function wkHistRender(){
   var body=document.getElementById('histBody');if(!body)return;
   var selW=WK_H.cands.filter(function(w){return WK_H.sel[w];});
@@ -17375,8 +17399,10 @@ function wkHistRender(){
         +(canEdit?'<button class="wk-btn p" onclick="wkEditDraft('+x.id+')" title="回填到周报撰写页继续编辑">✏️ 编辑</button>'
                   +'<button class="wk-btn d" onclick="wkHistDelDraft('+x.id+',\''+wkEsc(x.title||x.week)+'\')">🗑 删除</button>':'')
         +'<button class="wk-btn" onclick="hkToggleView(\''+gid+'\',function(){return hkOwnView(\''+gid+'\','+x.id+')})">查看内容</button>'
-        +((ME&&ME.role==='admin'&&!arch)?'<button class="wk-btn d" data-rid="'+x.id+'" onclick="hkDel('+x.id+',\''+wkEsc(x.title||x.week)+'\')" title="管理员删除该条周报（连同内容与审核留痕，不可恢复）">🗑</button>':'')
-        +'</div><div id="'+gid+'"></div>';
+        +((ME&&ME.is_super&&!arch)?'<button class="wk-btn d" data-rid="'+x.id+'" onclick="hkDel('+x.id+',\''+wkEsc(x.title||x.week)+'\')" title="超级管理员删除该条周报（连同内容与审核留痕，不可恢复）">🗑</button>':'')
+        +'</div>'
+        +(x.extras?'<div class="wk-remark" title="随周报提交的备注">📝 '+wkEsc(x.extras)+'</div>':'')
+        +'<div id="'+gid+'"></div>';
     });
     subs.forEach(function(x){
       var gid='hc_'+x.id;
@@ -17387,13 +17413,17 @@ function wkHistRender(){
         +(!arch&&x.status==='submitted'?'<button class="wk-btn" onclick="hkToggleView(\''+gid+'\',function(){return hkChildView(\''+gid+'\','+x.id+')})" title="查看内容并审核（通过/打回）">查看/审核</button>'
           :'<button class="wk-btn" onclick="hkToggleView(\''+gid+'\',function(){return hkChildView(\''+gid+'\','+x.id+')})">查看内容</button>')
         +(!arch&&x.status==='reviewed'?'<button class="wk-btn d" onclick="wkHistUnreview('+x.id+')" title="反审核打回为草稿，对方可重新提交">↩ 反审核</button>':'')
-        +((ME&&ME.role==='admin'&&!arch)?'<button class="wk-btn d" data-rid="'+x.id+'" onclick="hkDel('+x.id+',\''+wkEsc((x.name||'')+' '+(x.title||x.week))+'\')" title="管理员删除该条周报">🗑</button>':'')
-        +'</div><div id="'+gid+'"></div>';
+        +((ME&&ME.is_super&&!arch)?'<button class="wk-btn d" data-rid="'+x.id+'" onclick="hkDel('+x.id+',\''+wkEsc((x.name||'')+' '+(x.title||x.week))+'\')" title="超级管理员删除该条周报">🗑</button>':'')
+        +'</div>'
+        +(x.extras?'<div class="wk-remark" title="随周报提交的备注">📝 '+wkEsc(x.extras)+'</div>':'')
+        +'<div id="'+gid+'"></div>';
     });
   });
   var chainBar=(WK_H.ctx&&typeof wkFlowBar==='function')?wkFlowBar({ctx:WK_H.ctx}):'';
   body.innerHTML='<div class="wk-sec"><h4>🗂️ 周报历史（当前角色：'+wkEsc(WK_H.ctx?WK_H.ctx.role_name:'—')+'）</h4>'+chainBar
-    +'<div class="wk-hint" style="margin:6px 0">我的草稿/打回可「编辑」回填到周报撰写页；下级周报仅可查看（可打回/反审核）。不同角色的周报历史相互隔离。</div>'
+    +'<div class="wk-hint" style="margin:6px 0">'+(WK_H.superView
+      ?'🔧 超级管理员视角：当前角色的**全部人员**周报（草稿除外）；草稿仅本人可见。可🗑删除记录。'
+      :'我的草稿/打回可「编辑」回填到周报撰写页；下级周报仅可查看（可打回/反审核）。不同角色的周报历史相互隔离。')+'</div>'
     +(inner||'<div class="wk-hint">所选周/状态下暂无周报记录</div>')+'</div>';
 }
 function hkToggleView(gid,loader){
