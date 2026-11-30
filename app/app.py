@@ -11733,6 +11733,21 @@ def _wk_report_row(rid):
     return dict(rows[0]) if rows else None
 
 
+def _wk_validate_content(content):
+    """T-265：除备注外全部字段必填——至少一行有效内容，行内 板块/事项/每周进展 不得为空。
+    完全空行忽略；校验通过返回有效行集（空行已剔除）。"""
+    eff = [r for r in (content or [])
+           if any(str(r.get(k, '') or '').strip() for k in ('board', 'item', 'progress'))]
+    if not eff:
+        raise HTTPException(400, '请至少填写一行周报内容（板块 / 事项 / 每周进展）')
+    for i, r in enumerate(eff, 1):
+        miss = [n for k, n in (('board', '板块'), ('item', '事项'), ('progress', '每周进展'))
+                if not str(r.get(k, '') or '').strip()]
+        if miss:
+            raise HTTPException(400, '第 %d 行%s：%s 必填（备注选填）' % (i, r.get('category') or '', ' / '.join(miss)))
+    return eff
+
+
 def _wk_official_of(week, username, level):
     """本人该周该层级的正式件（已提交/已审核/归档；T-263 提交转正目标行）"""
     rows = dbq('''SELECT * FROM weekly_reports WHERE week=? AND username=? AND level=?
@@ -12061,15 +12076,17 @@ def weekly_save(req: WeeklySaveReq, username: str = Depends(require_auth), reque
             raise HTTPException(400, '周数不匹配（该草稿属于 %s）' % row['week'])
         if row['status'] not in ('draft', 'rejected'):
             raise HTTPException(409, '该记录已提交/已归档，仅可查看，不能保存')
+        eff = _wk_validate_content(req.content)   # T-265 必填校验
         dbe('UPDATE weekly_reports SET extras=?, updated_at=? WHERE id=?', (req.extras or '', _wk_now(), row['id']))
-        _wk_replace_items(row['id'], req.content)
+        _wk_replace_items(row['id'], eff)
         audit_log(username, client_ip(request), 'weekly_save', week,
                   f'保存草稿「{row["title"]}」（{row["status"]}，{len(req.content or [])} 行）')
         return {'ok': True, 'report_id': row['id'], 'status': row['status'], 'title': row['title']}
     if not ctx:
         raise HTTPException(403, '您暂未列入周报链（无架构任命），请联系管理员')
+    eff = _wk_validate_content(req.content)   # T-265 必填校验
     rid = _wk_new_draft(week, username, ctx)
-    _wk_replace_items(rid, req.content)
+    _wk_replace_items(rid, eff)
     dbe('UPDATE weekly_reports SET extras=?, updated_at=? WHERE id=?', (req.extras or '', _wk_now(), rid))
     title = dbq('SELECT title FROM weekly_reports WHERE id=?', (rid,))[0]['title']
     audit_log(username, client_ip(request), 'weekly_save', week,
@@ -12107,13 +12124,14 @@ def weekly_submit(req: WeeklySaveReq, username: str = Depends(require_auth), req
     else:
         dlevel = ctx['level']
     status = 'archived' if ctx['level'] >= 7 else 'submitted'
+    eff = _wk_validate_content(req.content)   # T-265 必填校验
     off = _wk_official_of(week, username, dlevel)
     if off and off['status'] in ('reviewed', 'archived'):
         raise HTTPException(409, '该周报已审核/归档，如需修改请联系上级反审核打回')
     resub = bool(off and off['status'] == 'submitted')
     if req.report_id and off:
         # 草稿内容并入正式件（保留 flows 留痕），删除草稿行
-        _wk_replace_items(off['id'], req.content)
+        _wk_replace_items(off['id'], eff)
         dbe('''UPDATE weekly_reports SET extras=?, status=?, title=?, submitted_at=?, updated_at=? WHERE id=?''',
             (req.extras or '', status, week, _wk_now(), _wk_now(), off['id']))
         dbe('DELETE FROM weekly_report_items WHERE report_id=?', (src_row['id'],))
@@ -12121,11 +12139,12 @@ def weekly_submit(req: WeeklySaveReq, username: str = Depends(require_auth), req
         rid = off['id']
     elif req.report_id:
         rid = src_row['id']
+        _wk_replace_items(rid, eff)
         dbe('''UPDATE weekly_reports SET status=?, title=?, submitted_at=?, updated_at=? WHERE id=?''',
             (status, week, _wk_now(), _wk_now(), rid))
     else:
         rid = _wk_upsert_report(week, username, ctx, status)
-        _wk_replace_items(rid, req.content)
+        _wk_replace_items(rid, eff)
         dbe('UPDATE weekly_reports SET extras=?, submitted_at=?, updated_at=? WHERE id=?',
             (req.extras or '', _wk_now(), _wk_now(), rid))
     if ctx.get('reviewer'):
