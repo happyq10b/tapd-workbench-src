@@ -1466,6 +1466,19 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-tbl input:focus{border-color:#9db8e8;background:#fff;outline:none}
 .wk-tbl textarea{width:100%;border:1px solid transparent;background:transparent;padding:4px 6px;font-size:12.5px;color:var(--text);border-radius:4px;min-height:34px;resize:vertical;font-family:inherit}
 .wk-tbl textarea:focus{border-color:#9db8e8;background:#fff;outline:none}
+/* T-262：周报历史查看内容表 —— 固定布局 + 列宽拖拽手柄（用户自调列宽，localStorage 持久化） */
+.wk-tbl.colrs{table-layout:fixed}
+.wk-tbl.colrs th{position:relative;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wk-tbl.colrs td{word-break:break-word}
+.wk-tbl .col-rs{position:absolute;top:0;right:-3px;width:9px;height:100%;cursor:col-resize;user-select:none;z-index:5}
+.wk-tbl .col-rs::after{content:'';position:absolute;top:15%;right:3px;width:2px;height:70%;background:#c6d4ec;border-radius:2px}
+.wk-tbl .col-rs:hover::after{background:#2563eb}
+/* T-262：周数多选下拉面板 */
+.hk-dd{position:relative;display:inline-flex}
+.hk-dd-panel{position:absolute;top:calc(100% + 6px);left:0;z-index:60;min-width:320px;max-width:92vw;background:#fff;border:1px solid var(--border);border-radius:var(--radius-sm);box-shadow:0 8px 24px rgba(30,60,120,.14);padding:8px 10px}
+.hk-dd-list{display:grid;grid-template-columns:1fr 1fr;gap:2px 14px;max-height:300px;overflow:auto;margin-top:6px}
+.hk-dd-list label{display:flex;align-items:center;gap:6px;padding:3px 6px;border-radius:5px;cursor:pointer;font-size:12.5px;color:var(--text)}
+.hk-dd-list label:hover{background:#f0f5fd}
 .wk-chip{display:inline-flex;align-items:center;gap:2px;background:#eef5ff;border:1px solid #c9dbf5;color:#2563eb;border-radius:10px;padding:1px 6px;font-size:11px;margin:1px 2px;vertical-align:middle}
 .wk-chipx{cursor:pointer;color:#7d97c4;font-size:10px;margin-left:2px}
 .wk-chipx:hover{color:var(--danger)}
@@ -16500,11 +16513,12 @@ function openWeekly(){
 var WK_VIEW='int';
 function wkShow(v){
   WK_VIEW=v;
-  document.getElementById('wktInt').classList.toggle('on',v==='int');
-  document.getElementById('wktHis').classList.toggle('on',v==='his');
-  document.getElementById('wkWeekBar').style.display=(v==='int')?'':'none';
-  document.getElementById('wkBody').style.display=(v==='int')?'':'none';
-  document.getElementById('wkHisBody').style.display=(v==='his')?'':'none';
+  // T-262：元素判空——装载未完成（异步 wkLoadPage 未渲染出 wkWeekBar）时点页签不炸
+  var ti=document.getElementById('wktInt');if(ti)ti.classList.toggle('on',v==='int');
+  var th=document.getElementById('wktHis');if(th)th.classList.toggle('on',v==='his');
+  var wb=document.getElementById('wkWeekBar');if(wb)wb.style.display=(v==='int')?'':'none';
+  var ib=document.getElementById('wkBody');if(ib)ib.style.display=(v==='int')?'':'none';
+  var hb=document.getElementById('wkHisBody');if(hb)hb.style.display=(v==='his')?'':'none';
   if(v==='his')openWeeklyHist();else wkLoadPage();
 }
 function closeWeekly(){switchPage('workbench')}   // T-250c：✕ = 回到事项工作台页签
@@ -17233,16 +17247,38 @@ function openWeeklyHist(){
     wkHistPaintChips();wkHistRender();
   }).catch(function(e){document.getElementById('histBody').innerHTML='<div class="wk-sec">加载失败：'+wkEsc(e.message||e)+'</div>'});
 }
-function wkHistToggle(w){if(WK_H.sel[w])delete WK_H.sel[w];else WK_H.sel[w]=true;wkHistPaintChips();wkHistRender();}
-function wkHistAll(on){WK_H.cands.forEach(function(w){if(on)WK_H.sel[w]=true;else delete WK_H.sel[w];});wkHistPaintChips();wkHistRender();}
+/* T-262：周数筛选改为下拉勾选（多选）——勾选即时生效，点面板外关闭 */
 function wkHistPaintChips(){
   var el=document.getElementById('histChips');if(!el)return;
-  el.innerHTML='<button class="wk-btn" onclick="wkHistAll(true)">全选</button>'
-    +'<button class="wk-btn" onclick="wkHistAll(false)">清空</button>'
-    +WK_H.cands.map(function(w){
-      return '<button class="wk-tab'+(WK_H.sel[w]?' on':'')+'" style="padding:3px 10px" onclick="wkHistToggle(\''+w+'\')">'+w+'</button>';
-    }).join('');
+  var selN=WK_H.cands.filter(function(w){return WK_H.sel[w];}).length;
+  el.innerHTML='<div class="hk-dd"><button class="wk-btn" id="hkDDBtn" onclick="hkDDToggle(event)" title="勾选要回看的周（可多选，即时生效）">🗓 周数筛选（已选 <span id="hkDDCnt">'+selN+'</span>/'+WK_H.cands.length+'）<span class="wk-foldico">▾</span></button>'
+    +'<div class="hk-dd-panel" id="hkDDPanel" style="display:none">'
+    +'<div style="display:flex;gap:8px;align-items:center"><span class="wk-hint" style="flex:1">勾选要回看的周（可多选）</span>'
+    +'<button class="wk-btn" style="padding:2px 8px" onclick="hkDDAll(true)">全选</button>'
+    +'<button class="wk-btn" style="padding:2px 8px" onclick="hkDDAll(false)">清空</button></div>'
+    +'<div class="hk-dd-list">'+WK_H.cands.map(function(w){
+      return '<label><input type="checkbox" '+(WK_H.sel[w]?'checked':'')+' onchange="hkDDCheck(\''+w+'\',this.checked)"><span>'+wkEsc(w)+'</span></label>';
+    }).join('')+'</div></div></div>';
 }
+function hkDDToggle(ev){
+  if(ev)ev.stopPropagation();
+  var p=document.getElementById('hkDDPanel');if(!p)return;
+  p.style.display=p.style.display==='none'?'block':'none';
+}
+function hkDDCount(){return WK_H.cands.filter(function(w){return WK_H.sel[w];}).length;}
+function hkDDSyncBtn(){var el=document.getElementById('hkDDCnt');if(el)el.textContent=hkDDCount();}
+function hkDDCheck(w,on){if(on)WK_H.sel[w]=true;else delete WK_H.sel[w];hkDDSyncBtn();wkHistRender();}   // 面板保持打开，仅更新计数
+function hkDDAll(on){
+  WK_H.cands.forEach(function(w){if(on)WK_H.sel[w]=true;else delete WK_H.sel[w];});
+  hkDDSyncBtn();
+  var p=document.getElementById('hkDDPanel');
+  if(p)p.querySelectorAll('input[type=checkbox]').forEach(function(cb){cb.checked=!!on;});
+  wkHistRender();
+}
+document.addEventListener('click',function(ev){
+  var p=document.getElementById('hkDDPanel');
+  if(p&&p.style.display!=='none'&&!p.contains(ev.target)&&ev.target.id!=='hkDDBtn'&&!((ev.target.closest||function(){return null}).call(ev.target,'#hkDDBtn')))p.style.display='none';
+});
 function wkHistRender(){
   var body=document.getElementById('histBody');if(!body)return;
   var selW=WK_H.cands.filter(function(w){return WK_H.sel[w];});
@@ -17256,12 +17292,51 @@ function wkHistRender(){
       var gi='hk_'+w.replace(/\D/g,'_');
       inner+='<div class="wk-child"><span class="wk-badge">'+wkEsc(WK_ROLES[x.role_key]||'')+'</span>'+wkStBadge(x.status)
         +'<span class="wk-hint">提交：'+wkEsc((x.submitted_at||'—').slice(0,16))+'</span>'
-        +'<span style="flex:1"></span><button class="wk-btn" onclick="hkView(\''+gi+'\',\''+w+'\')">查看内容</button></div>'
+        +'<span style="flex:1"></span><button class="wk-btn" onclick="hkView(\''+gi+'\',\''+w+'\')">查看内容</button>'
+        +((ME&&ME.role==='admin')?'<button class="wk-btn d" data-rid="'+x.id+'" onclick="hkDel('+x.id+',\''+w+'（'+wkEsc(WK_ROLES[x.role_key]||'')+'）\')" title="删除该条周报（连同内容与审核留痕，不可恢复）">🗑 删除</button>':'')
+        +'</div>'
         +'<div id="'+gi+'"></div>';
     });
   });
   body.innerHTML='<div class="wk-sec"><h4>🗂️ 我的周报（按所选周显示）</h4>'
     +(inner||'<div class="wk-hint">所选周暂无周报记录</div>')+'</div>';
+}
+/* T-262：admin 删除历史周报（连同内容行与审核留痕，不可恢复） */
+function hkDel(rid,label){
+  if(!confirm('确定删除'+(label||'该条')+'的历史周报？\n将连同周报内容与审核留痕一并删除，不可恢复。'))return;
+  api('/api/weekly/history/delete',{method:'POST',body:JSON.stringify({report_id:rid})})
+    .then(function(){
+      toast('已删除该条历史周报');
+      if(typeof openWeeklyHist==='function')openWeeklyHist();
+    })
+    .catch(function(e){toast(e.message||'删除失败')});
+}
+/* T-262：历史查看内容表 —— 列宽重排（类别/板块/事项定宽、每周进展自适应）+ 用户拖拽自调（localStorage 持久化） */
+var HK_COLW_KEY='wkHistColW';
+function hkColSetup(tbl){
+  if(!tbl)return;
+  tbl.classList.add('colrs');
+  var ths=[].slice.call(tbl.querySelectorAll('tr:first-child th'));
+  var sv=null;
+  try{sv=JSON.parse(localStorage.getItem(HK_COLW_KEY)||'null');}catch(e){}
+  ths.forEach(function(th,i){
+    if(sv&&sv[i])th.style.width=sv[i]+'px';
+    var h=document.createElement('span');h.className='col-rs';h.title='拖动调整列宽';
+    h.addEventListener('mousedown',function(ev){
+      ev.preventDefault();ev.stopPropagation();
+      var x0=ev.clientX,w0=th.getBoundingClientRect().width;
+      function mv(e){th.style.width=Math.max(46,w0+e.clientX-x0)+'px';}
+      function up(){
+        document.removeEventListener('mousemove',mv);document.removeEventListener('mouseup',up);
+        try{
+          var cur=JSON.parse(localStorage.getItem(HK_COLW_KEY)||'[]');cur[i]=Math.round(th.getBoundingClientRect().width);
+          localStorage.setItem(HK_COLW_KEY,JSON.stringify(cur));
+        }catch(e){}
+      }
+      document.addEventListener('mousemove',mv);document.addEventListener('mouseup',up);
+    });
+    th.appendChild(h);
+  });
 }
 function hkView(gid,week){
   var el=document.getElementById(gid);
@@ -17279,15 +17354,18 @@ function hkView(gid,week){
         +(hasSrc?'<td style="text-align:center">'+(nms.length?nms.map(function(n){return '<span class="wk-badge">'+wkEsc(n)+'</span>';}).join(' '):'—')+'</td>':'')
         +'<td style="text-align:center">'+(links||'<span style="color:var(--text3)">—</span>')+'</td></tr>';
     }).join('');
-    if(!(r.items||[]).length)it='<tr><td colspan="4" style="color:var(--text3);text-align:center;padding:10px">该周报提交时未包含任何事项行</td></tr>';
+    if(!(r.items||[]).length)it='<tr><td colspan="6" style="color:var(--text3);text-align:center;padding:10px">该周报提交时未包含任何事项行</td></tr>';
     var fl=(r.flows||[]).filter(function(f){return f.action!=='edit';})
       .map(function(f){return '<div class="wk-hint">'+wkEsc(f.created_at)+' · '+wkEsc(f.reviewer)+' · '
         +({approve:'审核通过',reject:'驳回',unreview:'反审核打回'}[f.action]||f.action)
         +(f.comment?'（'+wkEsc(f.comment)+'）':'')+'</div>';}).join('');
-    el.innerHTML='<div class="wk-view"><table class="wk-tbl"><tr><th>类别</th><th>板块</th><th>事项</th><th>每周进展</th>'+(hasSrc?'<th style="width:70px">来源</th>':'')+'<th style="width:44px">事项</th></tr>'+it+'</table>'
+    var tbl='<table class="wk-tbl"><tr><th style="width:104px">类别</th><th style="width:128px">板块</th><th style="width:168px">事项</th><th>每周进展</th>'
+      +(hasSrc?'<th style="width:86px">来源</th>':'')+'<th style="width:158px">事项链接</th></tr>'+it+'</table>';
+    el.innerHTML='<div class="wk-view">'+tbl
       +(r.report.extras?'<div style="margin-top:6px"><b>附加说明：</b>'+wkEsc(r.report.extras)+'</div>':'')
       +(fl?'<div style="margin-top:8px"><b>审核留痕：</b>'+fl+'</div>':'')
       +'</div>';
+    hkColSetup(el.querySelector('table'));
   }).catch(function(e){el.innerHTML='<div class="wk-view">'+wkEsc(e.message||'查看失败')+'</div>'});
 }
 // ==================== 周报集成结束 ====================

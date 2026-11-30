@@ -11574,6 +11574,10 @@ class WeeklyRemindReq(BaseModel):
     targets: List[str] = []
 
 
+class WeeklyHistDeleteReq(BaseModel):
+    report_id: int
+
+
 def _wk_now():
     return datetime.now().strftime('%Y-%m-%d %H:%M')
 
@@ -12157,10 +12161,26 @@ def weekly_remind(req: WeeklyRemindReq, username: str = Depends(require_auth), r
 
 @app.get('/api/weekly/history')
 def weekly_history(username: str = Depends(require_auth)):
-    """我的全部周报（跨周历史）—— T-250j：提交后可回看每周提交的周报"""
-    rows = [dict(r) for r in dbq('''SELECT week, level, role_key, status, extras, submitted_at, updated_at
+    """我的全部周报（跨周历史）—— T-250j：提交后可回看每周提交的周报（含 id 供 T-262 admin 删除）"""
+    rows = [dict(r) for r in dbq('''SELECT id, week, level, role_key, status, extras, submitted_at, updated_at
                                     FROM weekly_reports WHERE username=? ORDER BY id DESC''', (username,))]
     return {'reports': rows}
+
+
+@app.post('/api/weekly/history/delete')
+def weekly_history_delete(req: WeeklyHistDeleteReq, username: str = Depends(require_auth), request: Request = None):
+    """T-262：删除历史周报记录（**仅管理员**）。按主键 id 精确删除主行 + 内容行 + 审核留痕（D2 最小化）。"""
+    if not is_admin(username):
+        raise HTTPException(403, '仅管理员可删除历史周报')
+    row = dbq('SELECT id, week, username, status FROM weekly_reports WHERE id=?', (req.report_id,))
+    if not row:
+        raise HTTPException(404, '该周报记录不存在（或已删除）')
+    dbe('DELETE FROM weekly_report_items WHERE report_id=?', (req.report_id,))
+    dbe('DELETE FROM weekly_report_flows WHERE report_id=?', (req.report_id,))
+    dbe('DELETE FROM weekly_reports WHERE id=?', (req.report_id,))
+    audit_log(username, client_ip(request), 'weekly_hist_delete', row[0]['week'],
+              f'删除历史周报 id={req.report_id}（{row[0]["username"]} · {row[0]["status"]}）')
+    return {'ok': True}
 
 
 @app.get('/api/weekly/todos')
