@@ -16570,6 +16570,15 @@ function wkFlowNote(info){
   }
   return '<div class="wk-flow-note" style="border-color:#b7eb8f;background:#f6ffed"><b style="color:#389e0d">✅ 下级周报已齐，可提交上推</b></div>';
 }
+/* T-261：保存/提交按钮组（按状态变化文案）——挪入「周报编辑」标题行（撤回/前进左侧） */
+function wkActBtns(info){
+  var st=info.my?info.my.status:'draft';
+  if(st==='reviewed'||st==='archived')return '';
+  if(st==='submitted')return '<button class="wk-btn" onclick="wkSave()" title="覆盖已提交内容，保持待审核态">💾 保存修改</button>'
+    +'<button class="wk-btn p" onclick="wkSubmit()" title="覆盖原内容并重新上推">🔄 重新提交</button>';
+  return '<button class="wk-btn" onclick="wkSave()">💾 保存草稿</button>'
+    +'<button class="wk-btn p" onclick="wkSubmit()">📤 提交周报</button>';
+}
 function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——由 wkLoadPage 拼装）；T-250x：上级视图拆两部分
   var h='';
   if(info.reject)h+='<div class="wk-sec" style="border-color:#ffa39e;background:#fff1f0"><b style="color:var(--danger)">↩️ 上级驳回了您的周报</b><div style="font-size:12.5px;margin-top:4px">驳回意见：'+wkEsc(info.reject)+'</div></div>';
@@ -16588,6 +16597,7 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
     h+=wkWeekBarHtml();            // T-250z9：周数筛选卡（顺序=周报集成→周数筛选→周报编辑）
     /* ── 第二部分：周报编辑（类别表格 + 附加说明 + 提交） ── */
     h+='<div class="wk-sec" id="wkFillSec"><h4 style="display:flex;align-items:center;gap:8px">周报编辑<span style="flex:1"></span>'
+      +wkActBtns(info)
       +'<button class="wk-btn" id="wkUndoBtn" onclick="wkUndo()" title="撤回上一步行级操作（Ctrl+Z）">⟲ 撤回</button>'
       +'<button class="wk-btn" id="wkRedoBtn" onclick="wkRedo()" title="前进（Ctrl+Y）">⏭ 前进</button></h4>';
     if(info.my&&info.my.status!=='draft')h+='<div style="margin-bottom:8px">当前状态：'+wkStBadge(info.my.status)+'　提交时间：'+wkEsc((info.my.submitted_at||'').slice(0,16))+'</div>';
@@ -16596,6 +16606,7 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
   }else{
     h+=wkWeekBarHtml();            // T-250z9：周数筛选卡（组员视图在最前）
     h+='<div class="wk-sec" id="wkFillSec"><h4 style="display:flex;align-items:center;gap:8px">周报编辑<span style="flex:1"></span>'
+      +wkActBtns(info)
       +'<button class="wk-btn" id="wkUndoBtn" onclick="wkUndo()" title="撤回上一步行级操作（Ctrl+Z）">⟲ 撤回</button>'
       +'<button class="wk-btn" id="wkRedoBtn" onclick="wkRedo()" title="前进（Ctrl+Y）">⏭ 前进</button></h4>';
     if(!info.ctx){h+='<div class="wk-hint">您暂未列入周报链（无架构任命）——如为管理员请用「状态看板」全景查看。</div>';}
@@ -16611,16 +16622,6 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
   }
   if(info.ctx){
     var _st=info.my?info.my.status:'draft';
-    h+='<div style="margin-top:12px;display:flex;gap:8px">';
-    if(_st==='draft'||!info.my){
-      h+='<button class="wk-btn" onclick="wkSave()">💾 保存草稿</button>'
-        +'<button class="wk-btn p" onclick="wkSubmit()">📤 提交周报（上推）</button>';
-    }else if(_st==='submitted'){
-      // T-250e：上级未审核 → 可修改并重新提交（覆盖原内容）
-      h+='<button class="wk-btn" onclick="wkSave()">💾 保存修改</button>'
-        +'<button class="wk-btn p" onclick="wkSubmit()">🔄 重新提交（覆盖原内容）</button>';
-    }
-    h+='</div>';
     if(_st==='submitted')h+='<div class="wk-hint">已提交待审核：上级审核前您可继续修改并「重新提交」覆盖原内容；审核通过后将锁定（需上级反审核才能修改）</div>';
     else if(_st==='reviewed')h+='<div class="wk-hint">✅ 上级已审核通过，本周报已锁定；如需修改请联系上级「反审核打回」</div>';
     else if(_st==='archived')h+='<div class="wk-hint">🔒 本周报已归档（不可修改）</div>';

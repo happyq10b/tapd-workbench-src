@@ -11716,52 +11716,71 @@ def _wk_status_of(week, username):
     return r['status'] if r else ''
 
 
+def _wk_reviewer_edge(rk, node_id):
+    """T-261 角色隔离：候选人以其节点上的岗位 rk 计算链上审核边（而非其全局最高岗位）——
+    兼任多岗者按其在该节点的岗位定位审核人，避免跨角色串用。"""
+    if rk == 'member':
+        return _wk_appt_on(node_id, 'group_leader') or \
+            _wk_find_reviewer(node_id, ['dept_clerk', 'dept_head', 'center_clerk', 'gm', 'center_head'])
+    if rk == 'group_leader':
+        return _wk_find_reviewer(node_id, ['dept_clerk', 'dept_head', 'center_clerk', 'gm', 'center_head'])
+    if rk == 'dept_clerk':
+        return _wk_appt_on(node_id, 'dept_head') or \
+            _wk_find_reviewer(node_id, ['center_clerk', 'gm', 'center_head'])
+    return None
+
+
 def _wk_children(username, ctx, week):
-    """下一级填报人清单（状态看板）。is_chain=1 表示其审核人就是我（解锁门槛）。"""
-    lv, nid = ctx['level'], ctx['node_id']
+    """下一级填报人清单。T-261 角色隔离：仅返回「链上审核人 = 我本人 × 当前所选角色」的直连下级，
+    全部 is_chain=1——多角色用户（如 部门文书 兼任 组长）切换视角时各角色下辖人员互不混入：
+    部门文书视角只看各组长（及无组长的直报组员），自己兼任组长的小组组员只在组长视角出现。"""
+    lv, nid, rk_me = ctx['level'], ctx['node_id'], ctx['role_key']
     out, seen = [], set()
 
-    def _add(acc, rk, chain, node_name=''):
+    def _add(acc, rk, cand_nid, node_name=''):
         if not acc or acc in seen or acc == username:
             return
+        edge = _wk_reviewer_edge(rk, cand_nid)
+        if not edge or edge['account'] != username or edge['role_key'] != rk_me:
+            return                      # 审核边不是「我×当前角色」→ 不属于本视角下级
         seen.add(acc)
         out.append({'account': acc, 'name': _wk_member_name(acc), 'role_key': rk,
                     'role_name': _WEEKLY_ROLE_NAME.get(rk, ''),
-                    'level': _WEEKLY_LVL.get(rk, 0), 'is_chain': 1 if chain else 0,
-                    'node_name': node_name or '',          # T-250z3：所属架构节点（看板分组）
+                    'level': _WEEKLY_LVL.get(rk, 0), 'is_chain': 1,
+                    'node_name': node_name or '',          # 所属架构节点（看板分组）
                     'status': _wk_status_of(week, acc)})
 
     if lv == 2:                     # 组长 → 本组成员（任命 ∪ 组名绑定）
-        cands = {}
+        gn = dbq('SELECT name FROM org_nodes WHERE id=?', (nid,))
+        cands = []
         for r in dbq('''SELECT m.account AS account FROM org_appointments a
                         JOIN team_members m ON m.id=a.member_id
                         WHERE a.node_id=? AND a.role_key='member' ''', (nid,)):
-            cands[r['account']] = 'member'
-        gn = dbq('SELECT name FROM org_nodes WHERE id=?', (nid,))
+            cands.append(r['account'])
         if gn:
             for r in _wk_bound_accounts([gn[0]['name']]):
-                cands.setdefault(r['account'], 'member')
-        for acc, rk in cands.items():
-            cctx = _weekly_context(acc)
-            _add(acc, rk, bool(cctx and cctx.get('reviewer') and cctx['reviewer']['account'] == username),
-                 gn[0]['name'] if gn else '')
-    elif lv in (3, 4):              # 部门文书/部门长 → 部门子树内的组长与组员（任命 ∪ 绑定）
+                cands.append(r['account'])
+        for acc in cands:
+            _add(acc, 'member', nid, gn[0]['name'] if gn else '')
+    elif lv in (3, 4):              # 部门文书/部门长 → 部门子树内「审核边=我×当前角色」的直连下级
         sub = _org_node_descendants(nid) | {nid}
         marks = ','.join('?' * len(sub))
-        cands = {}
-        for r in dbq(f'''SELECT a.role_key AS role_key, m.account AS account, n.name AS node_name
+        cands = {}                  # account -> (role_key, node_id, node_name)
+        for r in dbq(f'''SELECT a.role_key AS role_key, m.account AS account, n.id AS node_id, n.name AS node_name
                          FROM org_appointments a JOIN team_members m ON m.id=a.member_id
                          JOIN org_nodes n ON n.id=a.node_id
                          WHERE a.node_id IN ({marks}) AND a.role_key IN ('group_leader','member','dept_clerk')
                          ORDER BY a.node_id''', list(sub)):
-            cands.setdefault(r['account'], (r['role_key'], r['node_name']))
+            cands.setdefault(r['account'], (r['role_key'], r['node_id'], r['node_name']))
         nnames = [x['name'] for x in dbq(f'SELECT name FROM org_nodes WHERE id IN ({marks})', list(sub))]
-        for r in _wk_bound_accounts(nnames):          # T-250 本地化：绑定成员也入链
-            cands.setdefault(r['account'], ('member', ''))   # 绑定成员无任命节点 → 前端归入锚点部门组
-        for acc, (rk, nn) in cands.items():
-            cctx = _weekly_context(acc)
-            # is_chain = 该成员的链上审核人就是我（解锁门槛；其余仅为可见/可催促）
-            _add(acc, rk, bool(cctx and cctx.get('reviewer') and cctx['reviewer']['account'] == username), nn)
+        for r in _wk_bound_accounts(nnames):          # 绑定成员（无任命）→ 以其绑定节点的组员身份参与
+            if r['account'] in cands:
+                continue
+            cctx = _weekly_context(r['account'])
+            if cctx and cctx['role_key'] == 'member':
+                cands[r['account']] = ('member', cctx['node_id'], cctx['node_name'])
+        for acc, (rk, cnid, cnn) in cands.items():
+            _add(acc, rk, cnid, cnn)
     elif lv == 5:                   # 中心文书 → 各部门长
         for r in dbq('''SELECT m.account AS account FROM org_appointments a
                         JOIN team_members m ON m.id=a.member_id
