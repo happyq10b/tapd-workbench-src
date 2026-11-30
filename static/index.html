@@ -1503,6 +1503,9 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-flow-note{margin-top:6px;border:1px solid var(--border);border-radius:6px;padding:5px 10px;font-size:12.5px}
 .wk-rowdel{color:var(--danger);cursor:pointer;font-size:12px;padding:0 4px}
 .wk-jump{cursor:pointer;font-size:14px;color:#2563eb}
+/* T-265i：事项链接 chip 化（与来源人 chip 同款底色），随列宽收缩省略防溢出 */
+.wk-linkchip{display:inline-flex;align-items:center;max-width:100%;overflow:hidden;vertical-align:middle}
+.wk-linkchip .wk-lname{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wk-jump:hover{opacity:.7}
 .wk-add{color:#2563eb;cursor:pointer;font-size:12px;padding:4px 8px;display:inline-block}
 .wk-child{display:flex;align-items:center;gap:10px;padding:8px 6px;border-bottom:1px dashed var(--border);font-size:13px}
@@ -16768,7 +16771,7 @@ function wkRowsHtml(){
         +'<span class="wk-chipadd" title="勾选来源人（可多选，架构人员）" onclick="wkPickSrc('+e.i+')">＋</span>';
       var linkCell=ids.map(function(id,ii){
           var nm=wkCardName(id);
-          return '<span style="white-space:nowrap"><span class="wk-jump" title="打开事项详情（工作台）" onclick="wkOpenCard(\''+wkEsc(id)+'\')">'+wkEsc(nm||'事项')+'</span><span class="wk-chipx" title="移除该链接" onclick="wkDelLinkAt('+e.i+','+ii+')">✕</span></span>';
+          return '<span class="wk-chip wk-linkchip" title="打开事项详情（工作台）"><span class="wk-lname wk-jump" style="font-size:11px" onclick="wkOpenCard(\''+wkEsc(id)+'\')">'+wkEsc(nm||'事项')+'</span><span class="wk-chipx" title="移除该链接" onclick="wkDelLinkAt('+e.i+','+ii+')">✕</span></span>';
         }).join(' ')
         +'<span class="wk-chipadd" title="勾选事项链接（可多选）" onclick="wkPickLink('+e.i+')">＋</span>';
       h+='<tr><td><input value="'+wkEsc(r.board)+'" onchange="wkSetField('+e.i+',\'board\',this.value)"></td>'
@@ -17551,7 +17554,7 @@ function _hkItemsTable(items,rep,flows){
     var nms=String(row.src_name||'').split(';').filter(Boolean);
     var links=String(row.src_card||'').split(';').filter(Boolean).map(function(id){
       var nm=wkCardName(id);
-      return '<span class="wk-jump" title="打开事项详情（工作台）" onclick="wkOpenCard(\''+wkEsc(id)+'\')">'+wkEsc(nm||'事项')+'</span>';
+      return '<span class="wk-chip wk-linkchip" title="打开事项详情（工作台）"><span class="wk-lname wk-jump" style="font-size:11px" onclick="wkOpenCard(\''+wkEsc(id)+'\')">'+wkEsc(nm||'事项')+'</span></span>';
     }).join(' ');
     return '<tr><td>'+wkEsc(row.category)+'</td><td>'+wkEsc(row.board)+'</td><td>'+wkEsc(row.item)+'</td><td>'+wkEsc(row.progress)+'</td>'
       +'<td style="text-align:center">'+(nms.length?nms.map(function(n){return '<span class="wk-badge">'+wkEsc(n)+'</span>';}).join(' '):'—')+'</td>'
