@@ -1482,7 +1482,7 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-chip{display:inline-flex;align-items:center;gap:2px;background:#eef5ff;border:1px solid #c9dbf5;color:#2563eb;border-radius:10px;padding:1px 6px;font-size:11px;margin:1px 2px;vertical-align:middle}
 .wk-chipx{cursor:pointer;color:#7d97c4;font-size:10px;margin-left:2px}
 .wk-chipx:hover{color:var(--danger)}
-.wk-chipadd{cursor:pointer;color:#2563eb;border:1px dashed #9dbce8;border-radius:50%;width:16px;height:16px;line-height:14px;font-size:12px;font-weight:600;padding:0;margin:1px 2px;vertical-align:middle;display:inline-flex;align-items:center;justify-content:center;text-align:center;flex:none}
+.wk-chipadd{cursor:pointer;color:#2563eb;border:1px dashed #9dbce8;border-radius:50%;width:16px;height:16px;line-height:14px;font-size:12px;font-weight:600;padding:0;margin:1px 2px 1px 9px;vertical-align:middle;display:inline-flex;align-items:center;justify-content:center;text-align:center;flex:none}
 .wk-chipadd:hover{background:#eef5ff}
 /* T-263c：周报集成卡下级备注（随周报上推，超长换行） */
 .wk-remark{font-size:12px;color:var(--text2);background:#f8faff;border:1px solid #dfe9f8;border-radius:6px;padding:4px 10px;margin:2px 0 4px 26px;white-space:pre-wrap;word-break:break-word;line-height:1.5}
@@ -16558,6 +16558,7 @@ function wkLoadPage(){
     if(pb){var ex0=document.getElementById('wkExtras');if(ex0)ex0.value=pb.extras||'';wkHistReset();}
     WK.baseline=_wkSnap();                         // T-263：装载/回填完成即建立未保存脏检查基线
     wkHistBtns();wkAsmBtns();_wkSrcFilterLabel();   // T-250q/T-250z4：按钮初始可见性同步
+    wkApplyColW();                                   // T-263d：撰写页表格列宽自适应/拖拽持久化
     wkFillWeekSel();                                // T-250z9：周选项填充（动态周数条）
     wkBarBtnsRender(info);                          // T-250z5：拉取/集成动作按钮渲染到周数筛选条右侧
     if(info.ctx&&info.ctx.level>=2)wkChildrenBrief(info);
@@ -16691,7 +16692,7 @@ function wkRowsHtml(){
     var folded=!!WK.fold[cat];   // T-250p：类别折叠态（重渲染保留）
     h+='<div class="wk-catwrap'+(folded?' folded':'')+'">'
       +'<div class="wk-cat" onclick="wkToggleCat(\''+cat+'\')" title="点击折叠 / 展开该类别"><span class="wk-foldico">'+(folded?'▸':'▾')+'</span>'+wkEsc(cat)+(folded?'　·　'+(cats[cat]||[]).length+' 行（已折叠）':'')+'</div>'
-      +'<table class="wk-tbl"><tr><th style="width:14%">板块</th><th style="width:22%">事项</th><th>每周进展</th><th style="width:110px">来源</th><th style="width:150px">事项链接</th><th style="width:44px">删除</th></tr>';
+      +'<table class="wk-tbl" data-wkcat="'+wkEsc(cat)+'"><tr><th style="width:14%">板块</th><th style="width:22%">事项</th><th>每周进展</th><th style="width:110px">来源</th><th style="width:150px">事项链接</th><th style="width:44px">删除</th></tr>';
     /* 类别内分段：本级手工 → 拉取 → 集成（无该段行则不显示段标题） */
     var segs=[['本级手工',function(x){return !_wkIsPullRow(x)&&!_wkIsAsmRow(x);}],
               ['拉取',_wkIsPullRow],
@@ -17053,7 +17054,13 @@ function wkSetField(i,f,v){
   if(!WK.rows[i]||WK.rows[i][f]===v)return;
   wkPushHist();WK.rows[i][f]=v;
 }
-function wkRefreshRows(){var el=document.getElementById('wkRows');if(el)el.innerHTML=wkRowsHtml();wkAsmBtns();_wkSrcFilterLabel()}
+/* T-263d：撰写页表格列宽（策略与历史页一致：进入先按内容自适应，拖拽后按内容签名持久化） */
+function wkApplyColW(){
+  [].slice.call(document.querySelectorAll('#wkRows table[data-wkcat]')).forEach(function(t){
+    hkColSetup(t,'wkFillColW:'+t.getAttribute('data-wkcat'),2,true);
+  });
+}
+function wkRefreshRows(){var el=document.getElementById('wkRows');if(el)el.innerHTML=wkRowsHtml();wkApplyColW();wkAsmBtns();_wkSrcFilterLabel()}
 /* ---------- 行级撤回/前进（T-250i）----------
    全量快照栈：每次行级变更（改单元格/加行/删行/拉取覆盖）前压入当前行集快照（上限 50 步），
    撤回/前进 = 弹栈整集恢复 —— 行序、跨类别行与索引天然一致；
@@ -17400,7 +17407,7 @@ function hkOwnView(gid,rid){
   el.innerHTML='<div class="wk-hint" style="padding:8px">加载中…</div>';
   api('/api/weekly/items?report_id='+rid).then(function(r){
     el.innerHTML='<div class="wk-view">'+_hkItemsTable(r.items,r.report,r.flows)+(r.report.extras?'<div style="margin-top:6px"><b>附加说明：</b>'+wkEsc(r.report.extras)+'</div>':'')+'</div>';
-    hkColSetup(el.querySelector('table'));
+    hkColSetup(el.querySelector('table'),'wkHistColW',3,true);
   }).catch(function(e){el.innerHTML='<div class="wk-view">'+wkEsc(e.message||'读取失败')+'</div>'});
 }
 /* T-263：展开下级周报（正式件）——submitted 行带 通过/打回 操作 */
@@ -17417,7 +17424,7 @@ function hkChildView(gid,rid){
         +'<button class="wk-btn p" onclick="hkReview('+rid+',\'approve\')">✔ 通过</button>'
         +'<button class="wk-btn d" onclick="hkReview('+rid+',\'reject\')">↩ 打回</button></div>':'')
       +'</div>';
-    hkColSetup(el.querySelector('table'));
+    hkColSetup(el.querySelector('table'),'wkHistColW',3,true);
   }).catch(function(e){el.innerHTML='<div class="wk-view">'+wkEsc(e.message||'查看失败')+'</div>'});
 }
 function _hkItemsTable(items,rep,flows){
@@ -17488,16 +17495,42 @@ function hkDel(rid,label){
     })
     .catch(function(e){toast(e.message||'删除失败')});
 }
-/* T-262：历史查看内容表 —— 列宽重排（类别/板块/事项定宽、每周进展自适应）+ 用户拖拽自调（localStorage 持久化） */
-var HK_COLW_KEY='wkHistColW';
-function hkColSetup(tbl){
+/* T-262/T-263d：列宽拖拽通用化——历史页与撰写页表格共用。
+   key=localStorage 存储键；flexIdx=自适应列（不设宽，吸收剩余空间）；auto=无已存宽度时按内容自适应。
+   自适应带内容签名：内容变化（换周/拉取/集成）→ 重新自适应；内容未变 → 沿用用户拖拽的宽度。 */
+var _hkMctx=null;
+function _hkMeasure(txt,font){
+  _hkMctx=_hkMctx||document.createElement('canvas').getContext('2d');
+  _hkMctx.font=font||'12.5px "Microsoft YaHei",system-ui,sans-serif';
+  return _hkMctx.measureText(txt||'').width;
+}
+function hkColSetup(tbl,key,flexIdx,auto){
   if(!tbl)return;
+  flexIdx=(flexIdx===undefined)?-1:flexIdx;
   tbl.classList.add('colrs');
   var ths=[].slice.call(tbl.querySelectorAll('tr:first-child th'));
-  var sv=null;
-  try{sv=JSON.parse(localStorage.getItem(HK_COLW_KEY)||'null');}catch(e){}
+  var cols=ths.map(function(){return [];});
+  [].slice.call(tbl.querySelectorAll('tr')).forEach(function(tr){
+    if(tr.querySelector('th'))return;
+    var tds=tr.children;
+    if(tds[0]&&tds[0].colSpan>1)return;                    // 分段/空态行不参与测量
+    for(var i=0;i<ths.length&&i<tds.length;i++){
+      var inp=tds[i].querySelector('input');
+      cols[i].push(inp?String(inp.value):(tds[i].textContent||'').replace(/\s+/g,' ').trim());
+    }
+  });
+  var sig=key+':'+cols.map(function(a){var s=a.join('\u0001');return s.length+':'+s.slice(0,240);}).join('|');
+  var saved=null;
+  try{saved=JSON.parse(localStorage.getItem(key)||'null');}catch(e){}
+  var useSaved=!!(saved&&saved.sig===sig&&saved.w);
   ths.forEach(function(th,i){
-    if(sv&&sv[i])th.style.width=sv[i]+'px';
+    if(useSaved){if(saved.w[i])th.style.width=saved.w[i]+'px';}
+    else if(auto&&i!==flexIdx){
+      var mx=0;
+      cols[i].forEach(function(t){var w=_hkMeasure(t);if(w>mx)mx=w;});
+      var hw=_hkMeasure((th.textContent||'').trim(),'bold 12.5px "Microsoft YaHei",system-ui,sans-serif');
+      th.style.width=Math.min(Math.max(Math.ceil(Math.max(mx,hw))+24,56),460)+'px';
+    }
     var h=document.createElement('span');h.className='col-rs';h.title='拖动调整列宽';
     h.addEventListener('mousedown',function(ev){
       ev.preventDefault();ev.stopPropagation();
@@ -17506,8 +17539,10 @@ function hkColSetup(tbl){
       function up(){
         document.removeEventListener('mousemove',mv);document.removeEventListener('mouseup',up);
         try{
-          var cur=JSON.parse(localStorage.getItem(HK_COLW_KEY)||'[]');cur[i]=Math.round(th.getBoundingClientRect().width);
-          localStorage.setItem(HK_COLW_KEY,JSON.stringify(cur));
+          var cur=null;
+          try{cur=JSON.parse(localStorage.getItem(key)||'null');}catch(e){}
+          var w=ths.map(function(t){return Math.round(t.getBoundingClientRect().width);});
+          localStorage.setItem(key,JSON.stringify({sig:sig,w:w,prev:cur&&cur.sig===sig?cur.w:null}));
         }catch(e){}
       }
       document.addEventListener('mousemove',mv);document.addEventListener('mouseup',up);
