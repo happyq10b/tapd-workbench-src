@@ -11623,17 +11623,29 @@ def _wk_bound_accounts(node_names):
         names + names)
 
 
-def _weekly_context(username):
-    """当前用户的周报链上下文（多角色取最高层级，原型口径）。"""
+def _weekly_context(username, role_pick=''):
+    """当前用户的周报链上下文（默认取最高层级岗位；role_pick 指定岗位时以该岗位为锚——
+    T-250z2 多角色切换：链条点击自己的环节切换编辑视角，审核链/下级/流程随锚点变化）。"""
     rows = dbq('''SELECT a.node_id AS node_id, a.role_key AS role_key, n.name AS node_name
                   FROM org_appointments a JOIN org_nodes n ON n.id=a.node_id
                   JOIN team_members m ON m.id=a.member_id WHERE m.account=?''', (username,))
-    best = None
+    cands, order = {}, []
     for r in rows:
         lv = _WEEKLY_LVL.get(r['role_key'])
-        if lv and (best is None or lv > best['level']):
-            best = dict(r)
-            best['level'] = lv
+        if not lv:
+            continue
+        d = dict(r)
+        d['level'] = lv
+        if r['role_key'] not in cands:
+            cands[r['role_key']] = d
+            order.append(r['role_key'])
+    best = None
+    if role_pick and role_pick in cands:
+        best = cands[role_pick]
+    else:
+        for rk in order:
+            if best is None or cands[rk]['level'] > best['level']:
+                best = cands[rk]
     if not best and not is_admin(username):
         # T-250 本地化：无链岗位任命者按**部门/组绑定**视为组员（周报链覆盖全体成员）
         mrow = dbq('SELECT departments, workgroups FROM team_members WHERE account=?', (username,))
@@ -11670,6 +11682,10 @@ def _weekly_context(username):
         reviewer['role_name'] = _WEEKLY_ROLE_NAME.get(reviewer['role_key'], '')
     best['reviewer'] = reviewer
     best['role_name'] = _WEEKLY_ROLE_NAME.get(best['role_key'], '')
+    # T-250z2：多角色人员——下发全部周报岗位（前端链条上自己的环节可点击切换）
+    best['my_roles'] = [{'role_key': rk, 'role_name': _WEEKLY_ROLE_NAME.get(rk, ''),
+                         'level': cands[rk]['level'], 'node_id': cands[rk]['node_id'],
+                         'node_name': cands[rk]['node_name']} for rk in order]
     return best
 
 
@@ -11820,10 +11836,10 @@ def _wk_notify(receiver, sender, kind, week, content):
 
 
 @app.get('/api/weekly/info')
-def weekly_info(week: str = '', username: str = Depends(require_auth)):
-    """我的周报上下文：层级 / 审核人 / 解锁状态 / 我的报告 / 下一级状态"""
+def weekly_info(week: str = '', role: str = '', username: str = Depends(require_auth)):
+    """我的周报上下文：层级 / 审核人 / 解锁状态 / 我的报告 / 下一级状态（role=多角色人员指定编辑岗位）"""
     week = _wk_norm_week(week or _wk_default_week())
-    ctx = _weekly_context(username)
+    ctx = _weekly_context(username, role)
     my = _wk_report_of(week, username)
     children, unlocked, chain_pend = [], True, []
     if ctx:
@@ -11895,13 +11911,13 @@ def weekly_pull(week: str = '', scope: str = '', username: str = Depends(require
 
 
 @app.get('/api/weekly/assemble')
-def weekly_assemble(week: str = '', accounts: str = '', username: str = Depends(require_auth)):
+def weekly_assemble(week: str = '', accounts: str = '', role: str = '', username: str = Depends(require_auth)):
     """T-250o：上级集成——把链上下级**已审核**的周报行拼接排序（按类别→来源人→板块→事项），
     每行标注 src_name（来源人），供上级在填报表格中增删改后作为本级周报保存/提交。
     T-250o2（用户口径）：仅手动触发；accounts=逗号分隔勾选名单（前端仅✅已审核可勾选）——
     为空则返回空 rows（不默认执行）；只读汇聚，不改下级周报本体。"""
     week = _wk_norm_week(week or _wk_default_week())
-    ctx = _weekly_context(username)
+    ctx = _weekly_context(username, role)
     if not ctx:
         raise HTTPException(403, '您暂未列入周报链（无架构任命），无法集成下级周报')
     if ctx['level'] < 2:
@@ -11951,9 +11967,9 @@ def weekly_link_cards(names: str = '', username: str = Depends(require_auth)):
 
 
 @app.post('/api/weekly/save')
-def weekly_save(req: WeeklySaveReq, username: str = Depends(require_auth), request: Request = None):
+def weekly_save(req: WeeklySaveReq, username: str = Depends(require_auth), request: Request = None, role: str = ''):
     week = _wk_norm_week(req.week or _wk_default_week())
-    ctx = _weekly_context(username)
+    ctx = _weekly_context(username, role)
     if not ctx and not is_admin(username):
         raise HTTPException(403, '您暂未列入周报链（无架构任命），请联系管理员')
     my = _wk_report_of(week, username)
@@ -11970,9 +11986,9 @@ def weekly_save(req: WeeklySaveReq, username: str = Depends(require_auth), reque
 
 
 @app.post('/api/weekly/submit')
-def weekly_submit(req: WeeklySaveReq, username: str = Depends(require_auth), request: Request = None):
+def weekly_submit(req: WeeklySaveReq, username: str = Depends(require_auth), request: Request = None, role: str = ''):
     week = _wk_norm_week(req.week or _wk_default_week())
-    ctx = _weekly_context(username)
+    ctx = _weekly_context(username, role)
     if not ctx:
         raise HTTPException(403, '您暂未列入周报链（无架构任命），请联系管理员')
     my = _wk_report_of(week, username)
@@ -12062,10 +12078,10 @@ def weekly_review(req: WeeklyReviewReq, username: str = Depends(require_auth), r
 
 
 @app.get('/api/weekly/board')
-def weekly_board(week: str = '', username: str = Depends(require_auth)):
-    """填报状态看板：上一级查看下一级已提交/未提交人员"""
+def weekly_board(week: str = '', role: str = '', username: str = Depends(require_auth)):
+    """填报状态看板：上一级查看下一级已提交/未提交人员（role=多角色人员指定岗位）"""
     week = _wk_norm_week(week or _wk_default_week())
-    ctx = _weekly_context(username)
+    ctx = _weekly_context(username, role)
     if ctx:
         children = _wk_children(username, ctx, week)
         done = sum(1 for c in children if c['status'] in ('submitted', 'reviewed', 'archived'))

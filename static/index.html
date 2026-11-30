@@ -1475,6 +1475,9 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-flow{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .wk-flow-node{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:12px;font-size:12px;border:1px solid var(--border);color:var(--text2);background:#fff}
 .wk-flow-node.now{background:#e6f4ff;border-color:#91caff;color:#0958d9;font-weight:600}
+.wk-flow-node.mine{cursor:pointer;border-color:#91caff;color:#1677ff;background:#f0f8ff}
+.wk-flow-node.mine:hover{background:#e6f4ff}
+.wk-flow-node.mine.next{background:#fffbe6;border-color:#ffe58f;color:#d48806}
 .wk-flow-node.next{background:#fffbe6;border-color:#ffe58f;color:#d48806;font-weight:600}
 .wk-flow-node.end{color:var(--text3)}
 .wk-flow-arrow{color:var(--text3);font-size:11px}
@@ -16465,7 +16468,7 @@ function clampAllPersonBoxes(root){
 
 // ==================== 周报集成（T-250） ====================
 // 全屏独立视图，与事项工作台零耦合：WK* 命名空间，不触碰看板/事项任何渲染逻辑。
-var WK={week:'',info:null,tab:'fill',rows:[],extras:'',viewAcc:'',seq:0,asmSel:{},fold:{}};
+var WK={week:'',info:null,tab:'fill',rows:[],extras:'',viewAcc:'',seq:0,asmSel:{},fold:{},role:''};   // role=多角色人员的当前编辑岗位（链条点击切换）
 var WK_CATS=['年度重点工作','业财融合工作','财务数智化工作','其他重点工作','文化及团队建设'];
 var WK_ST={draft:['⬜ 未提交',0],submitted:['📨 已提交',1],reviewed:['✅ 已审核',2],archived:['🔒 已归档',3]};
 function wkEsc(s){return esc(String(s==null?'':s));}
@@ -16506,7 +16509,7 @@ function wkLoadPage(){
   var seq=++WK.seq;   // 请求序号守卫——消息跳转等场景双 fetch 时，过期响应丢弃
   var body=document.getElementById('wkBody');
   body.innerHTML='<div style="color:var(--text3);font-size:13px;padding:20px">加载中…</div>';
-  api('/api/weekly/info?week='+encodeURIComponent(WK.week)).then(function(info){
+  api('/api/weekly/info?week='+encodeURIComponent(WK.week)+'&role='+encodeURIComponent(WK.role||'')).then(function(info){
     if(seq!==WK.seq)return;
     WK.info=info;
     _wkMergeCardNames(info.items);                 // T-250u：已保存行的链接名称兜底
@@ -16518,7 +16521,7 @@ function wkLoadPage(){
       +wkTodoHtml(info);
     wkHistBtns();wkAsmBtns();                       // T-250q：集成/清空按钮初始可见性同步
     if(info.ctx&&info.ctx.level>=2)wkChildrenBrief(info);
-    api('/api/weekly/board?week='+encodeURIComponent(WK.week)).then(function(r){
+    api('/api/weekly/board?week='+encodeURIComponent(WK.week)+'&role='+encodeURIComponent(WK.role||'')).then(function(r){
       if(seq!==WK.seq)return;
       var el=document.getElementById('wkBoardSec');
       if(el)el.innerHTML=wkBoardHtml(r);
@@ -16540,13 +16543,20 @@ function wkFlowBar(info){
   var CHAIN=[['member','组员'],['group_leader','组长'],['dept_clerk','部门文书'],['dept_head','部门长'],
              ['center_clerk','中心文书'],['gm','总经理'],['center_head','中心负责人']];
   var myRk=info.ctx.role_key, rv=info.ctx.reviewer, rvRk=rv?rv.role_key:null;
+  var mine={};   // T-250z2：多角色人员——链条上自己的全部环节可点击切换编辑视角（后续各角色编辑界面差异化）
+  (info.ctx.my_roles||[]).forEach(function(r){mine[r.role_key]=r;});
   var h='<div class="wk-flowbox"><div class="wk-flow">';
   CHAIN.forEach(function(p){
-    var rk=p[0], nm=p[1], cls='wk-flow-node', label;
-    if(rk===myRk){cls+=' now';label='📍 我 · '+nm;}
+    var rk=p[0], nm=p[1], cls='wk-flow-node', label, attr='';
+    if(rk===myRk){cls+=' now';label='📍 我 · '+nm;}   // 当前生效岗位
+    else if(mine[rk]){
+      cls+=' mine';label='我 · '+nm;
+      if(rk===rvRk)cls+=' next';                      // 该环节同时是本岗位的审核人（如文书兼任上级链）
+      attr=' onclick="wkSetRole(\''+rk+'\')" title="切换到我的角色：'+nm+'（对应编辑界面）"';
+    }
     else if(rk===rvRk){cls+=' next';label=wkEsc(rv.name||'')+'（'+nm+'）';}   // 仅下一级（审核人）显示姓名
     else{label=nm;}
-    h+='<span class="'+cls+'">'+label+'</span><span class="wk-flow-arrow">→</span>';
+    h+='<span class="'+cls+'"'+attr+'>'+label+'</span><span class="wk-flow-arrow">→</span>';
   });
   h+='<span class="wk-flow-node end">归档</span>';
   h+='</div>';
@@ -16878,7 +16888,7 @@ function _wkAsmSelAccounts(){
   return sel;
 }
 function _wkAsmFetch(sel){
-  return api('/api/weekly/assemble?week='+encodeURIComponent(WK.week)+'&accounts='+encodeURIComponent(sel.join(',')));
+  return api('/api/weekly/assemble?week='+encodeURIComponent(WK.week)+'&accounts='+encodeURIComponent(sel.join(','))+'&role='+encodeURIComponent(WK.role||''));
 }
 function _wkAsmScroll(){var sec=document.getElementById('wkRows');if(sec)sec.scrollIntoView({behavior:'smooth'})}
 /* T-250z：集成组——【集成下级】(组 a1) 与【追加集成】(组 a2) 相互独立，互不向对方结果写入。
@@ -17059,7 +17069,7 @@ function wkViewChild(acc){
 }
 function wkSave(){
   var ex=document.getElementById('wkExtras');
-  api('/api/weekly/save',{method:'POST',body:JSON.stringify({week:WK.week,content:WK.rows,extras:ex?ex.value:''})})
+  api('/api/weekly/save?role='+encodeURIComponent(WK.role||''),{method:'POST',body:JSON.stringify({week:WK.week,content:WK.rows,extras:ex?ex.value:''})})
     .then(function(r){
       toast(r.status==='submitted'?'已保存修改（保持待审核，内容已覆盖）':'草稿已保存');
       wkReload();                                    // T-250s：刷新状态行（表格行保留在内存）
@@ -17068,7 +17078,7 @@ function wkSave(){
 }
 function wkSubmit(){
   var ex=document.getElementById('wkExtras');
-  api('/api/weekly/submit',{method:'POST',body:JSON.stringify({week:WK.week,content:WK.rows,extras:ex?ex.value:''})})
+  api('/api/weekly/submit?role='+encodeURIComponent(WK.role||''),{method:'POST',body:JSON.stringify({week:WK.week,content:WK.rows,extras:ex?ex.value:''})})
     .then(function(r){
       toast(r.resubmitted?'已重新提交（覆盖原内容，待上级审核）':(r.status==='archived'?'已提交并归档（链末）':'已提交，推送给上级审核'));
       wkReload();
@@ -17157,6 +17167,14 @@ function wkRemindDo(targets){
 var WK_ROLES={member:'组员',group_leader:'组长',dept_clerk:'部门文书',dept_head:'部门长',
               center_clerk:'中心文书',gm:'总经理',center_head:'中心负责人'};
 function wkRenderHistRemoved(){ /* T-250k：旧渲染器已删（历史改独立页面 openWeeklyHist） */ }
+/* T-250z2：点击链条上自己的环节切换当前编辑岗位（流程/审核人/下级随锚点变化） */
+function wkSetRole(rk){
+  if(WK.role===rk)return;
+  WK.role=rk;
+  WK.rows=[];                                    // 切换视角重建编辑区（已保存草稿随 info 恢复）
+  wkHistReset();
+  wkLoadPage();
+}
 /* ---------- 待办（T-250j2：单页整合——去填报/去审核改为页内锚点滚动） ---------- */
 function wkTodoHtml(info){
   var h='<div class="wk-sec" id="wkTodoSec"><h4>📥 我的周报待办</h4>';
