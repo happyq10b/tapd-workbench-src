@@ -12278,12 +12278,12 @@ def weekly_history(role: str = '', username: str = Depends(require_auth)):
     role=多角色人员指定查看岗位；下级仅展示正式件（submitted/reviewed/archived/rejected），草稿对上级不可见。
     T-264 超管视角：超级管理员（仅内置 admin）可切换任意链角色，查看该角色下**全部人员**的非草稿周报；
     草稿仅本人可见（超管列表同样不展示他人草稿）。响应附 srcs（各周报的来源人集合，供历史页来源人筛选）。"""
-    is_super = (username == SUPER_ADMIN)
+    admin_view = is_admin(username)   # T-265b：超级管理员+普通管理员均可切角色看全员（但无删除权）
     ctx = _weekly_context(username, role)
     own = []
     children = []
     super_view = False
-    if is_super:
+    if admin_view:
         super_view = True
         rk = role if role in _WK_CHAIN_ORDER else 'member'
         own = [dict(r) for r in dbq('''SELECT id, week, level, role_key, node_id, status, extras, title, submitted_at, updated_at
@@ -12295,7 +12295,7 @@ def weekly_history(role: str = '', username: str = Depends(require_auth)):
         ctx = {'role_key': rk, 'role_name': _WEEKLY_ROLE_NAME.get(rk, ''),
                'my_roles': [{'role_key': k, 'role_name': _WEEKLY_ROLE_NAME.get(k, ''),
                              'level': _WEEKLY_LVL.get(k, 0)} for k in _WK_CHAIN_ORDER],
-               'super_view': True}
+               'super_view': True}   # 管理员视角标记（仅控制查看范围，无删除权）
     else:
         if ctx:
             own = [dict(r) for r in dbq('''SELECT id, week, level, role_key, node_id, status, extras, title, submitted_at, updated_at
@@ -12349,6 +12349,8 @@ def weekly_draft_delete(req: WeeklyRowDeleteReq, username: str = Depends(require
     row = _wk_report_row(req.report_id)
     if not row:
         raise HTTPException(404, '该周报记录不存在（或已删除）')
+    if row['status'] == 'draft' and row['username'] != username:
+        raise HTTPException(403, '草稿仅本人可见，不可由他人删除')
     if row['username'] != username and not is_admin(username):
         raise HTTPException(403, '仅可删除本人的周报草稿')
     if row['status'] not in ('draft', 'rejected'):

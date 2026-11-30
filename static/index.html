@@ -17344,6 +17344,9 @@ function openWeeklyHist(){
     if(!Object.keys(WK_H.sel).length)WK_H.cands.forEach(function(w){WK_H.sel[w]=true;});   // 默认全选
     Object.keys(WK_H.sel).forEach(function(w){if(WK_H.cands.indexOf(w)<0)delete WK_H.sel[w];});
     Object.keys(WK_H.yearSel||{}).forEach(function(y){if(_wkYearOpts().indexOf(y)<0)delete WK_H.yearSel[y];});
+    if(!Object.keys(WK_H.yearSel||{}).filter(function(k){return WK_H.yearSel[k];}).length){
+      WK_H.yearSel[String(new Date().getFullYear())]=true;   // T-265b：默认选中当前年份
+    }
     if(!Object.keys(WK_H.stSel).length)HK_STS.forEach(function(s){WK_H.stSel[s]=true;});   // 状态默认全选
     Object.keys(WK_H.srcSel||{}).forEach(function(n){if(!WK_H.srcCands||WK_H.srcCands.indexOf(n)<0)delete WK_H.srcSel[n];});
     WK_H.srcCands=(function(){var u={};Object.keys(WK_H.srcs||{}).forEach(function(rid){(WK_H.srcs[rid]||[]).forEach(function(n){u[n]=1;});});return Object.keys(u).sort();})();
@@ -17363,10 +17366,6 @@ function wkHistPaintFilter(){
     +'<div class="hk-dd-list">'+years.map(function(y){
       return '<label><input type="checkbox" '+(WK_H.yearSel[y]?'checked':'')+' onchange="hkYearCheck(\''+y+'\',this.checked)"><span>'+y+' 年</span></label>';
     }).join('')+'</div></div></div>'
-    +'<span class="wk-hint" style="font-size:12.5px;color:var(--text);font-weight:600">周数</span>'
-    +'<select class="wk-week" id="hkYearQuick" onchange="hkYearQuick(this.value)"><option value="">全部年份</option>'
-    +years.map(function(y){return '<option value="'+y+'"'+(WK_H.yearSel[y]?' selected':'')+'>'+y+' 年</option>';}).join('')
-    +'</select>'
     +'<div class="hk-dd"><button class="wk-btn" id="hkDDBtn" onclick="hkDDToggle(event)" title="勾选要回看的周（可多选，即时生效）">🗓 周数（<span id="hkDDCnt">'+selN+'</span>/'+WK_H.cands.length+'）<span class="wk-foldico">▾</span></button>'
     +'<div class="hk-dd-panel" id="hkDDPanel" style="display:none">'
     +'<div style="display:flex;gap:8px;align-items:center"><span class="wk-hint" style="flex:1">勾选要回看的周（可多选）</span>'
@@ -17406,11 +17405,6 @@ function hkYearToggle(ev){
 }
 function hkYearCheck(y,on){if(on)WK_H.yearSel[y]=true;else delete WK_H.yearSel[y];wkHistPaintFilter();wkHistRender();}
 function hkYearAll(on){WK_H.yearSel={};wkHistPaintFilter();wkHistRender();}
-function hkYearQuick(v){   // 年份单选下拉（快捷）：选年=仅该年，全部年份=清空
-  WK_H.yearSel={};
-  if(v)WK_H.yearSel[v]=true;
-  wkHistPaintFilter();wkHistRender();
-}
 function hkStToggle(ev){
   if(ev)ev.stopPropagation();
   var p=document.getElementById('hkStPanel');if(!p)return;
@@ -17499,7 +17493,7 @@ function wkHistRender(){
   var chainBar=(WK_H.ctx&&typeof wkFlowBar==='function')?wkFlowBar({ctx:WK_H.ctx}):'';
   body.innerHTML='<div class="wk-sec"><h4>🗂️ 周报历史（当前角色：'+wkEsc(WK_H.ctx?WK_H.ctx.role_name:'—')+'）</h4>'+chainBar
     +'<div class="wk-hint" style="margin:6px 0">'+(WK_H.superView
-      ?'🔧 超级管理员视角：当前角色的**全部人员**周报（草稿除外）；草稿仅本人可见。可🗑删除记录。'
+      ?'🛡️ 管理员视角：当前角色的**全部人员**周报（草稿除外）；记录仅可查看，删除权仅限超级管理员。'
       :'我的草稿/打回可「编辑」回填到周报撰写页；下级周报仅可查看（可打回/反审核）。不同角色的周报历史相互隔离。')+'</div>'
     +(inner||'<div class="wk-hint">所选周/状态下暂无周报记录</div>')+'</div>';
 }
