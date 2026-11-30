@@ -6330,6 +6330,23 @@ def get_workgroups(username: str = Depends(require_auth)):
         all_boards = all_boards + [b for b in _all_boards()
                                    if b['board_id'] in set(bindable_ids)
                                    and b['board_id'] not in _known]
+    # T-267c：架构树「板块：名称」需要完整名称映射 —— 节点绑定（workgroups.boards）
+    # 与部门归属（board_config）引用的看板可能超出当前用户可见集/可绑集，
+    # 表现为树上显示原始 board_id。这里仅补齐 {board_id, board_name} 条目供前端
+    # boardNames() 解析显示，不改变 bindable_board_ids（绑定勾选池）与可见性口径。
+    _known_ids = {b['board_id'] for b in all_boards}
+    _bound_ids = set()
+    for r in dbq('SELECT boards FROM workgroups'):
+        for b in (r['boards'] or '').split(','):
+            if b.strip():
+                _bound_ids.add(b.strip())
+    for _s in _dept_owned_boards().values():
+        _bound_ids |= _s
+    if _bound_ids - _known_ids:
+        _name_of = {b['board_id']: b['board_name'] for b in _all_boards()}
+        all_boards = all_boards + [{'board_id': b, 'board_name': _name_of.get(b, b),
+                                    'creator': '', 'archived_at': '', 'archived_by': ''}
+                                   for b in sorted(_bound_ids - _known_ids)]
     return {'groups': _wg_tree(_wg_rows()), 'all_boards': all_boards,
             'bindable_board_ids': bindable_ids, 'binding_scope': binding_scope}
 
