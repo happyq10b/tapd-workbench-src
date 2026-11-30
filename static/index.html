@@ -1484,6 +1484,10 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-chipx:hover{color:var(--danger)}
 .wk-chipadd{cursor:pointer;color:#2563eb;border:1px dashed #9dbce8;border-radius:50%;width:16px;height:16px;line-height:14px;font-size:12px;font-weight:600;padding:0;margin:1px 2px 1px 9px;vertical-align:middle;display:inline-flex;align-items:center;justify-content:center;text-align:center;flex:none}
 .wk-chipadd:hover{background:#eef5ff}
+/* T-265c：历史页行内备注（占行中空白，溢出省略，点击展开换行） */
+.wk-remark-inline{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text3);font-size:12px;cursor:pointer;user-select:none}
+.wk-remark-inline:hover{color:var(--text2)}
+.wk-remark-inline.open{white-space:pre-wrap;word-break:break-all;background:#f8faff;border:1px solid #dfe9f8;border-radius:6px;padding:3px 10px;color:var(--text2)}
 /* T-263c：周报集成卡下级备注（随周报上推，超长换行） */
 .wk-remark{font-size:12px;color:var(--text2);background:#f8faff;border:1px solid #dfe9f8;border-radius:6px;padding:4px 10px;margin:2px 0 4px 26px;white-space:pre-wrap;word-break:break-word;line-height:1.5}
 .wk-flowbox{border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg2,#fafbfd);padding:8px 12px;margin:6px 0 10px}
@@ -16710,6 +16714,7 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
       h+=wkFlowBar(info);   // T-250y：组员同样展示提交全流程栏（每个节点都在）
       h+=wkEditBanner(info);
       h+='<div id="wkRows">'+wkRowsHtml(info.ctx.level)+'</div>';
+      h+='<div style="margin-top:8px"><b style="font-size:12.5px">备注</b><textarea id="wkExtras" class="wk-tbl" style="width:100%;min-height:56px;border:1px solid var(--border);margin-top:4px" placeholder="可填写补充说明 / 风险协调等（随周报上推，展示在上级的周报集成卡）"></textarea></div>';
     }
   }
   if(info.ctx){
@@ -17466,28 +17471,24 @@ function wkHistRender(){
       var canEdit=!arch&&['draft','rejected'].indexOf(x.status)>=0;
       inner+='<div class="wk-child"><b>'+wkEsc(_wkShortWeek(x.title||x.week))+'</b>'+wkStBadge(x.status)
         +'<span class="wk-hint">更新：'+wkEsc((x.updated_at||'—').slice(0,16))+'</span>'
-        +'<span style="flex:1"></span>'
+        +(x.extras?'<span class="wk-remark-inline" onclick="this.classList.toggle(\'open\')" title="点击展开 / 收起备注">📝 '+wkEsc(x.extras)+'</span>':'<span style="flex:1"></span>')
         +(canEdit?'<button class="wk-btn p" onclick="wkEditDraft('+x.id+')" title="回填到周报撰写页继续编辑">✏️ 编辑</button>'
                   +'<button class="wk-btn d" onclick="wkHistDelDraft('+x.id+',\''+wkEsc(x.title||x.week)+'\')">🗑 删除</button>':'')
         +'<button class="wk-btn" onclick="hkToggleView(\''+gid+'\',function(){return hkOwnView(\''+gid+'\','+x.id+')})">查看内容</button>'
         +((ME&&ME.is_super&&!arch)?'<button class="wk-btn d" data-rid="'+x.id+'" onclick="hkDel('+x.id+',\''+wkEsc(x.title||x.week)+'\')" title="超级管理员删除该条周报（连同内容与审核留痕，不可恢复）">🗑</button>':'')
-        +'</div>'
-        +(x.extras?'<div class="wk-remark" title="随周报提交的备注">📝 '+wkEsc(x.extras)+'</div>':'')
-        +'<div id="'+gid+'"></div>';
+        +'</div><div id="'+gid+'"></div>';
     });
     subs.forEach(function(x){
       var gid='hc_'+x.id;
       inner+='<div class="wk-child"><b>'+wkEsc(x.name||x.username)+'</b><span class="wk-badge">'+wkEsc(WK_ROLES[x.role_key]||'')+'</span>'
         +'<b style="color:var(--text2)">'+wkEsc(_wkShortWeek(x.title||x.week))+'</b>'+wkStBadge(x.status)
         +'<span class="wk-hint">提交：'+wkEsc((x.submitted_at||'—').slice(0,16))+'</span>'
-        +'<span style="flex:1"></span>'
+        +(x.extras?'<span class="wk-remark-inline" onclick="this.classList.toggle(\'open\')" title="点击展开 / 收起备注">📝 '+wkEsc(x.extras)+'</span>':'<span style="flex:1"></span>')
         +(!arch&&x.status==='submitted'?'<button class="wk-btn" onclick="hkToggleView(\''+gid+'\',function(){return hkChildView(\''+gid+'\','+x.id+')})" title="查看内容并审核（通过/打回）">查看/审核</button>'
           :'<button class="wk-btn" onclick="hkToggleView(\''+gid+'\',function(){return hkChildView(\''+gid+'\','+x.id+')})">查看内容</button>')
         +(!arch&&x.status==='reviewed'?'<button class="wk-btn d" onclick="wkHistUnreview('+x.id+')" title="反审核打回为草稿，对方可重新提交">↩ 反审核</button>':'')
         +((ME&&ME.is_super&&!arch)?'<button class="wk-btn d" data-rid="'+x.id+'" onclick="hkDel('+x.id+',\''+wkEsc((x.name||'')+' '+(x.title||x.week))+'\')" title="超级管理员删除该条周报">🗑</button>':'')
-        +'</div>'
-        +(x.extras?'<div class="wk-remark" title="随周报提交的备注">📝 '+wkEsc(x.extras)+'</div>':'')
-        +'<div id="'+gid+'"></div>';
+        +'</div><div id="'+gid+'"></div>';
     });
   });
   var chainBar=(WK_H.ctx&&typeof wkFlowBar==='function')?wkFlowBar({ctx:WK_H.ctx}):'';
