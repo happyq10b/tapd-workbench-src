@@ -1065,6 +1065,9 @@ def init_db(force_import=False):
     # T-250o：补 src_name 列（集成来源人——上级集成下级周报时标注该行来自谁；幂等）
     if wcols and 'src_name' not in wcols:
         conn.execute("ALTER TABLE weekly_report_items ADD COLUMN src_name TEXT NOT NULL DEFAULT ''")
+    # T-250z：补 src_grp 列（行来源组标记：p1=拉取事项 / p2=追加拉取 / a1=集成下级 / a2=追加集成；幂等）
+    if wcols and 'src_grp' not in wcols:
+        conn.execute("ALTER TABLE weekly_report_items ADD COLUMN src_grp TEXT NOT NULL DEFAULT ''")
     # 个人界面：users 表补 avatar / photo / status_text 列（幂等）
     ucols = [r[1] for r in conn.execute('PRAGMA table_info(users)').fetchall()]
     if 'avatar' not in ucols:

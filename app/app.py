@@ -11804,12 +11804,13 @@ def _wk_upsert_report(week, username, ctx, status):
 def _wk_replace_items(rid, content):
     dbe('DELETE FROM weekly_report_items WHERE report_id=?', (rid,))
     for i, it in enumerate(content or []):
-        dbe('''INSERT INTO weekly_report_items (report_id, seq, category, board, item, progress, src_card, src_name)
-               VALUES (?,?,?,?,?,?,?,?)''',
+        dbe('''INSERT INTO weekly_report_items (report_id, seq, category, board, item, progress, src_card, src_name, src_grp)
+               VALUES (?,?,?,?,?,?,?,?,?)''',
             (rid, i, (it.get('category') or '')[:40], (it.get('board') or '')[:80],
              (it.get('item') or '')[:200], (it.get('progress') or '')[:2000],
              (it.get('src_card') or it.get('card_id') or '')[:500],   # T-250u：多链接「;」拼接
-             (it.get('src_name') or '')[:200]))                        # T-250u：多来源人「;」拼接
+             (it.get('src_name') or '')[:200],                        # T-250u：多来源人「;」拼接
+             (it.get('src_grp') or it.get('_grp') or '')[:8]))        # T-250z：行来源组标记
 
 
 def _wk_notify(receiver, sender, kind, week, content):
@@ -11839,7 +11840,7 @@ def weekly_info(week: str = '', username: str = Depends(require_auth)):
         rej = next((f for f in flows if f['action'] == 'reject'), None)
         reject = rej['comment'] if rej else ''
         # T-250d：已保存的快照行（含 src_card 跳转来源）随 info 下发，前端恢复表格
-        items = [dict(r) for r in dbq('SELECT seq, category, board, item, progress, src_card, src_name'
+        items = [dict(r) for r in dbq('SELECT seq, category, board, item, progress, src_card, src_name, src_grp'
                                       ' FROM weekly_report_items WHERE report_id=? ORDER BY seq', (my['id'],))]
     return {'week': week, 'ctx': ctx, 'my': my, 'children': children, 'unlocked': unlocked,
             'chain_pend': chain_pend, 'reject': reject, 'flows': flows, 'items': items,
@@ -11847,12 +11848,16 @@ def weekly_info(week: str = '', username: str = Depends(require_auth)):
 
 
 @app.get('/api/weekly/pull')
-def weekly_pull(week: str = '', username: str = Depends(require_auth)):
+def weekly_pull(week: str = '', scope: str = '', username: str = Depends(require_auth)):
     """组员按周拉取**本人负责**的板块事项 → **快照副本**（与 cards 零关联，不回写）。
     T-250n（用户口径收束）：事项口径=owner 含本人——参与人（cc）不进周报。
-    T-250y3：板块负责人（board_columns.owner 含本人账号）可拉取其负责板块下**全部事项**
-    （部门长负责整块板块 → 周报应覆盖板块下所有事项，而非仅本人担任事项负责人的少数卡）。"""
+    T-250y3：板块负责人（board_columns.owner 含本人账号）可拉取其负责板块下**全部事项**。
+    T-250z：scope=owner → 仅事项负责人口径（【拉取事项】）；scope=board → 仅板块负责人口径
+    （【追加拉取】）；缺省=两口径并集（兼容旧调用）。"""
     week = _wk_norm_week(week or _wk_default_week())
+    scope = (scope or '').strip().lower()
+    if scope not in ('owner', 'board'):
+        scope = ''
     nm = _wk_member_name(username)
     rows = dbq('''SELECT cd.card_id AS card_id, cd.card_name AS item, cd.owner AS owner,
                          bc.owner AS col_owner,
@@ -11870,7 +11875,12 @@ def weekly_pull(week: str = '', username: str = Depends(require_auth)):
         owners = {x.strip() for x in (r['owner'] or '').replace('；', ';').replace(',', ';').split(';') if x.strip()}
         # 板块负责人：板块 owner（账号 ',' 分隔）含本人 → 该板块下全部事项拉出
         col_owners = {x.strip() for x in (r['col_owner'] or '').replace('；', ';').replace(',', ';').split(';') if x.strip()}
-        if nm not in owners and username not in col_owners:
+        in_owner, in_board = nm in owners, username in col_owners
+        if scope == 'owner' and not in_owner:
+            continue
+        if scope == 'board' and not in_board:
+            continue
+        if scope == '' and not (in_owner or in_board):
             continue
         seen.add(r['card_id'])
         pr = dbq('SELECT content FROM card_week_progress WHERE card_id=? AND week=?', (r['card_id'], week))
@@ -12004,7 +12014,7 @@ def weekly_view(week: str = '', target: str = '', username: str = Depends(requir
         tctx = _weekly_context(target)
         if not ctx or not tctx or not tctx.get('reviewer') or tctx['reviewer']['account'] != username:
             raise HTTPException(403, '您不是该成员的周报审核人，无权查看')
-    items = [dict(r) for r in dbq('SELECT seq, category, board, item, progress, src_card, src_name FROM weekly_report_items'
+    items = [dict(r) for r in dbq('SELECT seq, category, board, item, progress, src_card, src_name, src_grp FROM weekly_report_items'
                                   ' WHERE report_id=? ORDER BY seq', (rep['id'],))]
     flows = [dict(r) for r in dbq('SELECT reviewer, action, comment, created_at FROM weekly_report_flows'
                                   ' WHERE report_id=? ORDER BY id DESC LIMIT 10', (rep['id'],))]
