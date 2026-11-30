@@ -12325,7 +12325,10 @@ def weekly_archive_week(req: WeeklyArchiveReq, username: str = Depends(require_a
         raise HTTPException(409, '该周周报已归档，无需重复操作')
     dbe('INSERT OR REPLACE INTO weekly_archive (week, archived_at, archived_by) VALUES (?,?,?)',
         (week, _wk_now(), username))
-    dbe("UPDATE weekly_reports SET status='archived', updated_at=? WHERE week=?", (_wk_now(), week))
+    # T-263b：仅正式件（已提交/已审核）转归档；草稿/打回件保持真实状态（历史如实反映流程），
+    # 归档周只读由 weekly_archive 周级标记统一保证
+    dbe("UPDATE weekly_reports SET status='archived', updated_at=? WHERE week=? AND status IN ('submitted','reviewed')",
+        (_wk_now(), week))
     audit_log(username, client_ip(request), 'weekly_archive', week, '一键归档当周全部周报（中心文书）')
     return {'ok': True, 'week': week}
 
