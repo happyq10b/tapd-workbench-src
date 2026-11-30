@@ -17650,7 +17650,13 @@ function hkColSetup(tbl,flexIdx,auto){
       var mx=0;
       cols[i].forEach(function(t){var w=_hkMeasure(t);if(w>mx)mx=w;});
       var hw=_hkMeasure((th.textContent||'').trim(),'bold 12.5px "Microsoft YaHei",system-ui,sans-serif');
-      th.style.width=Math.min(Math.max(Math.ceil(Math.max(mx,hw))+24,56),460)+'px';
+      var w=Math.min(Math.max(Math.ceil(Math.max(mx,hw))+24,56),460);
+      if(fld){
+        // T-265h2：自适应结果写入全局映射——同字段首次测算后全界面收敛为同一宽度（同字段恒等宽）
+        var g=_wkColWRead();
+        if(g[fld]===undefined){g[fld]=w;_wkColWWrite(g);th.style.width=w+'px';}
+        else th.style.width=g[fld]+'px';                   // 已有收敛值（其他表先渲染）→ 采用之
+      }else th.style.width=w+'px';
     }
     if(!fld)return;                                        // 无字段标识的列不参与全局联动
     var h=document.createElement('span');h.className='col-rs';h.title='拖动调整列宽（同名列表全局同步）';
