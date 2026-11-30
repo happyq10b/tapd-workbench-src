@@ -3405,6 +3405,9 @@ async def create_column(req: ColumnCreate, username: str = Depends(require_write
     # 板块负责人（T-0185 修订）：指定权 = **看板负责人及以上**（上级权逐层下放：
     # 架构负责人指派看板负责人 → 看板负责人指派板块负责人；原「架构负责人及以上」
     # 挡住了看板负责人 —— 与 /api/me 的 can_assign_owner 能力位同口径）。未传 = 不指定
+    # T-260（用户立规）：板块负责人为必填项，放空不给保存
+    if not (req.owner or '').strip():
+        raise HTTPException(400, '板块负责人为必填项，请新建板块时指定负责人')
     new_owner = ''
     if (req.owner or '').strip():
         perm_check(username, perm_chain(board_id=req.board_id), OP_ASSIGN_OWNER, LV_BOARD_OWNER,
@@ -3933,6 +3936,9 @@ async def update_card(card_id: str, req: CardUpdate, username: str = Depends(req
     if assign_fields.get('cc'):
         perm_check(username, _chain, OP_ASSIGN_PARTICIPANT, LV_CARD_OWNER, 'card:' + card_id,
                    min_level=LV_CARD_OWNER)
+    # T-260（用户立规）：事项负责人为必填项——更新携带 owner 字段且为空 → 拒绝保存
+    if 'owner' in assign_fields and not [x for x in str(assign_fields.get('owner') or '').replace('；', ';').split(';') if x.strip()]:
+        raise HTTPException(400, '事项负责人为必填项，不能清空；如需调整请直接改为其他负责人')
     # 归属字段判定通过后再合并回去（保证后续 UPDATE 语句带上它们）
     # 范围剔除（2026-11-17 用户要求）：事项负责人/参与人候选 = 上级板块
     # （缺省回退看板）负责人+参与人 ∩ 归属部门池；cards 存**姓名**，
@@ -4105,6 +4111,16 @@ async def create_card(req: CardCreate, username: str = Depends(require_writer), 
         raise HTTPException(403, '综合看板追加人员仅可查看与评论，如需编辑请联系负责人或管理员')
     # 指派类字段（owner / cc）单独判定：授予他人权限，权限高于普通新增
     _flds = req.fields or {}
+    # T-260（用户立规）：事项负责人为必填项，放空不给保存；
+    # 子事项未显式指定时自动继承父事项负责人（规则全覆盖且不阻断子事项流程）
+    if not (req.parent_id and not _flds.get('owner')):
+        _own = str(_flds.get('owner') or '').replace('；', ';')
+        if not [x for x in _own.split(';') if x.strip()]:
+            raise HTTPException(400, '事项负责人为必填项，请先指定负责人再保存')
+    elif req.parent_id and not _flds.get('owner'):
+        _pcard = dbq('SELECT owner FROM cards WHERE card_id=? AND deleted=0', (req.parent_id,))
+        if _pcard and (_pcard[0]['owner'] or '').strip():
+            _flds['owner'] = _pcard[0]['owner']
     if _flds.get('owner'):
         perm_check(username, perm_chain(board_id=req.board_id, column_id=req.column_id),
                    OP_ASSIGN_OWNER, LV_CARD_OWNER, 'board:' + req.board_id,
@@ -11870,9 +11886,8 @@ def weekly_info(week: str = '', role: str = '', username: str = Depends(require_
 def weekly_pull(week: str = '', scope: str = '', username: str = Depends(require_auth)):
     """组员按周拉取**本人负责**的板块事项 → **快照副本**（与 cards 零关联，不回写）。
     T-250n（用户口径收束）：事项口径=owner 含本人——参与人（cc）不进周报。
-    T-250y3：板块负责人（board_columns.owner 含本人账号）可拉取其负责板块下**全部事项**。
-    T-250z：scope=owner → 仅事项负责人口径（【拉取事项】）；scope=board → 仅板块负责人口径
-    （【追加拉取】）；缺省=两口径并集（兼容旧调用）。"""
+    T-260（用户口径收窄）：拉取只认**事项负责人**（owner 含本人）——板块负责人口径取消，
+    参与人不拉取；scope 参数保留兼容（owner/board 均按事项负责人口径）。"""
     week = _wk_norm_week(week or _wk_default_week())
     scope = (scope or '').strip().lower()
     if scope not in ('owner', 'board'):
@@ -11890,16 +11905,9 @@ def weekly_pull(week: str = '', scope: str = '', username: str = Depends(require
     for r in rows:
         if r['archived'] or r['card_id'] in seen:
             continue
-        # 事项负责人：owner 名单含本人姓名（cc 参与人不进周报）
+        # T-260：仅事项负责人（owner 名单含本人姓名）；参与人与板块负责人口径均不拉取
         owners = {x.strip() for x in (r['owner'] or '').replace('；', ';').replace(',', ';').split(';') if x.strip()}
-        # 板块负责人：板块 owner（账号 ',' 分隔）含本人 → 该板块下全部事项拉出
-        col_owners = {x.strip() for x in (r['col_owner'] or '').replace('；', ';').replace(',', ';').split(';') if x.strip()}
-        in_owner, in_board = nm in owners, username in col_owners
-        if scope == 'owner' and not in_owner:
-            continue
-        if scope == 'board' and not in_board:
-            continue
-        if scope == '' and not (in_owner or in_board):
+        if nm not in owners:
             continue
         seen.add(r['card_id'])
         pr = dbq('SELECT content FROM card_week_progress WHERE card_id=? AND week=?', (r['card_id'], week))
@@ -11910,7 +11918,7 @@ def weekly_pull(week: str = '', scope: str = '', username: str = Depends(require
                     'src_name': nm})                   # T-250t：拉取行来源=本人姓名
     out.sort(key=lambda x: (x['category'], x['board'], x['item']))
     return {'week': week, 'rows': out, 'snapshot': True,
-            'note': '拉取范围：您作为事项负责人的事项 + 您作为板块负责人板块下的全部事项；快照副本的修改不会同步回事项工作台'}
+            'note': '仅拉取您作为事项负责人的事项（参与人不拉取）；快照副本的修改不会同步回事项工作台'}
 
 
 @app.get('/api/weekly/assemble')

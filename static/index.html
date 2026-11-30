@@ -16934,14 +16934,20 @@ function wkAssemble(){
   var sel=_wkAsmSelAccounts();if(!sel)return;
   _wkAsmFetch(sel).then(function(r){
     if(!r.rows||!r.rows.length){toast('勾选的下级暂无可集成的周报内容'+(r.pend&&r.pend.length?('；未提交：'+r.pend.join('、')):''));return}
+    // T-260（用户口径）：重复来源提示在【集成下级】——已有集成数据的人员，确认后覆盖更新其全部集成行
+    var have={};
+    WK.rows.forEach(function(x){if(_wkIsAsmRow(x))have[x.src_name]=(have[x.src_name]||0)+1;});
+    if(!WK.rows.length&&(WK.info&&WK.info.items||[]).length)(WK.info.items).forEach(function(x){if(x.src_name)have[x.src_name]=(have[x.src_name]||0)+1;});
+    var dup=r.sources.filter(function(s){return have[s.name];}).map(function(s){return s.name+'（已有 '+have[s.name]+' 行）';});
+    if(dup.length&&!confirm('以下人员的集成数据已存在：'+dup.join('、')+'。\n确认后其内容将被最新周报覆盖更新（未勾选人员不受影响）'))return;
     wkPushHist();
     var selNames={};r.sources.forEach(function(s){selNames[s.name]=1;});
-    WK.rows=WK.rows.filter(function(x){return !(x._grp==='a1'&&selNames[x.src_name]);})       // 仅清 a1 组已勾选下级的旧行
+    WK.rows=WK.rows.filter(function(x){return !(x._grp==='a1'&&selNames[x.src_name]);})       // 清 a1 组已勾选下级的旧行
       .concat(r.rows.map(function(x){x._grp='a1';return x;}));
     _wkMergeCardNames(r.rows);                     // T-250u：链接名称兜底（含不可见卡）
     _wkAsmClearSel();                              // 清空勾选框
     wkRefreshRows();_wkAsmScroll();
-    toast('已集成 '+r.sources.length+' 名下级的 '+r.rows.length+' 行周报（'+r.sources.map(function(s){return s.name+' '+s.rows+'行';}).join('、')+'），已勾选下级的旧集成内容已更新'
+    toast('已集成 '+r.sources.length+' 名下级的 '+r.rows.length+' 行周报（'+r.sources.map(function(s){return s.name+' '+s.rows+'行';}).join('、')+'）'+(dup.length?'，重复人员已覆盖更新':'')
       +(r.pend.length?('；未提交：'+r.pend.join('、')):''));
   }).catch(function(e){toast(e.message||'集成失败')});
 }
@@ -16950,11 +16956,7 @@ function wkAssembleAppend(){
   var sel=_wkAsmSelAccounts();if(!sel)return;
   _wkAsmFetch(sel).then(function(r){
     if(!r.rows||!r.rows.length){toast('勾选的下级暂无可追加的周报内容');return}
-    var have={};
-    WK.rows.forEach(function(x){if(_wkIsAsmRow(x))have[x.src_name]=(have[x.src_name]||0)+1;});
-    if(!WK.rows.length&&(WK.info&&WK.info.items||[]).length)(WK.info.items).forEach(function(x){if(x.src_name)have[x.src_name]=(have[x.src_name]||0)+1;});
-    var dup=r.sources.filter(function(s){return have[s.name];}).map(function(s){return s.name+'（已有 '+have[s.name]+' 行）';});
-    if(dup.length&&!confirm('以下人员的集成数据已存在：'+dup.join('、')+'。\n确认仍要追加？（会产生重复行，之后可用【🗑 清空集成】或逐行【✂️ 剔除集成】整理）'))return;
+    // T-260（用户口径）：重复提示归【集成下级】——追加集成为纯追加，不做拦截
     wkPushHist();
     WK.rows=WK.rows.concat(r.rows.map(function(x){x._grp='a2';return x;}));
     _wkMergeCardNames(r.rows);
@@ -17172,7 +17174,7 @@ function wkBarBtnsRender(info){
   if(info.ctx){
     h+='<span class="wk-badge" title="获取本周数据并覆盖替换本组结果">拉取组</span>'
       +'<button class="wk-btn" onclick="wkPull(\'owner\')" title="拉取本周您作为事项负责人的事项（覆盖替换本组结果，其余内容保留）">🔽 拉取事项</button>'
-      +'<button class="wk-btn" onclick="wkPull(\'board\')" title="拉取本周您作为板块负责人的板块下全部事项（覆盖替换本组结果，其余内容保留）">➕ 追加拉取</button>'
+      +'<button class="wk-btn" onclick="wkPull(\'board\')" title="再次拉取本周您作为事项负责人的事项（独立一组覆盖替换，与【拉取事项】互不影响）">➕ 追加拉取</button>'
       +'<button class="wk-btn d" id="wkPullClearBtn" hidden onclick="wkAsmClearPull()" title="仅剔除由拉取产生的数据（集成数据与本级行保留，可撤回）">✂️ 剔除拉取</button>';
     if(lv>=2){
       h+='<span style="width:1px;height:18px;background:var(--border);margin:0 4px"></span>'
