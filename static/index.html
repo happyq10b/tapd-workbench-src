@@ -17062,9 +17062,10 @@ function wkPickLink(i){
     wrap.id='wkPickWrap';wrap.className='modal-overlay';wrap.style.display='flex';
     wrap.innerHTML='<div class="modal" style="width:min(480px,94vw)"><div class="modal-header"><h2>选择事项链接（可多选）</h2><button class="modal-close" id="wkPickX">✕</button></div>'
       +'<div class="modal-body"><div style="font-size:11.5px;color:var(--text3);margin-bottom:8px">'+wkEsc(scopeHint)+'；确定后按勾选保存</div>'
-      /* T-267i5：全部展开 / 全部折叠——看板级与板块级**两个独立按钮**（用户 2026-12-01 口径） */
-      +'<div style="display:flex;justify-content:flex-end;gap:6px;margin-bottom:6px"><button class="wx-ghost" id="wkPickFoldB" style="font-size:11.5px;padding:2px 10px">折叠看板</button><button class="wx-ghost" id="wkPickFoldC" style="font-size:11.5px;padding:2px 10px">折叠板块</button></div>'
-      +'<div id="wkPickTree" style="max-height:52vh;overflow:auto"></div>'
+      /* T-267i5b：全部展开 / 全部折叠——看板级与板块级**两个独立按钮**（用户 2026-12-01 口径）
+         T-267i5c：追加「折叠架构」= 看板+板块两级联动；树容器固定高度，折叠时弹窗大小不变 */
+      +'<div style="display:flex;justify-content:flex-end;gap:6px;margin-bottom:6px"><button class="wx-ghost" id="wkPickFoldB" style="font-size:11.5px;padding:2px 10px">折叠看板</button><button class="wx-ghost" id="wkPickFoldC" style="font-size:11.5px;padding:2px 10px">折叠板块</button><button class="wx-ghost" id="wkPickFoldA" style="font-size:11.5px;padding:2px 10px">折叠架构</button></div>'
+      +'<div id="wkPickTree" style="height:52vh;overflow:auto"></div>'
       +'<div style="margin-top:10px;display:flex;gap:8px;justify-content:flex-end"><button class="btn-default" id="wkPickCancel">取消</button><button class="btn-primary" id="wkPickOk">确定</button></div></div></div>';
     document.body.appendChild(wrap);
     var sel={};cur.forEach(function(id){sel[id]=1;});
@@ -17103,6 +17104,7 @@ function wkPickLink(i){
       }).join('')||'<div class="wk-hint">该来源名下暂无可选事项</div>';
       var fb=document.getElementById('wkPickFoldB');if(fb)fb.textContent=_anyB()?'折叠看板':'展开看板';
       var fc=document.getElementById('wkPickFoldC');if(fc)fc.textContent=_anyC()?'折叠板块':'展开板块';
+      var fa=document.getElementById('wkPickFoldA');if(fa)fa.textContent=(_anyB()||_anyC())?'折叠架构':'展开架构';
     }
     draw();
     wrap.querySelector('#wkPickFoldB').onclick=function(){
@@ -17113,6 +17115,15 @@ function wkPickLink(i){
     wrap.querySelector('#wkPickFoldC').onclick=function(){
       var any=_anyC();                              // 还有展开的板块 → 全部折叠；否则全部展开
       order.forEach(function(b){Object.keys(groups[b]).forEach(function(col){foldC[b+'\u0001'+col]=any;});});
+      draw();
+    };
+    wrap.querySelector('#wkPickFoldA').onclick=function(){
+      if(_anyB()||_anyC()){                          // 架构有展开部分 → 看板+板块两级全折叠
+        order.forEach(function(b){
+          folded[b]=1;
+          Object.keys(groups[b]).forEach(function(col){foldC[b+'\u0001'+col]=1;});
+        });
+      }else{folded={};foldC={};}                     // 已全折叠 → 整棵架构全展开
       draw();
     };
     tree.addEventListener('click',function(e){
