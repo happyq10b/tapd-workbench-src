@@ -1607,7 +1607,7 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .mention-chip .mc-x{display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border-radius:50%;font-size:10px;color:var(--primary);cursor:pointer}
 .mention-chip .mc-x:hover{background:var(--primary);color:#fff}
 /* @ 触发时的成员候选下拉 */
-.mention-drop{position:absolute;z-index:20;background:#fff;border:1px solid var(--border);border-radius:var(--radius-sm);box-shadow:var(--shadow-md);max-height:200px;overflow-y:auto;min-width:150px;padding:4px 0;left:0;right:0}
+.mention-drop{position:absolute;z-index:20;background:#fff;border:1px solid var(--border);border-radius:var(--radius-sm);box-shadow:var(--shadow-md);max-height:200px;overflow-y:auto;min-width:150px;padding:4px 0;left:0;right:0;overscroll-behavior:contain}
 .mention-drop[hidden]{display:none}
 .mention-opt{padding:6px 12px;font-size:13px;color:var(--text);cursor:pointer;display:flex;align-items:center;gap:6px}
 .mention-opt:hover,.mention-opt.on{background:#eef5ff;color:var(--primary)}
@@ -12264,8 +12264,18 @@ document.addEventListener('keydown',e=>{
 // 弹窗内容滚动时收起 @ 候选：下拉随评论流式内容绝对定位，滚动后
 // 展开方向可能失效（2026-11-06 #75 随向上翻转逻辑一并加入）
 document.addEventListener('scroll',e=>{
+  /* T-267g2：候选列表自身滚动（滚轮翻成员列表）不收起；其余容器滚动改为重新锚定
+     （fixed 定位跟随输入框新位置），不再粗暴关闭 */
   const t=e.target;
-  if(t&&t.classList&&(t.classList.contains('modal-body')||(t.closest&&t.closest('.modal-detail'))))hideMentionDrop();
+  if(!t||!t.classList)return;
+  if(t.closest&&t.closest('.mention-drop'))return;
+  if(t.classList.contains('modal-body')||(t.closest&&t.closest('.modal-detail'))){
+    const open=Object.keys(MENTION_CTXS).find(function(c){
+      const d=document.getElementById(MENTION_CTXS[c].drop);
+      return d&&!d.hidden;
+    });
+    if(open)placeMentionDrop(open);else hideMentionDrop();
+  }
 },true);
 // 状态选择的统一入口：新建弹窗只记录选择（事项还没创建），详情/编辑弹窗则立即写回
 function pickStatus(ctx,st){
