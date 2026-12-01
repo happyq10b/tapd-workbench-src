@@ -17346,7 +17346,7 @@ function wkPull(scope){
 function wkRemind(acc){wkRemindDo([acc])}
 function wkRemindDo(targets){
   if(!targets||!targets.length){toast('没有需要催促的人');return}
-  api('/api/weekly/remind',{method:'POST',body:JSON.stringify({week:WK.week,targets:targets})}).then(function(r){
+  api('/api/weekly/remind',{method:'POST',body:JSON.stringify({week:WK.week,targets:targets,role:WK.role||''})}).then(function(r){
     var nm={};((WK.info&&WK.info.children)||[]).forEach(function(c){nm[c.account]=c.name;});
     var sk=(r.skipped||[]).map(function(s){return (nm[s.account]||s.account)+'（'+(s.reason||'已催过')+'）';}).join('、');
     toast('已催促 '+((r.sent||[]).length)+' 人'+(sk?'；跳过：'+sk:''));
@@ -17460,7 +17460,7 @@ function wkSubmit(){
 function wkUnreview(acc){
   // T-250e：反审核 → 打回草稿，对方可修改后重新提交
   wxPrompt('反审核','反审核说明（可空，将随打回通知对方）：',function(cmt){
-    api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:WK.week,target:acc,action:'unreview',comment:cmt})})
+    api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:WK.week,target:acc,action:'unreview',comment:cmt,role:WK.role||''})})
       .then(function(){toast('已反审核并打回，对方可修改后重新提交');wkReload()})
       .catch(function(e){toast(e.message||'操作失败')});
   },{okText:'反审核'});
@@ -17469,7 +17469,7 @@ function wkReview(acc,action){
   var c=document.getElementById('wkc_'+acc);
   var comment=c?c.value:'';
   if(action==='reject'&&!comment){toast('驳回必须填写意见');return}
-  api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:WK.week,target:acc,action:action,comment:comment})})
+  api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:WK.week,target:acc,action:action,comment:comment,role:WK.role||''})})
     .then(function(){toast(action==='approve'?'已通过':'已驳回');wkReload()}).catch(function(e){toast(e.message||'操作失败')});
 }
 /* ---------- 状态看板（T-250j2：改 HTML 构建器，单页整合由 wkLoadPage 注入） ---------- */
@@ -17794,7 +17794,7 @@ function hkReview(rid,action){
   var c=document.getElementById('hkc_'+rid);
   var comment=c?c.value:'';
   if(action==='reject'&&!comment){toast('打回必须填写意见');return}
-  api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:x.week,target:x.username,action:action,comment:comment})})
+  api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:x.week,target:x.username,action:action,comment:comment,role:WK.role||''})})
     .then(function(){toast(action==='approve'?'已通过':'已打回');openWeeklyHist()}).catch(function(e){toast(e.message||'操作失败')});
 }
 /* T-263：历史页反审核（打回已审核的下级周报） */
@@ -17802,7 +17802,7 @@ function wkHistUnreview(rid){
   var x=(WK_H.children||[]).find(function(c){return c.id===rid;});
   if(!x)return;
   wxPrompt('反审核','反审核说明（可空，将随打回通知对方）：',function(cmt){
-    api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:x.week,target:x.username,action:'unreview',comment:cmt})})
+    api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:x.week,target:x.username,action:'unreview',comment:cmt,role:WK.role||''})})
       .then(function(){toast('已反审核并打回');openWeeklyHist()})
       .catch(function(e){toast(e.message||'操作失败')});
   },{okText:'反审核'});

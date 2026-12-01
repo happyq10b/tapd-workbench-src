@@ -11589,10 +11589,12 @@ class WeeklyReviewReq(BaseModel):
     target: str
     action: str            # approve / reject
     comment: str = ''
+    role: str = ''         # T-267i3：审核人视角角色锚（多角色切换后审核边随当前角色算）
 
 
 class WeeklyRemindReq(BaseModel):
     week: str = ''
+    role: str = ''         # T-267i3：催促人视角角色锚（链下级随当前角色算，与下级状态卡口径一致）
     targets: List[str] = []
 
 
@@ -12200,7 +12202,7 @@ def weekly_review(req: WeeklyReviewReq, username: str = Depends(require_auth), r
     rep = _wk_report_of(week, req.target)
     tctx = _weekly_context(req.target)
     if not is_admin(username):
-        ctx = _weekly_context(username)
+        ctx = _weekly_context(username, req.role)   # T-267i3：按当前角色锚算审核边（与下级状态卡口径一致）
         if not tctx or not tctx.get('reviewer') or tctx['reviewer']['account'] != username:
             raise HTTPException(403, '您不是该成员的周报审核人')
     action = req.action if req.action in ('approve', 'reject', 'unreview') else None
@@ -12257,7 +12259,7 @@ def weekly_remind(req: WeeklyRemindReq, username: str = Depends(require_auth), r
     week = _wk_norm_week(req.week or _wk_default_week())
     if _wk_week_archived(week):
         raise HTTPException(409, '该周周报已归档，仅可查看，无需催促')
-    ctx = _weekly_context(username)
+    ctx = _weekly_context(username, req.role)   # T-267i3：按当前角色锚算链下级（与下级状态卡口径一致，多角色切换后可催促）
     allowed = set(c['account'] for c in _wk_children(username, ctx, week) if c['is_chain']) if ctx else set()
     sent, skipped = [], []
     for t in req.targets or []:
