@@ -16847,7 +16847,7 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
   if(info.ctx&&info.ctx.level>=2){
     /* T-263：撰写页进入为空白编辑区（不自动关联历史）；继续编辑草稿从周报历史回填 */
     /* ── 第一部分：集成下级周报（流程栏 + 拉取/集成按钮 + 下级勾选核对） ── */
-    h+='<div class="wk-sec" id="wkAsmSec"><h4 style="display:flex;align-items:center">下级状态<span class="wk-hint" style="margin:0 0 0 10px">已审核的可勾选集成；低频操作收进行尾 ⋯ 菜单</span></h4>';
+    h+='<div class="wk-sec" id="wkAsmSec"><h4>下级状态</h4>';   /* T-267h：去掉标题后的说明文字（功能通过行内 title 与按钮提示自解释） */
     h+='<div id="wkChildrenBrief"></div>';
     h+=wkFlowNote(info);           // T-250z3：上推解锁提示挪到卡片最底部
     h+='</div>';
