@@ -17046,14 +17046,16 @@ function wkPickLink(i){
     cards.forEach(function(c){if(!WK._cardIdx[c.card_id])WK._cardIdx[c.card_id]={card_name:c.card_name,board_name:c.board_name};});
     var known={};cards.forEach(function(c){known[c.card_id]=1;});
     cur.forEach(function(id){if(!known[id])cards.push({card_id:id,card_name:'',board_name:'其他 / 不可见事项',owner:''});});
+    /* T-267i4：两级折叠树——看板（board_name）→ 板块（column_name）→ 事项 */
     var groups={},order=[];
     cards.forEach(function(c){
-      var b=c.board_name||'未分组';
-      if(!groups[b]){groups[b]=[];order.push(b);}
-      groups[b].push(c);
+      var b=c.board_name||'未分组', col=c.column_name||'未分组';
+      if(!groups[b]){groups[b]={};order.push(b);}
+      if(!groups[b][col])groups[b][col]=[];
+      groups[b][col].push(c);
     });
     order.sort();
-    var folded={};
+    var folded={},foldC={};
     var scopeHint=names.length?('候选范围已按来源锁定：'+names.join('、')):'未标注来源——候选为全部可见事项';
     var old=document.getElementById('wkPickWrap');if(old)old.remove();
     var wrap=document.createElement('div');
@@ -17067,20 +17069,31 @@ function wkPickLink(i){
     var tree=wrap.querySelector('#wkPickTree');
     function draw(){
       tree.innerHTML=order.map(function(b){
+        var cols=Object.keys(groups[b]).sort();
         var isFold=!!folded[b];
+        var total=cols.reduce(function(s,c){return s+groups[b][c].length;},0);
         return '<div style="margin-bottom:6px">'
           +'<div class="wk-tree-hd" data-b="'+wkEsc(b)+'" style="display:flex;align-items:center;gap:6px;padding:4px 8px;background:var(--bg2,#f5f7fa);border:1px solid var(--border);border-radius:6px;cursor:pointer;font-size:12.5px;font-weight:600">'
-          +'<span class="wk-foldico">'+(isFold?'▸':'▾')+'</span>'+wkEsc(b)+'（'+groups[b].length+'）'
+          +'<span class="wk-foldico">'+(isFold?'▸':'▾')+'</span>'+wkEsc(b)+'（'+total+'）'
           +'<span style="flex:1"></span>'
-          +'<span class="wk-tree-all" data-b="'+wkEsc(b)+'" style="font-size:11px;color:#2563eb;font-weight:400">全选</span></div>'
-          +(isFold?'':'<div style="padding:4px 0 0 16px;display:flex;flex-direction:column;gap:4px">'
-            +groups[b].map(function(c){
-              return '<label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;padding:2px 4px">'
-                +'<input type="checkbox" '+(sel[c.card_id]?'checked':'')+' data-key="'+wkEsc(c.card_id)+'">'
-                +'<span>'+wkEsc(c.card_name||c.card_id)+'</span>'
-                +(c.owner?'<span style="font-size:10.5px;color:var(--text3)">负责人：'+wkEsc(c.owner)+'</span>':'')
-                +'</label>';
-            }).join('')+'</div>')
+          +'<span class="wk-tree-all" style="font-size:11px;color:#2563eb;font-weight:400">全选</span></div>'
+          +(isFold?'':cols.map(function(col){
+              var ck=b+'\u0001'+col, cf=!!foldC[ck], arr=groups[b][col];
+              return '<div style="padding:3px 0 0 14px">'
+                +'<div class="wk-tree-hd" data-b="'+wkEsc(b)+'" data-c="'+wkEsc(col)+'" style="display:flex;align-items:center;gap:6px;padding:3px 8px;background:var(--bg2,#f5f7fa);border:1px solid var(--border);border-radius:6px;cursor:pointer;font-size:12px;font-weight:500">'
+                +'<span class="wk-foldico">'+(cf?'▸':'▾')+'</span>'+wkEsc(col)+'（'+arr.length+'）'
+                +'<span style="flex:1"></span>'
+                +'<span class="wk-tree-all" style="font-size:11px;color:#2563eb;font-weight:400">全选</span></div>'
+                +(cf?'':'<div style="padding:2px 0 0 14px;display:flex;flex-direction:column;gap:4px">'
+                  +arr.map(function(c){
+                    return '<label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;padding:2px 4px">'
+                      +'<input type="checkbox" '+(sel[c.card_id]?'checked':'')+' data-key="'+wkEsc(c.card_id)+'">'
+                      +'<span>'+wkEsc(c.card_name||c.card_id)+'</span>'
+                      +(c.owner?'<span style="font-size:10.5px;color:var(--text3)">负责人：'+wkEsc(c.owner)+'</span>':'')
+                      +'</label>';
+                  }).join('')+'</div>')
+                +'</div>';
+            }).join(''))
           +'</div>';
       }).join('')||'<div class="wk-hint">该来源名下暂无可选事项</div>';
     }
@@ -17089,7 +17102,7 @@ function wkPickLink(i){
       var all=e.target.closest('.wk-tree-all');
       if(all){
         e.stopPropagation();
-        var root=all.closest('.wk-tree-hd').parentElement;   // 该板块分组根节点
+        var root=all.closest('.wk-tree-hd').parentElement;   // 看板头=整板（含全部板块）；板块头=本板块
         var cbs=root.querySelectorAll('input[type=checkbox]');
         var anyUn=[].some.call(cbs,function(c){return !c.checked;});
         cbs.forEach(function(c){c.checked=anyUn;});
@@ -17098,7 +17111,8 @@ function wkPickLink(i){
       var hd=e.target.closest('.wk-tree-hd');
       if(hd){
         var b=hd.getAttribute('data-b');
-        folded[b]=!folded[b];
+        if(hd.getAttribute('data-c')){var ck=b+'\u0001'+hd.getAttribute('data-c');foldC[ck]=!foldC[ck];}
+        else folded[b]=!folded[b];
         draw();
       }
     });

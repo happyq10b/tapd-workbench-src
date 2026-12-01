@@ -12073,7 +12073,8 @@ def weekly_link_cards(names: str = '', username: str = Depends(require_auth)):
             if not (owners & want):
                 continue
         out.append({'card_id': r['card_id'], 'card_name': r['card_name'],
-                    'board_name': r.get('board_name') or '', 'owner': r.get('owner') or ''})
+                    'board_name': r.get('board_name') or '', 'column_name': r.get('column_name') or '',
+                    'owner': r.get('owner') or ''})   # T-267i4：补 column_name——选择树按 看板→板块→事项 两级折叠
     return {'cards': out, 'scoped': bool(want)}
 
 
