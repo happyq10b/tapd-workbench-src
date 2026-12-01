@@ -16920,7 +16920,7 @@ function wkRowsHtml(){
         }).join('')
         +'<span class="wk-chipadd" title="勾选来源人（可多选，架构人员）" onclick="wkPickSrc('+e.i+')">＋</span>';
       var linkCell=ids.map(function(id,ii){
-          var nm=wkCardName(id);
+          var nm=wkCardName(id)||r.item||'';   // T-267i2：卡不可见时用行内事项名兜底，不再显示「事项」占位
           return '<span class="wk-chip wk-linkchip" title="打开事项详情（工作台）"><span class="wk-lname wk-jump" style="font-size:11px" onclick="wkOpenCard(\''+wkEsc(id)+'\')">'+wkEsc(nm||'事项')+'</span><span class="wk-chipx" title="移除该链接" onclick="wkDelLinkAt('+e.i+','+ii+')">✕</span></span>';
         }).join(' ')
         +'<span class="wk-chipadd" title="勾选事项链接（可多选）" onclick="wkPickLink('+e.i+')">＋</span>';
@@ -17386,6 +17386,8 @@ function wkViewChild(acc){
         +'<button class="wk-btn d" onclick="wkReview(\''+acc+'\',\'reject\')">↩ 驳回</button></div>':'')
       /* T-250m：上部展开区不放反审核按钮——该操作统一在下方「状态看板」已审核行进行；审核通过后内容仍在此展示 */
       +'</div>';
+    /* T-267i2：预览表接入列宽拖拽（同历史页查看内容：拖动=本列+右邻列，同字段列全局恒等宽，localStorage 持久化） */
+    hkColSetup(el.querySelector('table'),3,true);_colwCommit();
   }).catch(function(e){el.innerHTML='<div class="wk-view">'+wkEsc(e.message||'查看失败')+'</div>'});
 }
 /* T-265：必填校验——除备注外全部字段必填；全空行忽略，部分空行报错 */
@@ -17733,7 +17735,7 @@ function _hkItemsTable(items,rep,flows){
   var its=(items||[]).map(function(row){
     var nms=String(row.src_name||'').split(';').filter(Boolean);
     var links=String(row.src_card||'').split(';').filter(Boolean).map(function(id){
-      var nm=wkCardName(id);
+      var nm=wkCardName(id)||row.item||'';   // T-267i2：下级专属板块的卡对上级不可见 → 用行内事项名快照兜底（T-250u 口径），不再显示「事项」占位
       return '<span class="wk-chip wk-linkchip" title="打开事项详情（工作台）"><span class="wk-lname wk-jump" style="font-size:11px" onclick="wkOpenCard(\''+wkEsc(id)+'\')">'+wkEsc(nm||'事项')+'</span></span>';
     }).join(' ');
     return '<tr><td>'+wkEsc(row.category)+'</td><td>'+wkEsc(row.board)+'</td><td>'+wkEsc(row.item)+'</td><td>'+wkEsc(row.progress)+'</td>'
