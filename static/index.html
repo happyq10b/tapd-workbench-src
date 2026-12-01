@@ -17374,15 +17374,12 @@ function wkViewChild(acc){
   var el=document.getElementById('wkv_'+acc);
   if(el.innerHTML){el.innerHTML='';return}
   api('/api/weekly/view?week='+encodeURIComponent(WK.week)+'&target='+encodeURIComponent(acc)).then(function(r){
-    var hasSrc=(r.items||[]).some(function(x){return x.src_name});   // T-250o：上级集成的周报显示来源列
-    var it=(r.items||[]).map(function(x){
-      var nms=String(x.src_name||'').split(';').filter(Boolean);
-      return '<tr><td>'+wkEsc(x.category)+'</td><td>'+wkEsc(x.board)+'</td><td>'+wkEsc(x.item)+'</td><td>'+wkEsc(x.progress)+'</td>'
-      +(hasSrc?'<td style="text-align:center">'+(nms.length?nms.map(function(n){return '<span class="wk-badge">'+wkEsc(n)+'</span>';}).join(' '):'—')+'</td>':'')+'</tr>'}).join('');
     var ch=(WK.info&&WK.info.children||[]).find(function(c){return c.account===acc;});
     var mine=(ME.role==='admin')||(ch&&ch.is_chain);
     var iAmReviewer=mine&&r.report.status==='submitted';
-    el.innerHTML='<div class="wk-view"><table class="wk-tbl"><tr><th>类别</th><th>板块</th><th>事项</th><th>每周进展</th>'+(hasSrc?'<th style="width:70px">来源</th>':'')+'</tr>'+it+'</table>'
+    /* T-267i：表格与历史页共用 _hkItemsTable——补齐全部字段（类别/板块/事项/每周进展/来源/事项链接），
+       事项链接渲染为 chip，点击打开事项详情（与历史页查看内容完全一致） */
+    el.innerHTML='<div class="wk-view">'+_hkItemsTable(r.items,r.report,r.flows)
       +(r.report.extras?'<div style="margin-top:6px"><b>附加说明：</b>'+wkEsc(r.report.extras)+'</div>':'')
       +(iAmReviewer?'<div style="margin-top:8px;display:flex;gap:8px"><input id="wkc_'+acc+'" placeholder="驳回意见（驳回必填）" style="flex:1;padding:4px 8px;border:1px solid var(--border);border-radius:4px">'
         +'<button class="wk-btn p" onclick="wkReview(\''+acc+'\',\'approve\')">通过</button>'
