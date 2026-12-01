@@ -11944,28 +11944,30 @@ function renderMentionDrop(ctx){
 // 策略：输入框下方空间足够 → 向下；不足 → 向上翻，并把 max-height 钳制到
 // 弹窗可视区内（至少 120px），保证候选始终完整可见。
 function placeMentionDrop(ctx){
+  /* T-267g：视口固定定位——T-215 改版后详情/板块弹窗是 modal-detail 结构（无 .modal-body），
+     旧逻辑 closest('.modal-body') 取不到 → 直接 return 不定位 → 下拉停在文档流默认位置，
+     被 .modal-detail 的 overflow:hidden 裁掉（用户感知「@ 后没有人员弹窗」）。
+     改为 fixed + 输入框视口坐标：不依赖滚动容器，天然免裁剪；下方放不下向上翻。 */
   ctx=ctx||'d';
   const C=MENTION_CTXS[ctx];
   const drop=document.getElementById(C.drop);
   const inp=document.getElementById(C.inp);
   if(!drop||!inp||drop.hidden)return;
-  const body=inp.closest('.modal-body');
-  const cb=drop.parentElement;              // .comment-box = position:relative 锚点
-  if(!body||!cb)return;
-  const br=body.getBoundingClientRect();
   const ir=inp.getBoundingClientRect();
-  const cr=cb.getBoundingClientRect();
   const h=Math.min(drop.scrollHeight||200,200);
-  const spaceBelow=br.bottom-ir.bottom-8;
+  const spaceBelow=window.innerHeight-ir.bottom-8;
+  drop.style.position='fixed';
+  drop.style.left=ir.left+'px';
+  drop.style.right='auto';
+  drop.style.minWidth=Math.max(Math.round(ir.width),150)+'px';
   if(spaceBelow>=Math.min(h,140)){          // 下方放得下 → 向下展开
-    drop.style.top=(ir.bottom-cr.top+6)+'px';
+    drop.style.top=(ir.bottom+6)+'px';
     drop.style.bottom='auto';
-    drop.style.maxHeight='';
+    drop.style.maxHeight=Math.min(h,spaceBelow-6)+'px';
   }else{                                    // 向上翻
-    const spaceAbove=ir.top-cr.top-6;
-    drop.style.bottom=(cr.bottom-ir.top+6)+'px';
     drop.style.top='auto';
-    drop.style.maxHeight=(spaceAbove>=h?'':Math.max(Math.round(spaceAbove),120))+'px';
+    drop.style.bottom=(window.innerHeight-ir.top+6)+'px';
+    drop.style.maxHeight=Math.max(Math.min(h,ir.top-90),120)+'px';
   }
 }
 // 输入框内容变化：检测光标前的 "@词" 决定是否显示候选
@@ -12263,7 +12265,7 @@ document.addEventListener('keydown',e=>{
 // 展开方向可能失效（2026-11-06 #75 随向上翻转逻辑一并加入）
 document.addEventListener('scroll',e=>{
   const t=e.target;
-  if(t&&t.classList&&t.classList.contains('modal-body'))hideMentionDrop();
+  if(t&&t.classList&&(t.classList.contains('modal-body')||(t.closest&&t.closest('.modal-detail'))))hideMentionDrop();
 },true);
 // 状态选择的统一入口：新建弹窗只记录选择（事项还没创建），详情/编辑弹窗则立即写回
 function pickStatus(ctx,st){
