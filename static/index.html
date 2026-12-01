@@ -17039,7 +17039,7 @@ function wkPickLink(i){
   if(!WK.rows[i])return;
   var cur=String(WK.rows[i].src_card||'').split(';').filter(Boolean);
   var names=String(WK.rows[i].src_name||'').split(';').filter(Boolean);
-  api('/api/weekly/link_cards?names='+encodeURIComponent(names.join(';'))+'&role='+encodeURIComponent(WK.role||'')).then(function(r){
+  api('/api/weekly/link_cards?names='+encodeURIComponent(names.join(';'))+'&role='+encodeURIComponent(WK.role||'')+'&week='+encodeURIComponent(WK.week||'')).then(function(r){
     var cards=(r.cards||[]).slice();
     /* 候选卡片并入名称索引（链接文本=事项名称） */
     WK._cardIdx=WK._cardIdx||{};
@@ -17056,7 +17056,8 @@ function wkPickLink(i){
     });
     order.sort();
     var folded={},foldC={};
-    var scopeHint=names.length?('候选范围已按来源锁定：'+names.join('、')):'未标注来源——候选为全部可见事项';
+    var scopeHint=(names.length?('候选范围已按来源锁定：'+names.join('、')):'未标注来源——候选为全部可见事项')
+      +(WK.week?('；候选限定本周（'+WK.week+'）事项，其他周不展示'):'');   // T-267i5d：周数过滤提示
     var old=document.getElementById('wkPickWrap');if(old)old.remove();
     var wrap=document.createElement('div');
     wrap.id='wkPickWrap';wrap.className='modal-overlay';wrap.style.display='flex';
