@@ -17039,7 +17039,7 @@ function wkPickLink(i){
   if(!WK.rows[i])return;
   var cur=String(WK.rows[i].src_card||'').split(';').filter(Boolean);
   var names=String(WK.rows[i].src_name||'').split(';').filter(Boolean);
-  api('/api/weekly/link_cards?names='+encodeURIComponent(names.join(';'))).then(function(r){
+  api('/api/weekly/link_cards?names='+encodeURIComponent(names.join(';'))+'&role='+encodeURIComponent(WK.role||'')).then(function(r){
     var cards=(r.cards||[]).slice();
     /* 候选卡片并入名称索引（链接文本=事项名称） */
     WK._cardIdx=WK._cardIdx||{};
@@ -17062,11 +17062,19 @@ function wkPickLink(i){
     wrap.id='wkPickWrap';wrap.className='modal-overlay';wrap.style.display='flex';
     wrap.innerHTML='<div class="modal" style="width:min(480px,94vw)"><div class="modal-header"><h2>选择事项链接（可多选）</h2><button class="modal-close" id="wkPickX">✕</button></div>'
       +'<div class="modal-body"><div style="font-size:11.5px;color:var(--text3);margin-bottom:8px">'+wkEsc(scopeHint)+'；确定后按勾选保存</div>'
+      /* T-267i5：全部展开 / 全部折叠 单按钮切换（随当前折叠状态换文案） */
+      +'<div style="display:flex;justify-content:flex-end;margin-bottom:6px"><button class="wx-ghost" id="wkPickFold" style="font-size:11.5px;padding:2px 10px">全部折叠</button></div>'
       +'<div id="wkPickTree" style="max-height:52vh;overflow:auto"></div>'
       +'<div style="margin-top:10px;display:flex;gap:8px;justify-content:flex-end"><button class="btn-default" id="wkPickCancel">取消</button><button class="btn-primary" id="wkPickOk">确定</button></div></div></div>';
     document.body.appendChild(wrap);
     var sel={};cur.forEach(function(id){sel[id]=1;});
     var tree=wrap.querySelector('#wkPickTree');
+    function _anyFold(){
+      var k;
+      for(k in folded){if(folded[k])return true;}
+      for(k in foldC){if(foldC[k])return true;}
+      return false;
+    }
     function draw(){
       tree.innerHTML=order.map(function(b){
         var cols=Object.keys(groups[b]).sort();
@@ -17096,8 +17104,14 @@ function wkPickLink(i){
             }).join(''))
           +'</div>';
       }).join('')||'<div class="wk-hint">该来源名下暂无可选事项</div>';
+      var fb=document.getElementById('wkPickFold');if(fb)fb.textContent=_anyFold()?'全部展开':'全部折叠';
     }
     draw();
+    wrap.querySelector('#wkPickFold').onclick=function(){
+      if(_anyFold()){folded={};foldC={};}
+      else{order.forEach(function(b){folded[b]=1;Object.keys(groups[b]).forEach(function(col){foldC[b+'\u0001'+col]=1;});});}
+      draw();
+    };
     tree.addEventListener('click',function(e){
       var all=e.target.closest('.wk-tree-all');
       if(all){

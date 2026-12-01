@@ -12060,11 +12060,27 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', username
 
 
 @app.get('/api/weekly/link_cards')
-def weekly_link_cards(names: str = '', username: str = Depends(require_auth)):
+def weekly_link_cards(names: str = '', role: str = '', username: str = Depends(require_auth)):
     """T-250v：事项链接勾选候选——按来源人锁定范围（owner 与来源姓名有交集的事项，
-    可见性口径与 /api/cards 一致）；未标注来源时返回全部可见事项。板块树由前端分组。"""
+    可见性口径与 /api/cards 一致）；未标注来源时返回全部可见事项。板块树由前端分组。
+
+    T-267i5（2026-12-01 用户口径）：候选严格限定操作人**权限/架构作用域**内——
+      · 部门文书 → 本部门节点子树（本部门+下属小组）归属的全部看板；
+      · 中心文书 → 本中心节点子树（中心+下属各部门+小组）归属的全部看板；
+      · 其余角色 → user_allowed（与工作台可见一致）；管理员仍全量。
+    文书岗走 board_set 通道（boards=None 跳过事项级身份过滤），否则文书无身份关系的
+    架构内事项会被剔光，与「展示整个部门/中心架构下的全部」相悖。"""
     boards, columns = user_allowed(username)
-    rows = _filter_cards_for_user(username, boards, columns, level='top')[0]
+    ctx = _weekly_context(username, role)
+    if ctx and ctx['role_key'] in ('dept_clerk', 'center_clerk') and not is_admin(username):
+        owned = _dept_owned_boards()
+        nodes = _org_node_descendants(ctx['node_id']) | {ctx['node_id']}
+        bset = set()
+        for nid in nodes:
+            bset |= owned.get(nid, set())
+        rows = _filter_cards_for_user(username, None, None, level='top', board_set=bset)[0]
+    else:
+        rows = _filter_cards_for_user(username, boards, columns, level='top')[0]
     want = {n.strip() for n in (names or '').replace('；', ';').split(';') if n.strip()}
     out = []
     for r in rows:
