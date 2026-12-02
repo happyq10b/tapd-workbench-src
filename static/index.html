@@ -2335,7 +2335,7 @@ function goLogin(){
         <button class="wk-tab" id="wktHis" onclick="wkShow('his')" title="跨周多选回看您提交的周报">周报历史</button>
       </div>
       <span id="wkTopSel" style="display:flex;gap:8px;align-items:center;margin-left:10px"></span>
-      <span id="wkTopHistChips" style="display:none;gap:10px;align-items:center;margin-left:10px;flex-wrap:wrap"></span>
+      <span id="wkTopHistChips" style="display:none;gap:8px;align-items:center;margin-left:10px;flex:none;flex-wrap:nowrap;white-space:nowrap;overflow-x:auto;max-width:46%"></span>
       <span style="flex:1"></span>
       <span id="wkTopFlow" style="display:flex;align-items:center;flex:none;max-width:62%"></span>
     </div>
@@ -17856,9 +17856,9 @@ function wkHistPaintFilter(){
     +'<div class="hk-dd-list">'+WK_H.cands.map(function(w){
       return '<label><input type="checkbox" '+(WK_H.sel[w]?'checked':'')+' onchange="hkDDCheck(\''+w+'\',this.checked)"><span>'+wkEsc(_wkShortWeek(w))+'</span></label>';
     }).join('')+'</div></div></div>'
-    +(WK_H.srcCands.length?'<div class="hk-dd"><button class="wk-btn" id="hkSrcBtn" onclick="hkSrcToggle(event)" title="按来源人筛选周报记录（可多选，即时生效）">来源人（<span id="hkSrcCnt">'+(WK_H.srcSel?Object.keys(WK_H.srcSel).length:0)+'</span>）<span class="wk-foldico">▾</span></button>'
+    +(WK_H.srcCands.length?'<div class="hk-dd"><button class="wk-btn" id="hkSrcBtn" onclick="hkSrcToggle(event)" title="按来源筛选周报记录（可多选，即时生效）">来源（<span id="hkSrcCnt">'+(WK_H.srcSel?Object.keys(WK_H.srcSel).length:0)+'</span>）<span class="wk-foldico">▾</span></button>'
       +'<div class="hk-dd-panel" id="hkSrcPanel" style="display:none">'
-      +'<div style="display:flex;gap:8px;align-items:center"><span class="wk-hint" style="flex:1">按来源人筛选（可多选；不选=不过滤）</span>'
+      +'<div style="display:flex;gap:8px;align-items:center"><span class="wk-hint" style="flex:1">按来源筛选（可多选；不选=不过滤）</span>'
       +'<button class="wk-btn" style="padding:2px 8px" onclick="hkSrcAll(false)">清空</button></div>'
       +'<div class="hk-dd-list">'+WK_H.srcCands.map(function(n){
         return '<label><input type="checkbox" '+(WK_H.srcSel[n]?'checked':'')+' onchange="hkSrcCheck(\''+n+'\',this.checked)"><span>'+wkEsc(n)+'</span></label>';
