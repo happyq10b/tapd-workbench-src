@@ -16938,7 +16938,6 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
   if(info.ctx){
     var _st=info.my?info.my.status:'';
     if(_st==='submitted')h+='<div class="wx-alert info">已提交待审核：历史页中该记录仅可查看；如需修改可在撰写页重新编辑后提交（覆盖原内容）</div>';
-    else if(_st==='rejected')h+='<div class="wx-alert warn">上级已打回：请到「周报历史」找到该打回记录点「编辑」修改后重新提交</div>';
     else if(_st==='reviewed')h+='<div class="wx-alert ok">上级已审核通过，本周报已锁定；如需修改请联系上级「反审核打回」</div>';
     else if(_st==='archived')h+='<div class="wx-alert warn">本周报已归档（不可修改）</div>';
   }
