@@ -17953,12 +17953,12 @@ function _wkEditDraftGo(rid){
 }
 /* T-263：删除本人草稿/打回行 */
 function wkHistDelDraft(rid,label){
-  /* T-266：延迟执行型撤销——5 秒内点「撤销」则不删，落库前数据原样保留 */
-  wxUndoToast('将删除「'+_wkShortWeek(label||'该草稿')+'」',function(){
+  /* T-267i20：删除草稿改确认弹窗——原撤销式 toast 无确认按钮（用户反馈），删除属破坏性操作需明确确认 */
+  wxConfirm('删除草稿','确定删除「'+_wkShortWeek(label||'该草稿')+'」？删除后不可恢复。',function(){
     api('/api/weekly/draft/delete',{method:'POST',body:JSON.stringify({report_id:rid})})
       .then(function(){toast('已删除');openWeeklyHist()})
       .catch(function(e){toast(e.message||'删除失败')});
-  });
+  },{danger:true,okText:'删除'});
 }
 /* T-263：历史页内审核下级周报（通过/打回） */
 function hkReview(rid,action){
