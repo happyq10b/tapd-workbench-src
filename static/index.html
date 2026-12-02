@@ -1465,9 +1465,9 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-name.wk-nc:hover{background:none}
 /* T-267i47：周报集成卡栅格化——复选框/姓名/角色/状态/备注/操作 六列严格对齐不拥挤 */
 .wk-child.wk-grid{display:grid;grid-template-columns:22px 64px 56px auto minmax(0,1fr) auto;gap:10px;align-items:center}
-/* T-267i61：栅格项默认 stretch 会把徽标拉宽→文字偏离底色中心；全部改为自身居中（底色紧贴文字） */
-.wk-child.wk-grid>.wk-name{justify-self:stretch;text-align:center}
-.wk-child.wk-grid>.wk-badge,.wk-child.wk-grid>.hk-c,.wk-child.wk-grid>input{justify-self:center}
+/* T-267i62：姓名紧贴勾选框（左对齐），与职位徽标之间留宽松间距 */
+.wk-child.wk-grid>.wk-name{justify-self:start;text-align:left}
+.wk-child.wk-grid>.wk-badge{justify-self:start;margin-left:14px}
 .wk-week{padding:5px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);font-size:13px;background:#fff;color:var(--text)}
 .wk-tabs{display:flex;gap:4px}
 .wk-tab{padding:6px 16px;border:1px solid var(--border);border-radius:var(--radius-sm);background:#fff;color:var(--text2);font-size:13px;cursor:pointer}
