@@ -1507,6 +1507,8 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-hrow .hk-c{display:inline-flex;justify-content:center}
 .wk-hrow .hk-acts{display:flex;gap:8px;justify-content:flex-end}
 .wk-hrow .wk-remark-inline,.wk-hrow .wk-reject-inline{margin-right:14px}
+/* T-267i21：周数筛选条不换行不挤压——子项禁止收缩，超出横向滚动 */
+#wkWeekBar>*{flex:none}
 /* T-263c：周报集成卡下级备注（随周报上推，超长换行） */
 .wk-remark{font-size:12px;color:var(--text2);background:#f8faff;border:1px solid #dfe9f8;border-radius:6px;padding:4px 10px;margin:2px 0 4px 26px;white-space:pre-wrap;word-break:break-word;line-height:1.5}
 .wk-flowbox{border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg2,#fafbfd);padding:8px 12px;margin:6px 0 10px}
@@ -16915,7 +16917,7 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
     h+='</div>';
     h+=wkWeekBarHtml();            // T-250z9：周数筛选卡（顺序=周报集成→周数筛选→周报编辑）
     /* ── 第二部分：周报编辑（类别表格 + 附加说明 + 提交） ── */
-    h+='<div class="wk-sec" id="wkFillSec"><h4>周报编辑</h4>'
+    h+='<div class="wk-sec" id="wkFillSec"><div style="display:flex;align-items:center;gap:10px"><h4 style="margin:0">周报编辑</h4><span style="flex:1"></span>'+wkUndoRedoHtml()+'</div>'
       +wkFlowBar(info);            // T-266：流程条固定在编辑区上部（用户指定）
     if(info.my&&info.my.status!=='draft')h+='<div style="margin-bottom:8px">当前正式件：'+wkEsc(info.my.title||WK.week)+' · '+wkStBadge(info.my.status)+'　提交时间：'+wkEsc((info.my.submitted_at||'—').slice(0,16))+'</div>';
     h+=wkEditBanner(info);
@@ -16923,7 +16925,7 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
     h+='<div style="margin-top:8px"><b style="font-size:12.5px">备注</b><textarea id="wkExtras" class="wk-tbl" style="width:100%;min-height:56px;border:1px solid var(--border);margin-top:4px" placeholder="可填写补充说明 / 风险协调等（随周报上推，展示在上级的周报集成卡）"></textarea></div>';
   }else{
     h+=wkWeekBarHtml();            // T-250z9：周数筛选卡（组员视图在最前）
-    h+='<div class="wk-sec" id="wkFillSec"><h4>周报编辑</h4>';
+    h+='<div class="wk-sec" id="wkFillSec"><div style="display:flex;align-items:center;gap:10px"><h4 style="margin:0">周报编辑</h4><span style="flex:1"></span>'+wkUndoRedoHtml()+'</div>';
     if(!info.ctx){h+='<div class="wk-hint">您暂未列入周报链（无架构任命）——如为管理员请用「状态看板」全景查看。</div>';}
     else{
       h+=wkFlowBar(info);   // T-266：流程条固定在编辑区上部（组员/上级一致）
@@ -17608,7 +17610,14 @@ var WK_ROLES={member:'组员',group_leader:'组长',dept_clerk:'部门文书',de
 function wkRenderHistRemoved(){ /* T-250k：旧渲染器已删（历史改独立页面 openWeeklyHist） */ }
 /* T-250z9：周数筛选条（动态卡片，wk-sec 白底与其他板块统一）；顺序=周报集成→周数筛选→周报编辑 */
 function wkWeekBarHtml(){
-  return '<div class="wx-toolbar" id="wkWeekBar">'
+  /* T-267i21：编辑会话标识（当前编辑文本名称）+ 退出编辑按钮，置于年份筛选前；
+     工具条不换行——按钮全现时横向滚动兜底，不挤压不重叠 */
+  var eb=WK.pendingBackfill;
+  var ename=eb?(_wkShortWeek(eb.title||WK.week)+(eb.title?'':'（新）')):'';
+  return '<div class="wx-toolbar" id="wkWeekBar" style="overflow-x:auto;white-space:nowrap">'
+    +(eb?'<span class="wk-badge" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="当前编辑文本">编辑中：'+wkEsc(ename)+'</span>'
+        +'<button class="wx-ghost" onclick="wkExitEdit()" title="退出当前文本的编辑（未保存内容自动临时保存，重新进入时可恢复）">退出编辑</button>'
+        +'<span style="width:1px;height:18px;background:var(--border);margin:0 4px"></span>':'')
     +'<span style="font-size:12.5px;color:var(--text);font-weight:600">年份</span>'
     +'<select id="wkYearSel" class="wk-week" onchange="wkYearChange()" title="切换年份（周数选项随年份变化）"></select>'
     +'<span style="font-size:12.5px;color:var(--text);font-weight:600">周数</span>'
@@ -17640,11 +17649,31 @@ function wkBarBtnsRender(info){
   }
   h+='<span style="width:1px;height:18px;background:var(--border);margin:0 4px"></span>'
     +wkActBtns(info)
-    +'<button class="wk-btn" id="wkUndoBtn" onclick="wkUndo()" title="撤回上一步行级操作（Ctrl+Z）">撤回</button>'
-    +'<button class="wk-btn" id="wkRedoBtn" onclick="wkRedo()" title="前进（Ctrl+Y）">前进</button>'
     +(info.ctx&&info.ctx.role_key==='center_clerk'?'<button class="wk-btn" onclick="wkArchiveWeek()" title="一键归档本周全部周报（归档后全链路只读）">一键归档</button>':'');
   el.innerHTML=h;
   wkAsmBtns();                                   // 同步剔除拉取/清空集成可见性
+}
+/* T-267i21：撤回/前进按钮组——从周数筛选条挪到「周报编辑」标题行右侧（用户指定位置） */
+function wkUndoRedoHtml(){
+  return '<span style="display:flex;gap:8px;flex:none">'
+    +'<button class="wk-btn" id="wkUndoBtn" onclick="wkUndo()" title="撤回上一步行级操作（Ctrl+Z）">撤回</button>'
+    +'<button class="wk-btn" id="wkRedoBtn" onclick="wkRedo()" title="前进（Ctrl+Y）">前进</button>'
+    +'</span>';
+}
+/* T-267i21：退出当前编辑文本——未保存内容先落 localStorage 临时保存（重新进入时提示恢复），会话清除后回空白新建 */
+function wkExitEdit(){
+  var fin=function(){
+    WK.pendingBackfill=null;wkTmpClear();
+    WK.rows=[];WK.editRid=0;WK.editTitle='';WK.baseline=null;wkHistReset();
+    wkLoadPage();
+  };
+  if(_wkDirty()){
+    wxConfirm('退出编辑','当前内容未保存——退出前将自动临时保存（重新进入周报工作台时可恢复）。确定退出？',function(){
+      wkTmpSave();fin();
+    },{danger:true,okText:'退出'});
+    return;
+  }
+  fin();
 }
 /* T-267i9b：进入默认**最低层级岗位**（用户 2026-12-02 口径：hym 组员、zwt 组长进组长的视角）
    ——在 wkLoadPage 首个响应里按 ctx.my_roles 的 level 选取最低岗位改锚重取；
