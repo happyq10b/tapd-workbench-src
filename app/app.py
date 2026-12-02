@@ -12399,6 +12399,18 @@ def weekly_history(role: str = '', username: str = Depends(require_auth)):
                 if nm:
                     srcs.setdefault(r['report_id'], set()).add(nm)
     srcs = {k: sorted(v) for k, v in srcs.items()}
+    # T-267i13：打回行附**最新打回意见**（weekly_report_flows 最新 action='reject' 的 comment）——
+    # 历史列表在备注位置改显打回意见（前端 _hkRemarkHtml）
+    rej = {}
+    rids = [r['id'] for r in own + children if r['status'] == 'rejected']
+    if rids:
+        marks = ','.join('?' * len(rids))
+        for r in dbq(f"SELECT report_id, comment, created_at FROM weekly_report_flows "
+                     f"WHERE action='reject' AND report_id IN ({marks}) ORDER BY id DESC", rids):
+            rej.setdefault(r['report_id'], (r['comment'] or ''))   # id DESC → 首条即最新
+    for r in own + children:
+        if r['status'] == 'rejected':
+            r['reject_comment'] = rej.get(r['id'], '')
     return {'ctx': ctx, 'own': own, 'children': children, 'archives': archives,
             'super_view': super_view, 'srcs': srcs}
 

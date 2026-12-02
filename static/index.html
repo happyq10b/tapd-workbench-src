@@ -1495,6 +1495,10 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-remark-inline{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text3);font-size:12px;cursor:pointer;user-select:none}
 .wk-remark-inline:hover{color:var(--text2)}
 .wk-remark-inline.open{white-space:pre-wrap;word-break:break-all;background:#f8faff;border:1px solid #dfe9f8;border-radius:6px;padding:3px 10px;color:var(--text2)}
+/* T-267i13：历史页行内打回意见（rejected 行替代备注位，红色警示风格） */
+.wk-reject-inline{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#cf1322;font-size:12px;cursor:pointer;user-select:none}
+.wk-reject-inline:hover{color:#a8071a}
+.wk-reject-inline.open{white-space:pre-wrap;word-break:break-all;background:#fff1f0;border:1px solid #ffa39e;border-radius:6px;padding:3px 10px;color:#cf1322}
 /* T-263c：周报集成卡下级备注（随周报上推，超长换行） */
 .wk-remark{font-size:12px;color:var(--text2);background:#f8faff;border:1px solid #dfe9f8;border-radius:6px;padding:4px 10px;margin:2px 0 4px 26px;white-space:pre-wrap;word-break:break-word;line-height:1.5}
 .wk-flowbox{border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg2,#fafbfd);padding:8px 12px;margin:6px 0 10px}
@@ -17684,6 +17688,12 @@ function openWeeklyHist(){
     wkHistPaintFilter();wkHistRender();
   }).catch(function(e){document.getElementById('histBody').innerHTML='<div class="wk-sec">加载失败：'+wkEsc(e.message||e)+'</div>'});
 }
+/* T-267i13：历史列表行内备注/打回意见——rejected 行改显最新打回意见（红色），其余显备注；两者都空 → 占位 */
+function _hkRemarkHtml(x){
+  if(x.status==='rejected'&&x.reject_comment)
+    return '<span class="wk-reject-inline" onclick="this.classList.toggle(\'open\')" title="点击展开 / 收起打回意见">驳回意见：'+wkEsc(x.reject_comment)+'</span>';
+  return x.extras?'<span class="wk-remark-inline" onclick="this.classList.toggle(\'open\')" title="点击展开 / 收起备注">'+wkEsc(x.extras)+'</span>':'<span style="flex:1"></span>';
+}
 /* T-263：筛选栏 = 周数多选 + 角色切换 + 状态多选（三个下拉，勾选即时生效，点面板外关闭） */
 function wkHistPaintFilter(){
   var el=document.getElementById('histChips');if(!el)return;
@@ -17797,7 +17807,7 @@ function wkHistRender(){
       var canEdit=!arch&&['draft','rejected'].indexOf(x.status)>=0;
       inner+='<div class="wk-child"><b>'+wkEsc(_wkShortWeek(x.title||x.week))+'</b>'+wkStBadge(x.status)
         +'<span class="wk-hint">更新：'+wkEsc((x.updated_at||'—').slice(0,16))+'</span>'
-        +(x.extras?'<span class="wk-remark-inline" onclick="this.classList.toggle(\'open\')" title="点击展开 / 收起备注">'+wkEsc(x.extras)+'</span>':'<span style="flex:1"></span>')
+        +_hkRemarkHtml(x)
         +(canEdit?'<button class="wk-btn p" onclick="wkEditDraft('+x.id+')" title="回填到周报撰写页继续编辑">编辑</button>':'')
         +'<button class="wx-ghost" onclick="hkToggleView(\''+gid+'\',function(){return hkOwnView(\''+gid+'\','+x.id+')})">查看内容</button>'
         +((canEdit||(ME&&ME.is_super&&!arch))?'<span class="wx-menu"><button class="wx-menu-btn" onclick="wxMenuToggle(event,this)">⋯</button><div class="wx-menu-pop">'
@@ -17811,7 +17821,7 @@ function wkHistRender(){
       inner+='<div class="wk-child"><b>'+wkEsc(x.name||x.username)+'</b><span class="wk-badge">'+wkEsc(WK_ROLES[x.role_key]||'')+'</span>'
         +wkStBadge(x.status)
         +'<span class="wk-hint">提交：'+wkEsc((x.submitted_at||'—').slice(0,16))+'</span>'
-        +(x.extras?'<span class="wk-remark-inline" onclick="this.classList.toggle(\'open\')" title="点击展开 / 收起备注">'+wkEsc(x.extras)+'</span>':'<span style="flex:1"></span>')
+        +_hkRemarkHtml(x)
         +(!arch&&x.status==='submitted'?'<button class="wk-btn p" onclick="hkToggleView(\''+gid+'\',function(){return hkChildView(\''+gid+'\','+x.id+')})" title="查看内容并审核（通过/打回）">审核</button>'
           :'<button class="wx-ghost" onclick="hkToggleView(\''+gid+'\',function(){return hkChildView(\''+gid+'\','+x.id+')})">查看内容</button>')
         +((!arch&&x.status==='reviewed')||(ME&&ME.is_super&&!arch)?'<span class="wx-menu"><button class="wx-menu-btn" onclick="wxMenuToggle(event,this)">⋯</button><div class="wx-menu-pop">'
