@@ -1520,6 +1520,8 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 #wkWeekBar .wk-badge.wk-edit-badge{background:#e6f4ff;border:1px solid #91caff;color:#0958d9;padding:3px 12px;font-size:12px;font-weight:600;border-radius:12px}
 /* T-267i32：周数条分隔竖线统一样式 */
 #wkWeekBar .wk-bar-sep{width:2px;height:20px;background:#c8cfd9;margin:0 4px;flex:none;border-radius:1px;align-self:center}
+/* T-267i40：历史周内子分组标签（下级提交的 / 自己的） */
+.wk-sub-lab{font-size:11.5px;color:var(--text3);font-weight:600;padding:8px 6px 2px;border-bottom:1px dashed var(--border);margin-bottom:2px}
 /* T-267i33：基样式 .wx-toolbar 自带 flex-wrap:wrap → 周数条强制单行（超出横向滚动，绝不折行） */
 #wkWeekBar{flex-wrap:nowrap}
 /* T-263c：周报集成卡下级备注（随周报上推，超长换行） */
@@ -17920,22 +17922,10 @@ function wkHistRender(){
       +(arch?'<span class="arc">已归档 · 只读</span>':'')
       +'<span style="flex:1"></span><span style="font-size:11.5px;color:var(--text3);font-weight:400">'+(mine.length+subs.length)+' 条'+(fold?'（已折叠）':'')+'</span></div>';
     if(fold)return;
-    mine.forEach(function(x){
-      var gid='ho_'+x.id;
-      var canEdit=!arch&&['draft','rejected'].indexOf(x.status)>=0;
-      var t=_hkRowTitle(x,rejN[x.id]);
-      inner+='<div class="wk-child wk-hrow">'
-        +'<b class="hk-t" title="'+wkEsc(t)+'">'+wkEsc(t)+'</b>'
-        +'<span class="hk-c">'+wkStBadge(x.status)+'</span>'
-        +'<span class="wk-hint">更新：'+wkEsc((x.updated_at||'—').slice(0,16))+'</span>'
-        +_hkRemarkHtml(x)
-        +'<span class="hk-acts">'
-        +(canEdit?'<button class="wk-btn p" onclick="wkEditDraft('+x.id+')" title="回填到周报撰写页继续编辑">编辑</button>':'')
-        +'<button class="wx-ghost" onclick="hkToggleView(\''+gid+'\',function(){return hkOwnView(\''+gid+'\','+x.id+')})">查看内容</button>'
-        +_hkMenuHtml((canEdit?'<button class="dg" onclick="wkHistDelDraft('+x.id+',\''+wkEsc(x.title||x.week)+'\')" title="删除该草稿（可撤回操作不含此项）">删除草稿</button>':'')
-          +((ME&&ME.is_super&&!arch)?'<button class="dg" data-rid="'+x.id+'" onclick="hkDel('+x.id+',\''+wkEsc(x.title||x.week)+'\')" title="连同内容与审核留痕一并删除，不可恢复">删除记录</button>':''))
-        +'</span></div><div id="'+gid+'"></div>';
-    });
+    /* T-267i40：周内分组——「下级提交的」在前、「自己的」在后，各组内保持更新时间降序；
+       只有一个分组存在时不显示分组标签 */
+    var both=mine.length&&subs.length;
+    if(both)inner+='<div class="wk-sub-lab">下级提交的</div>';
     subs.forEach(function(x){
       var gid='hc_'+x.id;
       var t=_hkRowTitle(x,rejN2[x.id]);
@@ -17950,6 +17940,23 @@ function wkHistRender(){
           :'<button class="wx-ghost" onclick="hkToggleView(\''+gid+'\',function(){return hkChildView(\''+gid+'\','+x.id+')})">查看内容</button>')
         +_hkMenuHtml((!arch&&x.status==='reviewed'?'<button class="dg" onclick="wkHistUnreview('+x.id+')" title="反审核打回为草稿，对方可重新提交">反审核</button>':'')
           +((ME&&ME.is_super&&!arch)?'<button class="dg" data-rid="'+x.id+'" onclick="hkDel('+x.id+',\''+wkEsc((x.name||'')+' '+(x.title||x.week))+'\')" title="连同内容与审核留痕一并删除，不可恢复">删除记录</button>':''))
+        +'</span></div><div id="'+gid+'"></div>';
+    });
+    if(both)inner+='<div class="wk-sub-lab">自己的</div>';
+    mine.forEach(function(x){
+      var gid='ho_'+x.id;
+      var canEdit=!arch&&['draft','rejected'].indexOf(x.status)>=0;
+      var t=_hkRowTitle(x,rejN[x.id]);
+      inner+='<div class="wk-child wk-hrow">'
+        +'<b class="hk-t" title="'+wkEsc(t)+'">'+wkEsc(t)+'</b>'
+        +'<span class="hk-c">'+wkStBadge(x.status)+'</span>'
+        +'<span class="wk-hint">更新：'+wkEsc((x.updated_at||'—').slice(0,16))+'</span>'
+        +_hkRemarkHtml(x)
+        +'<span class="hk-acts">'
+        +(canEdit?'<button class="wk-btn p" onclick="wkEditDraft('+x.id+')" title="回填到周报撰写页继续编辑">编辑</button>':'')
+        +'<button class="wx-ghost" onclick="hkToggleView(\''+gid+'\',function(){return hkOwnView(\''+gid+'\','+x.id+')})">查看内容</button>'
+        +_hkMenuHtml((canEdit?'<button class="dg" onclick="wkHistDelDraft('+x.id+',\''+wkEsc(x.title||x.week)+'\')" title="删除该草稿（可撤回操作不含此项）">删除草稿</button>':'')
+          +((ME&&ME.is_super&&!arch)?'<button class="dg" data-rid="'+x.id+'" onclick="hkDel('+x.id+',\''+wkEsc(x.title||x.week)+'\')" title="连同内容与审核留痕一并删除，不可恢复">删除记录</button>':''))
         +'</span></div><div id="'+gid+'"></div>';
     });
   });
