@@ -11590,6 +11590,7 @@ class WeeklyReviewReq(BaseModel):
     action: str            # approve / reject
     comment: str = ''
     role: str = ''         # T-267i3：审核人视角角色锚（多角色切换后审核边随当前角色算）
+    level: int = 0         # T-267i41：被审核行层级（多角色者本人即下级时，精确定位其对应层级行）
 
 
 class WeeklyRemindReq(BaseModel):
@@ -11741,6 +11742,15 @@ def _wk_report_of(week, username):
     return dict(rows[0]) if rows else None
 
 
+def _wk_report_of_level(week, username, level):
+    """T-267i41 角色隔离：本人该周**该层级**的周报（正式件优先，否则最新草稿/打回行）。
+    多角色人员各层级的行互不可见——组长层提交状态不得泄漏到文书视角。"""
+    rows = dbq('''SELECT * FROM weekly_reports WHERE week=? AND username=? AND level=?
+                  ORDER BY CASE WHEN status IN ('submitted','reviewed','archived') THEN 0 ELSE 1 END,
+                           id DESC LIMIT 1''', (week, username, level))
+    return dict(rows[0]) if rows else None
+
+
 def _wk_week_archived(week):
     """T-263：该周是否已被中心文书一键归档（归档周全链路只读）"""
     return bool(dbq('SELECT week FROM weekly_archive WHERE week=?', (week,)))
@@ -11787,7 +11797,11 @@ def _wk_new_draft(week, username, ctx):
     return cur.lastrowid
 
 
-def _wk_status_of(week, username):
+def _wk_status_of(week, username, level=None):
+    """T-267i41：level 给定时取该层级行的状态（角色隔离——多角色者各层互不串）"""
+    if level is not None:
+        r = _wk_report_of_level(week, username, level)
+        return r['status'] if r else ''
     r = _wk_report_of(week, username)
     return r['status'] if r else ''
 
@@ -11814,18 +11828,21 @@ def _wk_children(username, ctx, week):
     out, seen = [], set()
 
     def _add(acc, rk, cand_nid, node_name=''):
-        if not acc or acc in seen or acc == username:
+        # T-267i41 角色隔离：移除 acc==username 排除——本人兼任的**另一角色**（如文书视角下的自己-组长）
+        # 只要审核边=「我×当前角色」即作为第三人出现在下级列表，其提交视同其他下级，可审核/集成
+        if not acc or acc in seen:
             return
         edge = _wk_reviewer_edge(rk, cand_nid)
         if not edge or edge['account'] != username or edge['role_key'] != rk_me:
             return                      # 审核边不是「我×当前角色」→ 不属于本视角下级
         seen.add(acc)
-        rep = _wk_report_of(week, acc)  # T-263c：备注（extras）随下级行下发，供周报集成卡展示
+        lv_c = _WEEKLY_LVL.get(rk, 0)
+        rep = _wk_report_of_level(week, acc, lv_c)   # T-267i41：该层级自己的行（不串其他层级）
         out.append({'account': acc, 'name': _wk_member_name(acc), 'role_key': rk,
                     'role_name': _WEEKLY_ROLE_NAME.get(rk, ''),
-                    'level': _WEEKLY_LVL.get(rk, 0), 'is_chain': 1,
+                    'level': lv_c, 'is_chain': 1,
                     'node_name': node_name or '',          # 所属架构节点（看板分组）
-                    'status': _wk_status_of(week, acc),
+                    'status': rep['status'] if rep else '',
                     'extras': (rep['extras'] or '') if rep else ''})
 
     if lv == 2:                     # 组长 → 本组成员（任命 ∪ 组名绑定）
@@ -11843,21 +11860,24 @@ def _wk_children(username, ctx, week):
     elif lv in (3, 4):              # 部门文书/部门长 → 部门子树内「审核边=我×当前角色」的直连下级
         sub = _org_node_descendants(nid) | {nid}
         marks = ','.join('?' * len(sub))
-        cands = {}                  # account -> (role_key, node_id, node_name)
+        seen_c, cands = set(), []   # T-267i41：同人多岗位逐一判定——自己兼任组长不得被自己的文书岗位遮蔽
         for r in dbq(f'''SELECT a.role_key AS role_key, m.account AS account, n.id AS node_id, n.name AS node_name
                          FROM org_appointments a JOIN team_members m ON m.id=a.member_id
                          JOIN org_nodes n ON n.id=a.node_id
                          WHERE a.node_id IN ({marks}) AND a.role_key IN ('group_leader','member','dept_clerk')
                          ORDER BY a.node_id''', list(sub)):
-            cands.setdefault(r['account'], (r['role_key'], r['node_id'], r['node_name']))
+            key = (r['account'], r['role_key'], r['node_id'], r['node_name'])
+            if key not in seen_c:
+                seen_c.add(key)
+                cands.append(key)
         nnames = [x['name'] for x in dbq(f'SELECT name FROM org_nodes WHERE id IN ({marks})', list(sub))]
         for r in _wk_bound_accounts(nnames):          # 绑定成员（无任命）→ 以其绑定节点的组员身份参与
-            if r['account'] in cands:
+            if any(c[0] == r['account'] for c in cands):
                 continue
             cctx = _weekly_context(r['account'])
             if cctx and cctx['role_key'] == 'member':
-                cands[r['account']] = ('member', cctx['node_id'], cctx['node_name'])
-        for acc, (rk, cnid, cnn) in cands.items():
+                cands.append((r['account'], 'member', cctx['node_id'], cctx['node_name']))
+        for acc, rk, cnid, cnn in cands:
             _add(acc, rk, cnid, cnn)
     elif lv == 5:                   # 中心文书 → 各部门长
         for r in dbq('''SELECT m.account AS account FROM org_appointments a
@@ -11956,7 +11976,8 @@ def weekly_info(week: str = '', role: str = '', username: str = Depends(require_
     """我的周报上下文：层级 / 审核人 / 解锁状态 / 我的报告 / 下一级状态（role=多角色人员指定编辑岗位）"""
     week = _wk_norm_week(week or _wk_default_week())
     ctx = _weekly_context(username, role)
-    my = _wk_report_of(week, username)
+    # T-267i41 角色隔离：my 仅取**当前编辑层级**的行——组长层提交状态不泄漏到文书视角（反之亦然）
+    my = _wk_report_of_level(week, username, ctx['level']) if ctx else _wk_report_of(week, username)
     children, unlocked, chain_pend = [], True, []
     if ctx:
         children = _wk_children(username, ctx, week)
@@ -12234,16 +12255,17 @@ def weekly_submit(req: WeeklySaveReq, username: str = Depends(require_auth), req
 
 
 @app.get('/api/weekly/view')
-def weekly_view(week: str = '', target: str = '', username: str = Depends(require_auth)):
-    """查看周报内容（快照只读）：审核人看下级；**本人看自己**（T-250j 历史周报）；管理员任意"""
+def weekly_view(week: str = '', target: str = '', level: int = 0, username: str = Depends(require_auth)):
+    """查看周报内容（快照只读）：审核人看下级；**本人看自己**（T-250j 历史周报）；管理员任意。
+    T-267i41：level 给定时取该层级行（多角色者本人即下级——文书视角查看自己组长层提交）。"""
     week = _wk_norm_week(week or _wk_default_week())
-    rep = _wk_report_of(week, target)
+    rep = _wk_report_of_level(week, target, level) if level else _wk_report_of(week, target)
     if not rep:
         raise HTTPException(404, '该成员本周暂无周报')
     if not is_admin(username) and target != username:
-        ctx = _weekly_context(username)
-        tctx = _weekly_context(target)
-        if not ctx or not tctx or not tctx.get('reviewer') or tctx['reviewer']['account'] != username:
+        # T-267i41：审核边按**被查看行自身**的岗位/层级计算（多角色者不再用全局最高岗串用）
+        edge = _wk_reviewer_edge(rep['role_key'], rep['node_id'])
+        if not edge or edge['account'] != username:
             raise HTTPException(403, '您不是该成员的周报审核人，无权查看')
     items = [dict(r) for r in dbq('SELECT seq, category, board, item, progress, src_card, src_name, src_grp FROM weekly_report_items'
                                   ' WHERE report_id=? ORDER BY seq', (rep['id'],))]
@@ -12255,11 +12277,15 @@ def weekly_view(week: str = '', target: str = '', username: str = Depends(requir
 @app.post('/api/weekly/review')
 def weekly_review(req: WeeklyReviewReq, username: str = Depends(require_auth), request: Request = None):
     week = _wk_norm_week(req.week or _wk_default_week())
-    rep = _wk_report_of(week, req.target)
-    tctx = _weekly_context(req.target)
+    # T-267i41：level 给定时定位被审核人**该层级**的行（本人兼任下级时严格隔离——文书审自己的组长件）
+    rep = _wk_report_of_level(week, req.target, req.level) if req.level else _wk_report_of(week, req.target)
+    if not rep:
+        raise HTTPException(404, '该成员本周暂无周报')
     if not is_admin(username):
-        ctx = _weekly_context(username, req.role)   # T-267i3：按当前角色锚算审核边（与下级状态卡口径一致）
-        if not tctx or not tctx.get('reviewer') or tctx['reviewer']['account'] != username:
+        # T-267i41：审核边按**被审核行自身**的岗位/层级计算（多角色者不再按全局最高岗串用）；
+        # 文书视角审核自己组长层提交=合法第三人场景，不做视角角色相等校验（跨层审核是本需求的应有之义）
+        edge = _wk_reviewer_edge(rep['role_key'], rep['node_id'])
+        if not edge or edge['account'] != username:
             raise HTTPException(403, '您不是该成员的周报审核人')
     action = req.action if req.action in ('approve', 'reject', 'unreview') else None
     if not action:

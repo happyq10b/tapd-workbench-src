@@ -16934,8 +16934,7 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
     h+=wkWeekBarHtml();            // T-250z9：周数筛选卡（顺序=周报集成→周数筛选→周报编辑）
     /* ── 第二部分：周报编辑（类别表格 + 附加说明 + 提交） ── */
     h+='<div class="wk-sec" id="wkFillSec"><div style="display:flex;align-items:center;gap:10px"><h4 style="margin:0">周报编辑</h4><span style="flex:1"></span>'+wkUndoRedoHtml()+'</div>'
-      +wkFlowBar(info);            // T-266：流程条固定在编辑区上部（用户指定）
-    if(info.my&&info.my.status!=='draft')h+='<div style="margin-bottom:8px">当前正式件：'+wkEsc(info.my.title||WK.week)+' · '+wkStBadge(info.my.status)+'　提交时间：'+wkEsc((info.my.submitted_at||'—').slice(0,16))+'</div>';
+      +wkFlowBar(info);            // T-266：流程条固定在编辑区上部（用户指定）；T-267i41：移除「当前正式件」横幅（无意义）
     h+=wkEditBanner(info);
     h+='<div id="wkRows">'+wkRowsHtml()+'</div>';
     h+='<div style="margin-top:8px"><b style="font-size:12.5px">备注</b><textarea id="wkExtras" class="wk-tbl" style="width:100%;min-height:56px;border:1px solid var(--border);margin-top:4px" placeholder="可填写补充说明 / 风险协调等（随周报上推，展示在上级的周报集成卡）"></textarea></div>';
@@ -17536,7 +17535,8 @@ function wkChildrenBrief(info){
 function wkViewChild(acc){
   var el=document.getElementById('wkv_'+acc);
   if(el.innerHTML){el.innerHTML='';return}
-  api('/api/weekly/view?week='+encodeURIComponent(WK.week)+'&target='+encodeURIComponent(acc)).then(function(r){
+  var ch=(WK.info&&WK.info.children||[]).find(function(c){return c.account===acc;});
+  api('/api/weekly/view?week='+encodeURIComponent(WK.week)+'&target='+encodeURIComponent(acc)+'&level='+(ch?ch.level:0)).then(function(r){   // T-267i41：按层级定位
     var ch=(WK.info&&WK.info.children||[]).find(function(c){return c.account===acc;});
     var mine=(ME.role==='admin')||(ch&&ch.is_chain);
     var iAmReviewer=mine&&r.report.status==='submitted';
@@ -17621,8 +17621,9 @@ function wkSubmit(){
 }
 function wkUnreview(acc){
   // T-250e：反审核 → 打回草稿，对方可修改后重新提交
+  var ch=(WK.info&&WK.info.children||[]).find(function(c){return c.account===acc;});
   wxPrompt('反审核','反审核说明（可空，将随打回通知对方）：',function(cmt){
-    api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:WK.week,target:acc,action:'unreview',comment:cmt,role:WK.role||''})})
+    api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:WK.week,target:acc,action:'unreview',comment:cmt,role:WK.role||'',level:ch?ch.level:0})})   // T-267i41：精确定位被审核行层级
       .then(function(){toast('已反审核并打回，对方可修改后重新提交');wkReload()})
       .catch(function(e){toast(e.message||'操作失败')});
   },{okText:'反审核'});
@@ -17631,7 +17632,8 @@ function wkReview(acc,action){
   var c=document.getElementById('wkc_'+acc);
   var comment=c?c.value:'';
   if(action==='reject'&&!comment){toast('驳回必须填写意见');return}
-  api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:WK.week,target:acc,action:action,comment:comment,role:WK.role||''})})
+  var ch=(WK.info&&WK.info.children||[]).find(function(c){return c.account===acc;});
+  api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:WK.week,target:acc,action:action,comment:comment,role:WK.role||'',level:ch?ch.level:0})})   // T-267i41：精确定位被审核行层级
     .then(function(){toast(action==='approve'?'已通过':'已驳回');wkReload()}).catch(function(e){toast(e.message||'操作失败')});
 }
 /* ---------- 状态看板（T-250j2：改 HTML 构建器，单页整合由 wkLoadPage 注入） ---------- */
@@ -17987,7 +17989,7 @@ function hkChildView(gid,rid){
   var x=(WK_H.children||[]).find(function(c){return c.id===rid;});
   if(!x){el.innerHTML='';return}
   el.innerHTML='<div style="padding:8px">'+wxSkel(3)+'</div>';
-  api('/api/weekly/view?week='+encodeURIComponent(x.week)+'&target='+encodeURIComponent(x.username)).then(function(r){
+  api('/api/weekly/view?week='+encodeURIComponent(x.week)+'&target='+encodeURIComponent(x.username)+'&level='+(x.level||0)).then(function(r){   // T-267i41：按层级定位
     var iAmRev=r.report.status==='submitted'&&!WK_H.archives[x.week];
     el.innerHTML='<div class="wk-view">'+_hkItemsTable(r.items,r.report,r.flows)
       +(r.report.extras?'<div style="margin-top:6px"><b>附加说明：</b>'+wkEsc(r.report.extras)+'</div>':'')
@@ -18053,7 +18055,7 @@ function hkReview(rid,action){
   var c=document.getElementById('hkc_'+rid);
   var comment=c?c.value:'';
   if(action==='reject'&&!comment){toast('打回必须填写意见');return}
-  api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:x.week,target:x.username,action:action,comment:comment,role:WK.role||''})})
+  api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:x.week,target:x.username,action:action,comment:comment,role:WK.role||'',level:x.level||0})})   // T-267i41：按层级定位
     .then(function(){toast(action==='approve'?'已通过':'已打回');openWeeklyHist()}).catch(function(e){toast(e.message||'操作失败')});
 }
 /* T-263：历史页反审核（打回已审核的下级周报） */
@@ -18061,7 +18063,7 @@ function wkHistUnreview(rid){
   var x=(WK_H.children||[]).find(function(c){return c.id===rid;});
   if(!x)return;
   wxPrompt('反审核','反审核说明（可空，将随打回通知对方）：',function(cmt){
-    api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:x.week,target:x.username,action:'unreview',comment:cmt,role:WK.role||''})})
+    api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:x.week,target:x.username,action:'unreview',comment:cmt,role:WK.role||'',level:x.level||0})})   // T-267i41：按层级定位
       .then(function(){toast('已反审核并打回');openWeeklyHist()})
       .catch(function(e){toast(e.message||'操作失败')});
   },{okText:'反审核'});
