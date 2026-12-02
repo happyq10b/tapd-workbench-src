@@ -1455,7 +1455,7 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 #wkTopSel .wk-week{height:32px}
 #wkTopFlow{max-width:62%;align-items:center}
 /* T-267i56：仅调筛选 chips 自身——紧凑窄形（不挤压流程条，极端窄由顶栏整体横滚兜底） */
-#wkTopHistChips .wk-btn{padding:3px 8px;font-size:12px}
+#wkTopHistChips .wk-btn{height:32px;box-sizing:border-box;padding:3px 10px;font-size:12px}
 /* T-267i47/49：周报集成卡姓名=筛选切换——选中态只用底色区分（无字色切换无下划线）；
    字体与标题一致（加粗深色、两态通用色）；文本居中；无数据时不可选 */
 .wk-name{cursor:pointer;padding:2px 10px;border-radius:12px;font-size:13px;font-weight:600;color:var(--text);text-align:center;min-width:56px;transition:background .15s}
@@ -2329,7 +2329,7 @@ function goLogin(){
      与事项工作台零耦合：wk* JS 命名空间 + wk-* CSS，切换走 switchPage（工作台 DOM 常驻零状态丢失）。 -->
 <div class="wrap" id="pageWeekly" hidden>
   <div id="weeklyView" style="display:flex;flex-direction:column;min-height:72vh">
-    <div class="wk-top" style="border:1px solid var(--border);border-radius:var(--radius);margin-bottom:12px;overflow-x:auto">
+    <div class="wk-top" style="border:1px solid var(--border);border-radius:var(--radius);margin-bottom:12px">
       <b style="font-size:15px;color:var(--text);white-space:nowrap;flex:none">周报工作台</b>
       <div class="wk-tabs" style="flex:none">
         <button class="wk-tab on" id="wktInt" onclick="wkShow('int')" title="按周填报 / 状态看板 / 待办（周数单选）" style="white-space:nowrap">周报撰写</button>
@@ -17865,9 +17865,16 @@ function wkHistPaintFilter(){
         return '<label><input type="checkbox" '+(WK_H.srcSel[n]?'checked':'')+' onchange="hkSrcCheck(\''+n+'\',this.checked)"><span>'+wkEsc(n)+'</span></label>';
       }).join('')+'</div></div></div>':'');
 }
+/* T-267i57：筛选面板互斥——同一时刻只允许一个下拉展开（打开一个前先关其余） */
+function _hkClosePanels(except){
+  ['hkYearPanel','hkDDPanel','hkSrcPanel'].forEach(function(id){
+    if(id!==except){var p=document.getElementById(id);if(p)p.style.display='none';}
+  });
+}
 function hkSrcToggle(ev){
   if(ev)ev.stopPropagation();
   var p=document.getElementById('hkSrcPanel');if(!p)return;
+  _hkClosePanels('hkSrcPanel');
   p.style.display=p.style.display==='none'?'block':'none';
 }
 function hkSrcSyncBtn(){var el=document.getElementById('hkSrcCnt');if(el)el.textContent=(WK_H.srcSel?Object.keys(WK_H.srcSel).length:0);}
@@ -17876,6 +17883,7 @@ function hkSrcAll(on){WK_H.srcSel={};hkSrcSyncBtn();wkHistRender();}
 function hkYearToggle(ev){
   if(ev)ev.stopPropagation();
   var p=document.getElementById('hkYearPanel');if(!p)return;
+  _hkClosePanels('hkYearPanel');
   p.style.display=p.style.display==='none'?'block':'none';
 }
 function hkYearCheck(y,on){if(on)WK_H.yearSel[y]=true;else delete WK_H.yearSel[y];wkHistPaintFilter();wkHistRender();}
@@ -17898,6 +17906,7 @@ function hkStAll(on){
 function hkDDToggle(ev){
   if(ev)ev.stopPropagation();
   var p=document.getElementById('hkDDPanel');if(!p)return;
+  _hkClosePanels('hkDDPanel');
   p.style.display=p.style.display==='none'?'block':'none';
 }
 function hkDDCount(){return WK_H.cands.filter(function(w){return WK_H.sel[w];}).length;}
