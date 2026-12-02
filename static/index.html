@@ -16693,7 +16693,7 @@ function openWeekly(){
         WK.pendingBackfill={week:tmp.week,rid:tmp.rid||0,title:tmp.title||'',extras:tmp.extras||'',rows:tmp.rows};
         wkTmpClear();
         wkLoadPage();
-      },{okText:'恢复',onCancel:wkTmpClear});
+      },{okText:'恢复',onCancel:function(){wkTmpClear();wkLoadPage();}});   // T-267i26：取消后也要正常装载（原实现漏掉 load 导致编辑区空白）
       return;
     }
     wkLoadPage();
