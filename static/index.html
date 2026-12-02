@@ -16905,8 +16905,9 @@ function wkArchiveWeek(){
 }
 function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——由 wkLoadPage 拼装）；T-250x：上级视图拆两部分
   var h='';
-  /* T-267i12：警示栏带关闭叉——点击隐藏（本次装载内有效，重进/换周会重新出现） */
-  if(info.reject)h+='<div class="wx-alert error" style="position:relative;padding-right:34px"><b>上级驳回了您的周报</b><span>驳回意见：'+wkEsc(info.reject)+'</span>'
+  /* T-267i23：驳回警示栏**仅在编辑的就是该打回周报时出现**（提示其驳回意见）——
+     新建/编辑草稿/编辑其他周不出现。判定：当前编辑行状态=rejected 且 行id=本人本周正式件行 */
+  if(info.reject&&WK.editStatus==='rejected'&&WK.editRid&&info.my&&WK.editRid===info.my.id)h+='<div class="wx-alert error" style="position:relative;padding-right:34px"><b>上级驳回了您的周报</b><span>驳回意见：'+wkEsc(info.reject)+'</span>'
     +'<span class="wk-alert-x" title="关闭" onclick="this.parentElement.style.display=\'none\'" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);cursor:pointer;font-size:15px;line-height:1;color:inherit;opacity:.55">✕</span></div>';
   if(info.ctx&&info.ctx.level>=2){
     /* T-263：撰写页进入为空白编辑区（不自动关联历史）；继续编辑草稿从周报历史回填 */
