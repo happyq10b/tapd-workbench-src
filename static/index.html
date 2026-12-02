@@ -1464,7 +1464,10 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-name.wk-nc{cursor:default}
 .wk-name.wk-nc:hover{background:none}
 /* T-267i47：周报集成卡栅格化——复选框/姓名/角色/状态/备注/操作 六列严格对齐不拥挤 */
-.wk-child.wk-grid{display:grid;grid-template-columns:22px 72px 64px auto minmax(0,1fr) auto;gap:10px;align-items:center}
+.wk-child.wk-grid{display:grid;grid-template-columns:22px 64px 56px auto minmax(0,1fr) auto;gap:10px;align-items:center}
+/* T-267i61：栅格项默认 stretch 会把徽标拉宽→文字偏离底色中心；全部改为自身居中（底色紧贴文字） */
+.wk-child.wk-grid>.wk-name{justify-self:stretch;text-align:center}
+.wk-child.wk-grid>.wk-badge,.wk-child.wk-grid>.hk-c,.wk-child.wk-grid>input{justify-self:center}
 .wk-week{padding:5px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);font-size:13px;background:#fff;color:var(--text)}
 .wk-tabs{display:flex;gap:4px}
 .wk-tab{padding:6px 16px;border:1px solid var(--border);border-radius:var(--radius-sm);background:#fff;color:var(--text2);font-size:13px;cursor:pointer}
@@ -17571,7 +17574,7 @@ function wkChildrenBrief(info){
     +'<input type="checkbox" style="cursor:pointer" '+(WK.asmSel['__me__']?'checked':'')+' onchange="wkAsmSel(\'__me__\',this.checked)" title="勾选【我】后点【集成/追加/剔除】= 对自己负责的事项执行拉取组操作">'
     +'<b class="wk-name'+(_wkSrcHas(myNm)?' on':'')+nc+'" onclick="wkSrcToggleName(\''+wkEsc(myNm)+'\')" title="点击按来源人筛选下方表格行">我</b>'
     +'<span class="wk-badge">'+wkEsc(info.ctx?info.ctx.role_name:'')+'</span>'
-    +wkStBadge(mySt)   /* T-267i60：【我】行状态徽标与其他行同一渲染（修掉裸文本"未提交"的不一致） */
+    +'<span class="hk-c">'+wkStBadge(mySt)+'</span>'   /* T-267i60/61：【我】行与其他行同一徽标渲染 */
     +'<span></span>'
     +'</div>';
   el.innerHTML=meRow+(subs.length?subs.map(function(c){
