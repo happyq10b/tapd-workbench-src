@@ -1450,6 +1450,16 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .comment-box{position:relative}
 /* ---------- 周报集成（T-250）：wk* 前缀独立命名，不影响工作台样式 ---------- */
 .wk-top{display:flex;align-items:center;gap:12px;padding:10px 18px;background:#fff;border-bottom:1px solid var(--border);flex-shrink:0}
+/* T-267i47：顶栏布局规整——页签/年周/流程条统一高度与间距，流程条超宽横向滚动不挤压 */
+#wkTopSel{margin-left:4px}
+#wkTopSel .wk-week{height:32px}
+#wkTopFlow{max-width:58%;height:32px;overflow-x:auto;align-items:center}
+#wkTopFlow .wx-steps{flex:none;flex-wrap:nowrap}
+.wk-name{cursor:pointer;padding:2px 10px;border-radius:12px;transition:background .15s,color .15s}
+.wk-name:hover{background:#f0f5fd}
+.wk-name.on{background:#e6f4ff;color:#0958d9;text-decoration:none;font-weight:600}
+/* T-267i47：周报集成卡栅格化——复选框/姓名/角色/状态/备注/操作 六列严格对齐不拥挤 */
+.wk-child.wk-grid{display:grid;grid-template-columns:22px 96px 72px auto minmax(0,1fr) auto;gap:10px;align-items:center}
 .wk-week{padding:5px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);font-size:13px;background:#fff;color:var(--text)}
 .wk-tabs{display:flex;gap:4px}
 .wk-tab{padding:6px 16px;border:1px solid var(--border);border-radius:var(--radius-sm);background:#fff;color:var(--text2);font-size:13px;cursor:pointer}
@@ -16915,8 +16925,8 @@ function wkFlowNote(info){
    归档周（week_archived）全链路只读，不出按钮 */
 function wkActBtns(info){
   if(info.week_archived)return '';
-  return '<button class="wk-btn" onclick="wkSave()" title="普通保存生成新草稿「'+wkEsc(WK.week)+'-草稿N」；从历史回填时保存更新该草稿">保存草稿</button>'
-    +'<button class="wk-btn p" onclick="wkSubmit()" title="提交并转正为本周周报（下级未提交不拦截，可后续集成）">提交周报</button>';
+  return '<button class="wk-btn" onclick="wkSave()" title="保存：普通保存生成新草稿「'+wkEsc(WK.week)+'-草稿N」；从历史回填时保存更新该草稿">保存</button>'
+    +'<button class="wk-btn p" onclick="wkSubmit()" title="提交：转正为本周周报并上推（下级未提交不拦截，可后续集成）">提交</button>';
 }
 /* T-263：编辑区横幅（归档只读提示）；T-267i37：草稿回填蓝色提示移除——编辑中徽标已承载该信息 */
 function wkEditBanner(info){
@@ -16951,11 +16961,12 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
     h+='</div>';
     h+=wkWeekBarHtml();            // T-250z9：周数筛选卡（顺序=周报集成→周数筛选→周报编辑）
     /* ── 第二部分：周报编辑（类别表格 + 附加说明 + 提交） ──
-       T-267i46：流程条移至页面顶栏；保存草稿/提交周报迁入本标题行（撤回/前进右侧不变） */
+       T-267i46：流程条移至页面顶栏；T-267i47：按钮顺序=撤回/前进/保存/提交（用户指定） */
     h+='<div class="wk-sec" id="wkFillSec"><div style="display:flex;align-items:center;gap:10px"><h4 style="margin:0">周报编辑</h4><span style="flex:1"></span>'
+      +wkUndoRedoHtml()
       +'<span style="display:flex;gap:8px;flex:none">'+wkActBtns(info)
       +(info.ctx.role_key==='center_clerk'?'<button class="wk-btn" onclick="wkArchiveWeek()" title="一键归档本周全部周报（归档后全链路只读）">一键归档</button>':'')
-      +'</span>'+wkUndoRedoHtml()+'</div>';
+      +'</span></div>';
     h+=wkEditBanner(info);
     h+='<div id="wkRows">'+wkRowsHtml()+'</div>';
     h+='<div style="margin-top:8px"><b style="font-size:12.5px">备注</b><textarea id="wkExtras" class="wk-tbl" style="width:100%;min-height:56px;border:1px solid var(--border);margin-top:4px" placeholder="可填写补充说明 / 风险协调等（随周报上推，展示在上级的周报集成卡）"></textarea></div>';
@@ -17563,12 +17574,12 @@ function wkChildrenBrief(info){
   subs.sort(function(a,b){return rank(a)-rank(b);});
   var myNm=(_wkMyNameList()[0])||'';
   var mySt=info.my?info.my.status:'';
-  var meRow='<div class="wk-child">'
+  var meRow='<div class="wk-child wk-grid">'
     +'<input type="checkbox" style="cursor:pointer" '+(WK.asmSel['__me__']?'checked':'')+' onchange="wkAsmSel(\'__me__\',this.checked)" title="勾选【我】后点【集成/追加/剔除】= 对自己负责的事项执行拉取组操作">'
     +'<b class="wk-name'+(_wkSrcHas(myNm)?' on':'')+'" onclick="wkSrcToggleName(\''+wkEsc(myNm)+'\')" title="点击按来源人筛选下方表格行">我</b>'
     +'<span class="wk-badge">'+wkEsc(info.ctx?info.ctx.role_name:'')+'</span>'
     +(mySt?wkStBadge(mySt):'<span class="wk-hint">未提交</span>')
-    +'<span style="flex:1"></span>'
+    +'<span></span>'
     +'</div>';
   el.innerHTML=meRow+(subs.length?subs.map(function(c){
     var can=!arch&&(c.status==='reviewed'||c.status==='archived');   // 仅✅已审核可勾选集成
@@ -17582,12 +17593,12 @@ function wkChildrenBrief(info){
     if(WK.rows.some(function(x){return x.src_name&&String(x.src_name).split(';').indexOf(c.name)>=0;}))
       menu+='<button class="wx-ghost" onclick="wkAsmRemove(\''+wkEsc(c.account)+'\')" title="从当前表格中剔除该人员的全部集成行（可撤回）">剔除集成</button>';
     if(menu)btns+=menu;   // T-267i30：全部平铺不再折叠——反审核/剔除集成样式与查看内容一致(wx-ghost)
-    return '<div class="wk-child">'
+    return '<div class="wk-child wk-grid">'
       +'<input type="checkbox" style="cursor:pointer" '+(can?'':'disabled')+' '+(WK.asmSel[c.account]?'checked':'')+' onchange="wkAsmSel(\''+wkEsc(c.account)+'\',this.checked)" title="'+(can?'已审核：勾选后点【集成】或【追加】获取该下级的周报':'未审核，不可勾选集成')+'">'
       +'<b class="wk-name'+(_wkSrcHas(c.name)?' on':'')+'" onclick="wkSrcToggleName(\''+wkEsc(c.name)+'\')" title="点击按来源人筛选下方表格行">'+wkEsc(c.name)+'</b>'
       +'<span class="wk-badge">'+wkEsc(c.role_name)+'</span>'+wkStBadge(c.status)
-      +(c.extras?'<span class="wk-remark-inline" onclick="this.classList.toggle(\'open\')" title="点击展开 / 收起备注">'+wkEsc(c.extras)+'</span>':'<span style="flex:1"></span>')
-      +btns+'</div>'
+      +(c.extras?'<span class="wk-remark-inline" onclick="this.classList.toggle(\'open\')" title="点击展开 / 收起备注">'+wkEsc(c.extras)+'</span>':'<span></span>')
+      +'<span style="display:flex;gap:8px;flex:none;justify-content:flex-end">'+btns+'</span></div>'
       +'<div id="wkv_'+wkEsc(c.account)+'"></div>';
   }).join(''):'');
 }
