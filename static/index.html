@@ -17499,11 +17499,8 @@ function wkChildrenBrief(info){
     else if(c.status==='submitted'||c.status==='reviewed'||c.status==='archived')btns+='<button class="wx-ghost" onclick="wkViewChild(\''+wkEsc(c.account)+'\')">查看内容</button>';
     if(!arch&&c.status==='reviewed')menu+='<button class="wx-ghost" onclick="wkUnreview(\''+wkEsc(c.account)+'\')" title="反审核打回，对方可重新提交">反审核</button>';   // T-267i11：风格统一(原 dg 红色与行内按钮不一致)
     if(WK.rows.some(function(x){return x.src_name&&String(x.src_name).split(';').indexOf(c.name)>=0;}))
-      menu+='<button onclick="wkAsmRemove(\''+wkEsc(c.account)+'\')" title="从当前表格中剔除该人员的全部集成行（可撤回）">剔除集成</button>';
-    if(menu){
-      if(menu.split('<button').length===2)btns+=menu;   // T-267i11：仅一项操作 → 直接平铺按钮，不做 ⋯ 折叠
-      else btns+='<span class="wx-menu"><button class="wx-menu-btn" onclick="wxMenuToggle(event,this)">⋯</button><div class="wx-menu-pop">'+menu+'</div></span>';
-    }
+      menu+='<button class="wx-ghost" onclick="wkAsmRemove(\''+wkEsc(c.account)+'\')" title="从当前表格中剔除该人员的全部集成行（可撤回）">剔除集成</button>';
+    if(menu)btns+=menu;   // T-267i30：全部平铺不再折叠——反审核/剔除集成样式与查看内容一致(wx-ghost)
     return '<div class="wk-child">'
       +'<label style="display:inline-flex;align-items:center;gap:4px;cursor:'+(can?'pointer':'not-allowed')+'" title="'+(can?'已审核：勾选后点【集成下级】或【追加集成】获取该下级的周报':'未审核，不可勾选集成')+'">'
       +'<input type="checkbox" '+(can?'':'disabled')+' '+(WK.asmSel[c.account]?'checked':'')+' onchange="wkAsmSel(\''+wkEsc(c.account)+'\',this.checked)">'
