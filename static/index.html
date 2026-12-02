@@ -17464,18 +17464,32 @@ function wkPull(scope){
     if(!r.rows.length){toast('所选周没有可'+label+'的板块事项');return}
     var doApply=function(){
       wkPushHist();
-      // 与另一拉取组去重：已在对方结果中的事项不再重复写入（互不修改对方数据）
-      var other=grp==='p1'?'p2':'p1', otherIds={};
-      WK.rows.forEach(function(x){ if(x._grp===other&&x.src_card)String(x.src_card).split(';').forEach(function(id){if(id)otherIds[id]=1;}); });
-      var fresh=r.rows.filter(function(x){ return !(x.src_card&&otherIds[String(x.src_card).split(';')[0]]); })
-                      .map(function(x){ x._grp=grp; return x; });
-      if(!fresh.length){toast('本次'+label+'的事项均已在另一拉取结果中，未产生新数据');return}
-      WK.rows=WK.rows.filter(function(x){return x._grp!==grp}).concat(fresh);   // 仅替换本组行
+      /* T-267i39：按事项 card_id 全表去重——候选已在当前周报任意行（p1/p2/带链接手工行/集成行）中则跳过；
+         多链接行按全部 id 集合判断（不再只取第一个）；p1 替换自身组时旧 p1 行不计入存在集 */
+      var exist={};
+      WK.rows.forEach(function(x){
+        if(!x.src_card||(grp==='p1'&&x._grp===grp))return;
+        String(x.src_card).replace(/；/g,';').split(';').forEach(function(id){id=id.trim();if(id)exist[id]=1;});
+      });
+      var fresh=[],skip=0;
+      r.rows.forEach(function(x){
+        var ids=x.src_card?String(x.src_card).replace(/；/g,';').split(';').filter(function(s){return s.trim();}).map(function(s){return s.trim();}):[];
+        if(ids.length&&ids.some(function(id){return exist[id];})){skip++;return;}   // 已在周报中 → 跳过
+        ids.forEach(function(id){exist[id]=1;});
+        x._grp=grp;fresh.push(x);
+      });
+      if(!fresh.length){toast('没有可'+label+'的新事项'+(skip?('——'+skip+' 项已在当前周报中'):''));return}
+      if(grp==='p2'){
+        WK.rows=WK.rows.concat(fresh);                     // T-267i39：真·追加——已有 p2 行保留
+        toast('已追加 '+fresh.length+' 行'+(skip?('，跳过 '+skip+' 项（已在周报中）'):'')+'（快照副本，不回写工作台）');
+      }else{
+        WK.rows=WK.rows.filter(function(x){return x._grp!==grp}).concat(fresh);   // 拉取事项保持覆盖本组语义
+        toast('「'+label+'」已覆盖为 '+fresh.length+' 行'+(skip?('，跳过 '+skip+' 项（已在周报中）'):'')+'（快照副本，不回写工作台）');
+      }
       _wkMergeCardNames(fresh);                      // T-250u：链接名称兜底（含不可见卡）
       wkRefreshRows();_wkAsmScroll();
-      toast('「'+label+'」已覆盖为 '+fresh.length+' 行（快照副本，不回写工作台）');
     };
-    if(WK.rows.length){wxConfirm('覆盖确认','即将覆盖当前数据：将替换「'+label+'」的结果（其余内容保留）。\n确认覆盖？',doApply,{danger:true,okText:'覆盖'});return}
+    if(WK.rows.length&&grp==='p1'){wxConfirm('覆盖确认','即将覆盖当前数据：将替换「拉取事项」的结果（其余内容保留）。\n确认覆盖？',doApply,{danger:true,okText:'覆盖'});return}   // T-267i39：仅覆盖型拉取需确认；追加拉取为纯增量不弹窗
     doApply();
   }).catch(function(e){toast(e.message||'拉取失败')});
 }
