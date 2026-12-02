@@ -1453,7 +1453,8 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 /* T-267i47：顶栏布局规整——页签/年周/流程条统一高度与间距，流程条超宽横向滚动不挤压 */
 #wkTopSel{margin-left:4px}
 #wkTopSel .wk-week{height:32px}
-#wkTopFlow{max-width:62%;align-items:center}
+#wkTopFlow{flex:1;min-width:0;align-items:center;overflow-x:auto}
+#wkTopFlow .wx-steps{flex:none;flex-wrap:nowrap}   /* T-267i63：多余空白归流程条，超宽内部横滚不外溢 */
 /* T-267i56：仅调筛选 chips 自身——紧凑窄形（不挤压流程条，极端窄由顶栏整体横滚兜底） */
 #wkTopHistChips .wk-btn{height:32px;box-sizing:border-box;padding:3px 10px;font-size:12px}
 /* T-267i47/49：周报集成卡姓名=筛选切换——选中态只用底色区分（无字色切换无下划线）；
@@ -2341,7 +2342,8 @@ function goLogin(){
       <span id="wkTopSel" style="display:flex;gap:8px;align-items:center;margin-left:10px;flex:none"></span>
       <span id="wkTopHistChips" style="display:none;gap:6px;align-items:center;margin-left:10px;flex:none;flex-wrap:nowrap;white-space:nowrap"></span>
       <span style="flex:1;min-width:8px"></span>
-      <span id="wkTopFlow" style="display:flex;align-items:center;flex:none;max-width:62%"></span>
+      <span id="wkTopFlow" style="display:flex;align-items:center;flex:1;min-width:0;overflow-x:auto"></span>
+      <span id="wkTopSrc" style="display:none;gap:6px;align-items:center;flex:none;white-space:nowrap;margin-left:10px"></span>
     </div>
     <div class="wk-body" id="wkBody" style="padding:0"></div>
     <div id="wkHisBody" style="display:none">
@@ -16734,6 +16736,7 @@ function wkShow(v){
   var th=document.getElementById('wktHis');if(th)th.classList.toggle('on',v==='his');
   var ts=document.getElementById('wkTopSel');if(ts)ts.style.display=(v==='int')?'flex':'none';   // T-267i46：年/周移入顶栏
   var hc=document.getElementById('wkTopHistChips');if(hc)hc.style.display=(v==='his')?'flex':'none';   // T-267i53：历史筛选 chips 移顶栏
+  var ss=document.getElementById('wkTopSrc');if(ss)ss.style.display=(v==='his')?'flex':'none';   // T-267i63：来源筛选移顶栏最右
   var tf=document.getElementById('wkTopFlow');if(tf)tf.style.display='flex';  // T-267i53：流程条两视图都在顶栏
   var ib=document.getElementById('wkBody');if(ib)ib.style.display=(v==='int')?'':'none';
   var hb=document.getElementById('wkHisBody');if(hb)hb.style.display=(v==='his')?'':'none';
@@ -17859,14 +17862,16 @@ function wkHistPaintFilter(){
     +'<button class="wk-btn" style="padding:2px 8px" onclick="hkDDAll(false)">清空</button></div>'
     +'<div class="hk-dd-list">'+WK_H.cands.map(function(w){
       return '<label><input type="checkbox" '+(WK_H.sel[w]?'checked':'')+' onchange="hkDDCheck(\''+w+'\',this.checked)"><span>'+wkEsc(_wkShortWeek(w))+'</span></label>';
-    }).join('')+'</div></div></div>'
-    +(WK_H.srcCands.length?'<div class="hk-dd"><button class="wk-btn" id="hkSrcBtn" onclick="hkSrcToggle(event)" title="按来源筛选周报记录（可多选，即时生效）">来源（<span id="hkSrcCnt">'+(WK_H.srcSel?Object.keys(WK_H.srcSel).length:0)+'</span>）<span class="wk-foldico">▾</span></button>'
-      +'<div class="hk-dd-panel" id="hkSrcPanel" style="display:none">'
-      +'<div style="display:flex;gap:8px;align-items:center"><span class="wk-hint" style="flex:1">按来源筛选（可多选；不选=不过滤）</span>'
-      +'<button class="wk-btn" style="padding:2px 8px" onclick="hkSrcAll(false)">清空</button></div>'
-      +'<div class="hk-dd-list">'+WK_H.srcCands.map(function(n){
-        return '<label><input type="checkbox" '+(WK_H.srcSel[n]?'checked':'')+' onchange="hkSrcCheck(\''+n+'\',this.checked)"><span>'+wkEsc(n)+'</span></label>';
-      }).join('')+'</div></div></div>':'');
+    }).join('')+'</div></div></div>';
+  /* T-267i63：来源筛选单独渲染到顶栏最右（流程条之后） */
+  var src=document.getElementById('wkTopSrc');
+  if(src)src.innerHTML=WK_H.srcCands.length?'<div class="hk-dd"><button class="wk-btn" id="hkSrcBtn" onclick="hkSrcToggle(event)" title="按来源筛选周报记录（可多选，即时生效）">来源（<span id="hkSrcCnt">'+(WK_H.srcSel?Object.keys(WK_H.srcSel).length:0)+'</span>）<span class="wk-foldico">▾</span></button>'
+    +'<div class="hk-dd-panel" id="hkSrcPanel" style="display:none;right:0;left:auto">'
+    +'<div style="display:flex;gap:8px;align-items:center"><span class="wk-hint" style="flex:1">按来源筛选（可多选；不选=不过滤）</span>'
+    +'<button class="wk-btn" style="padding:2px 8px" onclick="hkSrcAll(false)">清空</button></div>'
+    +'<div class="hk-dd-list">'+WK_H.srcCands.map(function(n){
+      return '<label><input type="checkbox" '+(WK_H.srcSel[n]?'checked':'')+' onchange="hkSrcCheck(\''+n+'\',this.checked)"><span>'+wkEsc(n)+'</span></label>';
+    }).join('')+'</div></div></div>':'';
 }
 /* T-267i57：筛选面板互斥——同一时刻只允许一个下拉展开（打开一个前先关其余） */
 function _hkClosePanels(except){
