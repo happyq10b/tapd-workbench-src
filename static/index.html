@@ -17703,7 +17703,7 @@ function wkEditBadgeRefresh(){
   var slot=document.getElementById('wkEditBadgeSlot');if(!slot)return;
   var eb=WK.pendingBackfill||null;
   if(!eb&&WK.rows.length)eb={week:WK.week,rid:WK.editRid||0,title:WK.editTitle||'',status:WK.editStatus||''};
-  slot.innerHTML=eb?('<span class="wk-badge wk-edit-badge" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="当前编辑文本">编辑中：'+wkEsc(_wkEditName(eb))+'</span>'
+  slot.innerHTML=eb?('<span class="wk-badge wk-edit-badge" title="当前编辑文本">'+wkEsc(_wkEditName(eb))+'</span>'   /* T-267i35：去掉「编辑中：」前缀，完整展示不截断 */
     +'<button class="wx-ghost" onclick="wkExitEdit()" title="退出当前文本的编辑（未保存内容自动临时保存，重新进入时可恢复）">退出编辑</button>'
     +'<span class="wk-bar-sep"></span>'):'';
 }
