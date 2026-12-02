@@ -17273,17 +17273,22 @@ function wkToggleCat(cat){
 function _wkItemRow(x){return {category:x.category,board:x.board,item:x.item,progress:x.progress,src_card:x.src_card||'',src_name:x.src_name||'',_grp:x.src_grp||''}}
 function wkAsmSel(acc,on){WK.asmSel[acc]=on}
 function wkAsmBtns(){
-  /* T-267i42：原位切换——拉取事项↔剔除拉取 / 集成下级↔清空集成 互斥显示（数据驱动：
-     有拉取行→显示剔除拉取并隐藏拉取事项；撤回/剔除后自动还原。两组状态独立、按钮同宽位置稳定） */
+  /* T-267i42/i44：原位切换+三键同步——拉取事项↔剔除拉取、集成下级↔清空集成 互斥显示（数据驱动：
+     有拉取行→显示剔除拉取+追加拉取并隐藏拉取事项；撤回/剔除后自动还原。两组状态独立、按钮同宽位置稳定）；
+     追加按钮与剔除/清空同显隐——三键状态一致 */
   var hasPull=WK.rows.some(_wkIsPullRow),hasAsm=WK.rows.some(_wkIsAsmRow);
   var c=document.getElementById('wkAsmClearBtn');
-  if(c)c.hidden=!hasAsm;      // 有集成行才显示【清空集成】
+  if(c)c.hidden=!hasAsm;              // 有集成行才显示【清空集成】
   var p=document.getElementById('wkPullClearBtn');
-  if(p)p.hidden=!hasPull;     // 有拉取行才显示【剔除拉取】
+  if(p)p.hidden=!hasPull;             // 有拉取行才显示【剔除拉取】
   var a=document.getElementById('wkAsmBtn');
-  if(a)a.hidden=hasAsm;       // 集成行存在 → 集成下级隐藏（清空集成恢复）
+  if(a)a.hidden=hasAsm;               // 集成行存在 → 集成下级隐藏（清空集成恢复）
   var pl=document.getElementById('wkPullBtn');
-  if(pl)pl.hidden=hasPull;    // 拉取行存在 → 拉取事项隐藏（剔除拉取恢复）
+  if(pl)pl.hidden=hasPull;            // 拉取行存在 → 拉取事项隐藏（剔除拉取恢复）
+  var pa=document.getElementById('wkPullAppendBtn');
+  if(pa)pa.hidden=!hasPull;           // 追加拉取 ↔ 剔除拉取 同显隐
+  var aa=document.getElementById('wkAsmAppendBtn');
+  if(aa)aa.hidden=!hasAsm;            // 追加集成 ↔ 清空集成 同显隐
 }
 /* T-250t/u：拉取行=有事项链接且来源含本人（或旧数据无来源）；集成行=来源为下级他人 */
 function _wkMyNameList(){
@@ -17677,13 +17682,13 @@ function wkBarBtnsRender(info){
   if(info.ctx){
     h+='<span class="wk-badge" title="获取本周数据并覆盖替换本组结果">拉取组</span>'
       +'<button class="wk-btn" id="wkPullBtn" onclick="wkPull(\'owner\')" title="拉取本周您作为事项负责人的事项（覆盖替换本组结果，其余内容保留）">拉取事项</button>'
-      +'<button class="wk-btn" onclick="wkPull(\'board\')" title="再次拉取本周您作为事项负责人的事项（独立一组覆盖替换，与【拉取事项】互不影响）">追加拉取</button>'
+      +'<button class="wk-btn" id="wkPullAppendBtn" onclick="wkPull(\'board\')" title="再次拉取本周您作为事项负责人的事项（独立一组覆盖替换，与【拉取事项】互不影响）">追加拉取</button>'
       +'<button class="wk-btn d" id="wkPullClearBtn" hidden onclick="wkAsmClearPull()" title="仅剔除由拉取产生的数据（集成数据与本级行保留，可撤回）">剔除拉取</button>';
     if(lv>=2){
       h+='<span class="wk-bar-sep"></span>'
         +'<span class="wk-badge" title="在已有数据基础上追加下级周报">集成组</span>'
       +'<button class="wk-btn" id="wkAsmBtn" onclick="wkAssemble()" title="把勾选下级（仅「已审核」可勾）的周报集成进表格：重新集成的下级内容自动更新，不产生重复">集成下级</button>'
-      +'<button class="wk-btn" onclick="wkAssembleAppend()" title="把勾选下级的周报追加到表格末尾，不覆盖已有内容（重复来源先确认）">追加集成</button>'
+      +'<button class="wk-btn" id="wkAsmAppendBtn" onclick="wkAssembleAppend()" title="把勾选下级的周报追加到表格末尾，不覆盖已有内容（重复来源先确认）">追加集成</button>'
         +'<button class="wk-btn d" id="wkAsmClearBtn" hidden onclick="wkAsmClear()" title="清空全部集成数据（本级行与拉取行保留，可撤回）">清空集成</button>';
     }
   }
