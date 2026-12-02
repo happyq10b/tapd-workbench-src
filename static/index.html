@@ -17024,6 +17024,7 @@ function wkPickOpen(title,items,selected,onOk){
 function _wkSyncSrcFromLinks(i,done){
   var r=WK.rows[i];if(!r){if(done)done();return}
   if(r._grp==='a1'||r._grp==='a2'){if(done)done();return}
+  if(!r._grp)r._grp='m';                         // T-267i7：手工行显式标记，防回填来源后被误判成集成行
   var ids=String(r.src_card||'').split(';').filter(Boolean),out=[],miss=[];
   ids.forEach(function(id){
     var c=WK._cardIdx&&WK._cardIdx[id];
@@ -17208,11 +17209,12 @@ function _wkMyNameList(){
   if(ME.display_name&&out.indexOf(ME.display_name)<0)out.push(ME.display_name);
   return out;
 }
-/* T-250z：行来源组标记——p1=拉取事项 / p2=追加拉取 / a1=集成下级 / a2=追加集成。
-   旧数据无标记时按既有口径回退判定（拉取=有链接且来源含本人或无来源；集成=其余带来源行）。 */
+/* T-250z：行来源组标记——p1=拉取事项 / p2=追加拉取 / a1=集成下级 / a2=追加集成 / m=本级手工(T-267i7)。
+   旧数据无标记时按既有口径回退判定（拉取=有链接且来源含本人或无来源；集成=其余带来源行）；
+   显式 'm' 行不做回退——T-267i6 来源自动回填后，手工行挂链接即有来源（负责人），不能误判成集成。 */
 function _wkIsPullRow(x){
   if(x._grp==='p1'||x._grp==='p2')return true;
-  if(x._grp==='a1'||x._grp==='a2')return false;
+  if(x._grp==='a1'||x._grp==='a2'||x._grp==='m')return false;
   if(!x.src_card)return false;
   var nms=String(x.src_name||'').split(';').filter(Boolean);
   if(!nms.length)return true;                    // 旧数据：拉取行无来源标注
@@ -17221,7 +17223,7 @@ function _wkIsPullRow(x){
 }
 function _wkIsAsmRow(x){
   if(x._grp==='a1'||x._grp==='a2')return true;
-  if(x._grp==='p1'||x._grp==='p2')return false;
+  if(x._grp==='p1'||x._grp==='p2'||x._grp==='m')return false;
   return !!String(x.src_name||'').split(';').filter(Boolean).length&&!_wkIsPullRow(x);
 }
 function _wkAsmClearSel(){
@@ -17316,7 +17318,7 @@ function wkOpenCard(id){
   setTimeout(function(){ if(typeof openDetail==='function')openDetail(id); },150);
   toast('已打开事项详情（周报草稿仍保留，点「周报撰写」页签可返回）');
 }
-function wkAddRow(cat){wkPushHist();WK.rows.push({category:cat,board:'',item:'',progress:''});wkRefreshRows()}
+function wkAddRow(cat){wkPushHist();WK.rows.push({category:cat,board:'',item:'',progress:'',_grp:'m'});wkRefreshRows()}
 function wkDelRow(i){if(!WK.rows[i])return;wkPushHist();WK.rows.splice(i,1);wkRefreshRows()}
 function wkSetField(i,f,v){
   // T-250i：单元格提交即一个行级历史步（值未变化不产生步）
