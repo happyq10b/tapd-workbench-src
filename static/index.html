@@ -17650,8 +17650,8 @@ function wkBarBtnsRender(info){
     if(lv>=2){
       h+='<span style="width:1px;height:18px;background:var(--border);margin:0 4px"></span>'
         +'<span class="wk-badge" title="在已有数据基础上追加下级周报">集成组</span>'
-        +'<button class="wk-btn p" onclick="wkAssemble()" title="把勾选下级（仅「已审核」可勾）的周报集成进表格：重新集成的下级内容自动更新，不产生重复">集成下级</button>'
-        +'<button class="wk-btn p" onclick="wkAssembleAppend()" title="把勾选下级的周报追加到表格末尾，不覆盖已有内容（重复来源先确认）">追加集成</button>'
+      +'<button class="wk-btn" onclick="wkAssemble()" title="把勾选下级（仅「已审核」可勾）的周报集成进表格：重新集成的下级内容自动更新，不产生重复">集成下级</button>'
+      +'<button class="wk-btn" onclick="wkAssembleAppend()" title="把勾选下级的周报追加到表格末尾，不覆盖已有内容（重复来源先确认）">追加集成</button>'
         +'<button class="wk-btn d" id="wkAsmClearBtn" hidden onclick="wkAsmClear()" title="清空全部集成数据（本级行与拉取行保留，可撤回）">清空集成</button>';
     }
   }
