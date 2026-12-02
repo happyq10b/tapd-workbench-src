@@ -1516,8 +1516,8 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-reject-inline.open{white-space:pre-wrap;word-break:break-all;background:#fff1f0;border:1px solid #ffa39e;border-radius:6px;padding:3px 10px;color:#cf1322}
 /* T-267i17：历史列表行栅格对齐——固定列轨（标题/状态/时间/备注/操作），徽标列定宽居中，
    备注与右侧操作按钮之间留距；本人行与下级行各一套列轨 */
-.wk-child.wk-hrow{display:grid;grid-template-columns:112px 72px 142px minmax(0,1fr) auto;gap:12px;align-items:center}   /* T-267i18：标题列缩到贴合最长标题,余量归备注列 */
-.wk-child.wk-hrow.wk-hrow-sub{grid-template-columns:80px 64px 72px 142px minmax(0,1fr) auto}
+/* T-267i59：两组行统一栅格模板——下级提交与我的提交同列对齐（own 行角色列放占位 span） */
+.wk-child.wk-hrow{display:grid;grid-template-columns:112px 64px 72px 142px minmax(0,1fr) auto;gap:12px;align-items:center}   /* T-267i18：标题列缩到贴合最长标题,余量归备注列 */
 .wk-hrow .hk-t{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wk-hrow .hk-c{display:inline-flex;justify-content:center}
 .wk-hrow .hk-acts{display:flex;gap:8px;justify-content:flex-end}
@@ -17964,7 +17964,7 @@ function wkHistRender(){
     /* T-267i40：周内分组——「下级提交的」在前、「自己的」在后，各组内保持更新时间降序；
        只有一个分组存在时不显示分组标签 */
     var both=mine.length&&subs.length;
-    if(both)inner+='<div class="wk-sub-lab">下级提交的</div>';
+    if(both)inner+='<div class="wk-sub-lab">下级提交</div>';
     subs.forEach(function(x){
       var gid='hc_'+x.id;
       var t=_hkRowTitle(x,rejN2[x.id]);
@@ -17981,13 +17981,14 @@ function wkHistRender(){
           +((ME&&ME.is_super&&!arch)?'<button class="dg" data-rid="'+x.id+'" onclick="hkDel('+x.id+',\''+wkEsc((x.name||'')+' '+(x.title||x.week))+'\')" title="连同内容与审核留痕一并删除，不可恢复">删除记录</button>':''))
         +'</span></div><div id="'+gid+'"></div>';
     });
-    if(both)inner+='<div class="wk-sub-lab">自己的</div>';
+    if(both)inner+='<div class="wk-sub-lab">我的提交</div>';
     mine.forEach(function(x){
       var gid='ho_'+x.id;
       var canEdit=!arch&&['draft','rejected'].indexOf(x.status)>=0;
       var t=_hkRowTitle(x,rejN[x.id]);
       inner+='<div class="wk-child wk-hrow">'
         +'<b class="hk-t" title="'+wkEsc(t)+'">'+wkEsc(t)+'</b>'
+        +'<span></span>'   /* T-267i59：角色列占位——与下级提交行同列对齐 */
         +'<span class="hk-c">'+wkStBadge(x.status)+'</span>'
         +'<span class="wk-hint">更新：'+wkEsc((x.updated_at||'—').slice(0,16))+'</span>'
         +_hkRemarkHtml(x)
