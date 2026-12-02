@@ -12098,6 +12098,21 @@ def weekly_link_cards(names: str = '', role: str = '', week: str = '', username:
     return {'cards': out, 'scoped': bool(want)}
 
 
+@app.get('/api/weekly/card_owners')
+def weekly_card_owners(ids: str = '', username: str = Depends(require_auth)):
+    """T-267i7：链接卡负责人批量查询——来源自动回填的兜底。
+
+    前端 _cardIdx 由 /api/cards 预载（分页可能漏卡）与行数据合并（无 owner）构建，
+    两处都可能出现「链接已在、owner 缺失」→ 回填落空显示「—」。此处按 card_id 精确
+    直查补齐（owner 为空或不存在的卡不返回，前端保持空来源）。"""
+    out = {}
+    for cid in {x.strip() for x in (ids or '').replace('；', ';').split(';') if x.strip()}:
+        r = dbq('SELECT card_id, owner FROM cards WHERE card_id=? AND deleted=0', (cid,))
+        if r and r[0]['owner']:
+            out[cid] = r[0]['owner']
+    return {'owners': out}
+
+
 @app.post('/api/weekly/save')
 def weekly_save(req: WeeklySaveReq, username: str = Depends(require_auth), request: Request = None, role: str = ''):
     """T-263 多草稿：report_id 定向覆盖本人草稿/打回行；否则新建草稿（title=周-草稿N）。
