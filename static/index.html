@@ -17116,8 +17116,8 @@ function wkPickLink(i){
     });
     order.sort();
     var folded={},foldC={};
-    var scopeHint=(names.length?('候选范围已按来源锁定：'+names.join('、')):'未标注来源——候选为全部可见事项')
-      +(WK.week?('；候选限定本周（'+WK.week+'）事项，其他周不展示'):'');   // T-267i5d：周数过滤提示
+    var scopeHint=(names.length?('候选范围已按来源锁定：'+names.join('、')):'候选为您角色范围内的事项（组员=本人负责；组长=本人+组员；部门长/文书=本架构成员；负责人归属其他架构看板亦可选）')
+      +(WK.week?('；限定本周（'+WK.week+'）事项，其他周不展示'):'');   // T-267i5d 周数过滤 / T-267i10 角色范围
     var old=document.getElementById('wkPickWrap');if(old)old.remove();
     var wrap=document.createElement('div');
     wrap.id='wkPickWrap';wrap.className='modal-overlay';wrap.style.display='flex';

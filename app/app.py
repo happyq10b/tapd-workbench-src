@@ -12061,37 +12061,57 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', username
 
 @app.get('/api/weekly/link_cards')
 def weekly_link_cards(names: str = '', role: str = '', week: str = '', username: str = Depends(require_auth)):
-    """T-250v：事项链接勾选候选——按来源人锁定范围（owner 与来源姓名有交集的事项，
-    可见性口径与 /api/cards 一致）；未标注来源时返回全部可见事项。板块树由前端分组。
+    """T-250v：事项链接勾选候选——按来源人锁定范围（owner 与来源姓名有交集的事项）。
+    板块树由前端分组。
 
-    T-267i5（2026-12-01 用户口径）：候选严格限定操作人**权限/架构作用域**内——
-      · 部门文书 → 本部门节点子树（本部门+下属小组）归属的全部看板；
-      · 中心文书 → 本中心节点子树（中心+下属各部门+小组）归属的全部看板；
-      · 其余角色 → user_allowed（与工作台可见一致）；管理员仍全量。
-    文书岗走 board_set 通道（boards=None 跳过事项级身份过滤），否则文书无身份关系的
-    架构内事项会被剔光，与「展示整个部门/中心架构下的全部」相悖。
-
-    T-267i5d：候选再按**周数**过滤——week_no 含当前周的事项才展示（周数以外不展示；
-    week_no 为空的事项同样排除）。"""
-    boards, columns = user_allowed(username)
-    ctx = _weekly_context(username, role)
+    T-267i10（2026-12-02 用户口径）：候选按**周报链角色**严格过滤负责人范围（负责人 =
+    cards.owner，账号/姓名分号分隔均可命中）——
+      · 组员   → 仅本人负责的事项；
+      · 组长   → 本人 + 本组组员负责的事项；
+      · 部门长/文书 → 本人 + 本部门架构（子树）成员负责的事项；
+      · 中心文书/总经理/中心负责人 → 本人 + 本中心架构（子树）成员负责的事项。
+    均包含负责人在**其他架构看板**上的事项（跨架构不设限，过滤只看负责人归属）。
+    无链岗位任命者回退「仅本人负责」；负责人为空的事项不在任何人的范围内 → 不可选。
+    T-267i5d 保留：week_no 周数过滤（含当前周才展示，week_no 为空排除）。
+    实现：boards=None 跳过看板/板块/身份三重可见性过滤（owner 口径与工作台可见无关），
+    仅保留封存板块剔除；组长范围只取本组节点（组无子节点）。"""
     wk = (week or '').strip()
-    if ctx and ctx['role_key'] in ('dept_clerk', 'center_clerk') and not is_admin(username):
-        owned = _dept_owned_boards()
-        nodes = _org_node_descendants(ctx['node_id']) | {ctx['node_id']}
-        bset = set()
-        for nid in nodes:
-            bset |= owned.get(nid, set())
-        rows = _filter_cards_for_user(username, None, None, level='top', board_set=bset, week=wk)[0]
-    else:
-        rows = _filter_cards_for_user(username, boards, columns, level='top', week=wk)[0]
+    ctx = _weekly_context(username, role)
+    people = {username, _account_member_name(username)}
+    if ctx:
+        rk, nid = ctx['role_key'], ctx['node_id']
+        if rk == 'group_leader':
+            nodes = {nid}
+        elif rk in ('dept_clerk', 'dept_head', 'center_clerk', 'gm', 'center_head'):
+            nodes = _org_node_descendants(nid) | {nid}
+        else:                                   # member 及未知岗位 → 仅本人
+            nodes = set()
+        if nodes:
+            nlist = list(nodes)
+            marks = ','.join('?' * len(nlist))
+            for r in dbq(f'''SELECT m.account AS account FROM org_appointments a
+                             JOIN team_members m ON m.id=a.member_id
+                             WHERE a.node_id IN ({marks}) AND a.role_key IN
+                             ('member','group_leader','dept_clerk','dept_head','center_clerk')''', nlist):
+                people.add(r['account'])
+            for r in _wk_bound_accounts([x['name'] for x in
+                                         dbq(f'SELECT name FROM org_nodes WHERE id IN ({marks})', nlist)]):
+                people.add(r['account'])
+    accs = list(people)
+    if accs:                                    # 负责人姓名并入（owner 字段存账号或姓名）
+        marks2 = ','.join('?' * len(accs))
+        for r in dbq(f'SELECT account, name FROM team_members WHERE account IN ({marks2})', accs):
+            if r['name']:
+                people.add(r['name'])
+    rows = _filter_cards_for_user(username, None, None, level='top', week=wk)[0]
     want = {n.strip() for n in (names or '').replace('；', ';').split(';') if n.strip()}
     out = []
     for r in rows:
-        if want:
-            owners = {x.strip() for x in (r.get('owner') or '').replace('；', ';').replace(',', ';').split(';') if x.strip()}
-            if not (owners & want):
-                continue
+        owners = {x.strip() for x in (r.get('owner') or '').replace('；', ';').replace(',', ';').split(';') if x.strip()}
+        if want and not (owners & want):
+            continue                             # 来源锁定（T-250v）
+        if not (owners & people):
+            continue                             # T-267i10：负责人超出角色作用域（含负责人为空）→ 不可选
         out.append({'card_id': r['card_id'], 'card_name': r['card_name'],
                     'board_name': r.get('board_name') or '', 'column_name': r.get('column_name') or '',
                     'owner': r.get('owner') or ''})   # T-267i4：补 column_name——选择树按 看板→板块→事项 两级折叠
