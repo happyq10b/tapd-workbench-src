@@ -17387,6 +17387,7 @@ function wkSetField(i,f,v){
   // T-250i：单元格提交即一个行级历史步（值未变化不产生步）
   if(!WK.rows[i]||WK.rows[i][f]===v)return;
   wkPushHist();WK.rows[i][f]=v;
+  if(typeof wkEditBadgeRefresh==='function')wkEditBadgeRefresh();   // T-267i25：开始输入即出现编辑标识
 }
 /* T-263d：撰写页表格列宽（策略与历史页一致：进入先按内容自适应，拖拽后按内容签名持久化） */
 function wkApplyColW(){
@@ -17402,7 +17403,7 @@ function _wkAutoGrow(){
     t.style.height=Math.min(Math.max(t.scrollHeight,34),400)+'px';
   });
 }
-function wkRefreshRows(){var el=document.getElementById('wkRows');if(el)el.innerHTML=wkRowsHtml();wkApplyColW();_wkAutoGrow();wkAsmBtns();_wkSrcFilterLabel()}
+function wkRefreshRows(){var el=document.getElementById('wkRows');if(el)el.innerHTML=wkRowsHtml();wkApplyColW();_wkAutoGrow();wkAsmBtns();_wkSrcFilterLabel();if(typeof wkEditBadgeRefresh==='function')wkEditBadgeRefresh()}   // T-267i25：行变更同步编辑标识
 /* ---------- 行级撤回/前进（T-250i）----------
    全量快照栈：每次行级变更（改单元格/加行/删行/拉取覆盖）前压入当前行集快照（上限 50 步），
    撤回/前进 = 弹栈整集恢复 —— 行序、跨类别行与索引天然一致；
@@ -17614,16 +17615,12 @@ var WK_ROLES={member:'组员',group_leader:'组长',dept_clerk:'部门文书',de
 function wkRenderHistRemoved(){ /* T-250k：旧渲染器已删（历史改独立页面 openWeeklyHist） */ }
 /* T-250z9：周数筛选条（动态卡片，wk-sec 白底与其他板块统一）；顺序=周报集成→周数筛选→周报编辑 */
 function wkWeekBarHtml(){
-  /* T-267i22：编辑会话标识**一旦开始编辑就出现**（回填草稿 / 手工开始填写均可）——
-     名称追加状态后缀（-草稿N / 打回）；所有角色通用（badge 渲染在共享周数条中）；
-     退出编辑按钮随之出现。工具条不换行——按钮全现时横向滚动兜底，不挤压不重叠 */
-  var eb=WK.pendingBackfill||null;
-  if(!eb&&WK.rows.length)eb={week:WK.week,rid:WK.editRid||0,title:WK.editTitle||'',status:WK.editStatus||''};
-  var ename=eb?_wkEditName(eb):'';
+  /* T-267i22/i25：编辑会话标识**一旦开始编辑就出现**（回填草稿 / 手工填写 / 拉取 / 集成均可）——
+     badge 渲染在活动槽位 wkEditBadgeSlot 中（wkEditBadgeRefresh 刷新，挂接 wkRefreshRows/wkSetField）；
+     名称追加状态后缀（-草稿N / 打回）；所有角色通用；退出编辑按钮随之出现。
+     工具条不换行——按钮全现时横向滚动兜底，不挤压不重叠 */
   return '<div class="wx-toolbar" id="wkWeekBar" style="overflow-x:auto;white-space:nowrap">'
-    +(eb?'<span class="wk-badge" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="当前编辑文本">编辑中：'+wkEsc(ename)+'</span>'
-        +'<button class="wx-ghost" onclick="wkExitEdit()" title="退出当前文本的编辑（未保存内容自动临时保存，重新进入时可恢复）">退出编辑</button>'
-        +'<span style="width:1px;height:18px;background:var(--border);margin:0 4px"></span>':'')
+    +'<span id="wkEditBadgeSlot" style="display:contents"></span>'
     +'<span style="font-size:12.5px;color:var(--text);font-weight:600">年份</span>'
     +'<select id="wkYearSel" class="wk-week" onchange="wkYearChange()" title="切换年份（周数选项随年份变化）"></select>'
     +'<span style="font-size:12.5px;color:var(--text);font-weight:600">周数</span>'
@@ -17691,6 +17688,15 @@ function wkExitEdit(){
     return;
   }
   fin();
+}
+/* T-267i25：编辑标识活动刷新——拉取/集成/手工追加/撤销/改格等任何行变更都会触发（挂接 wkRefreshRows/wkSetField） */
+function wkEditBadgeRefresh(){
+  var slot=document.getElementById('wkEditBadgeSlot');if(!slot)return;
+  var eb=WK.pendingBackfill||null;
+  if(!eb&&WK.rows.length)eb={week:WK.week,rid:WK.editRid||0,title:WK.editTitle||'',status:WK.editStatus||''};
+  slot.innerHTML=eb?('<span class="wk-badge" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="当前编辑文本">编辑中：'+wkEsc(_wkEditName(eb))+'</span>'
+    +'<button class="wx-ghost" onclick="wkExitEdit()" title="退出当前文本的编辑（未保存内容自动临时保存，重新进入时可恢复）">退出编辑</button>'
+    +'<span style="width:1px;height:18px;background:var(--border);margin:0 4px"></span>'):'';
 }
 /* T-267i9b：进入默认**最低层级岗位**（用户 2026-12-02 口径：hym 组员、zwt 组长进组长的视角）
    ——在 wkLoadPage 首个响应里按 ctx.my_roles 的 level 选取最低岗位改锚重取；
