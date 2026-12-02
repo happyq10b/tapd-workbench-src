@@ -17813,7 +17813,7 @@ function openWeeklyHist(){
     if(!Object.keys(WK_H.stSel).length)HK_STS.forEach(function(s){WK_H.stSel[s]=true;});   // 状态默认全选
     Object.keys(WK_H.srcSel||{}).forEach(function(n){if(!WK_H.srcCands||WK_H.srcCands.indexOf(n)<0)delete WK_H.srcSel[n];});
     WK_H.srcCands=(function(){var u={};Object.keys(WK_H.srcs||{}).forEach(function(rid){(WK_H.srcs[rid]||[]).forEach(function(n){u[n]=1;});});return Object.keys(u).sort();})();
-    wkHistPaintFilter();wkHistRender();
+    wkHistRender();
   }).catch(function(e){document.getElementById('histBody').innerHTML='<div class="wk-sec">加载失败：'+wkEsc(e.message||e)+'</div>'});
 }
 /* T-267i15：历史列表行标题规则——草稿行 → 「第48周 · 草稿N」；打回正式件 → 「第48周 · 打回N」
@@ -17891,8 +17891,8 @@ function hkYearToggle(ev){
   _hkClosePanels('hkYearPanel');
   p.style.display=p.style.display==='none'?'block':'none';
 }
-function hkYearCheck(y,on){if(on)WK_H.yearSel[y]=true;else delete WK_H.yearSel[y];wkHistPaintFilter();wkHistRender();}
-function hkYearAll(on){WK_H.yearSel={};wkHistPaintFilter();wkHistRender();}
+function hkYearCheck(y,on){if(on)WK_H.yearSel[y]=true;else delete WK_H.yearSel[y];wkHistRender();}
+function hkYearAll(on){WK_H.yearSel={};wkHistRender();}
 function hkStToggle(ev){
   if(ev)ev.stopPropagation();
   var p=document.getElementById('hkStPanel');if(!p)return;
@@ -18012,6 +18012,7 @@ function wkHistRender(){
   body.innerHTML='<div class="wk-sec"><div style="display:flex;align-items:center;gap:10px"><h4 style="margin:0">周报历史</h4><span style="flex:1"></span><span id="histSrcSlot" style="display:flex;gap:6px;align-items:center;flex:none"></span></div>'
     +(WK_H.superView?'<div class="wk-hint" style="margin:6px 0">管理员视角：当前角色的**全部人员**周报（草稿除外）；记录仅可查看，删除权仅限超级管理员。</div>':'')
     +(inner||'<div class="wx-empty">当前筛选条件下暂无周报记录<br>可调整年份 / 周数 / 来源筛选</div>')+'</div>';
+  wkHistPaintFilter();   /* T-267i66：卡片头(含来源槽)渲染完成后统一填充筛选 chips 与来源按钮 */
 }
 function hkToggleView(gid,loader){
   var el=document.getElementById(gid);
