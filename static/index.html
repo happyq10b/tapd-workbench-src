@@ -17823,8 +17823,11 @@ function wkHistRender(){
   var inner='';
   selW.forEach(function(w){
     var arch=!!WK_H.archives[w];
-    var mine=WK_H.own.filter(function(x){return x.week===w&&_hkPass(x);});
-    var subs=WK_H.children.filter(function(x){return x.week===w&&_hkPass(x);});
+    /* T-267i19：组内行按更新时间降序（最新变动的行排最前） */
+    var mine=WK_H.own.filter(function(x){return x.week===w&&_hkPass(x);})
+      .sort(function(a,b){return (b.updated_at||'').localeCompare(a.updated_at||'');});
+    var subs=WK_H.children.filter(function(x){return x.week===w&&_hkPass(x);})
+      .sort(function(a,b){return (b.updated_at||'').localeCompare(a.updated_at||'');});
     if(!mine.length&&!subs.length)return;
     /* T-267i15：打回件编号——同周内按提交时间升序「打回1/打回2…」，完整展示不截断 */
     function _rejSeq(rows){
