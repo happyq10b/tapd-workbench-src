@@ -1501,7 +1501,7 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-reject-inline.open{white-space:pre-wrap;word-break:break-all;background:#fff1f0;border:1px solid #ffa39e;border-radius:6px;padding:3px 10px;color:#cf1322}
 /* T-267i17：历史列表行栅格对齐——固定列轨（标题/状态/时间/备注/操作），徽标列定宽居中，
    备注与右侧操作按钮之间留距；本人行与下级行各一套列轨 */
-.wk-child.wk-hrow{display:grid;grid-template-columns:170px 72px 142px minmax(0,1fr) auto;gap:12px;align-items:center}
+.wk-child.wk-hrow{display:grid;grid-template-columns:112px 72px 142px minmax(0,1fr) auto;gap:12px;align-items:center}   /* T-267i18：标题列缩到贴合最长标题,余量归备注列 */
 .wk-child.wk-hrow.wk-hrow-sub{grid-template-columns:80px 64px 72px 142px minmax(0,1fr) auto}
 .wk-hrow .hk-t{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wk-hrow .hk-c{display:inline-flex;justify-content:center}
