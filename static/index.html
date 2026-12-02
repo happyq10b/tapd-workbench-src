@@ -1516,6 +1516,8 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 #wkWeekBar .wx-ghost:hover{background:#f0f5fd}
 #wkWeekBar .wk-btn.d{background:#fff;border-color:#ffccc7;color:#cf1322}
 #wkWeekBar .wk-badge{background:transparent;border:none;padding:0 2px;color:var(--text3);font-weight:600;font-size:11.5px}
+/* T-267i31：编辑中徽标醒目化——蓝色信息胶囊（区别于灰色组标识） */
+#wkWeekBar .wk-badge.wk-edit-badge{background:#e6f4ff;border:1px solid #91caff;color:#0958d9;padding:3px 12px;font-size:12px;font-weight:600;border-radius:12px}
 /* T-263c：周报集成卡下级备注（随周报上推，超长换行） */
 .wk-remark{font-size:12px;color:var(--text2);background:#f8faff;border:1px solid #dfe9f8;border-radius:6px;padding:4px 10px;margin:2px 0 4px 26px;white-space:pre-wrap;word-break:break-word;line-height:1.5}
 .wk-flowbox{border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg2,#fafbfd);padding:8px 12px;margin:6px 0 10px}
@@ -17696,7 +17698,7 @@ function wkEditBadgeRefresh(){
   var slot=document.getElementById('wkEditBadgeSlot');if(!slot)return;
   var eb=WK.pendingBackfill||null;
   if(!eb&&WK.rows.length)eb={week:WK.week,rid:WK.editRid||0,title:WK.editTitle||'',status:WK.editStatus||''};
-  slot.innerHTML=eb?('<span class="wk-badge" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="当前编辑文本">编辑中：'+wkEsc(_wkEditName(eb))+'</span>'
+  slot.innerHTML=eb?('<span class="wk-badge wk-edit-badge" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="当前编辑文本">编辑中：'+wkEsc(_wkEditName(eb))+'</span>'
     +'<button class="wx-ghost" onclick="wkExitEdit()" title="退出当前文本的编辑（未保存内容自动临时保存，重新进入时可恢复）">退出编辑</button>'
     +'<span style="width:1px;height:18px;background:var(--border);margin:0 4px"></span>'):'';
 }
