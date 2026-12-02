@@ -17329,9 +17329,10 @@ function wkAssemble(){
   _wkAsmFetch(sel).then(function(r){
     if(!r.rows||!r.rows.length){toast('勾选的下级暂无可集成的周报内容'+(r.pend&&r.pend.length?('；未提交：'+r.pend.join('、')):''));return}
     // T-260（用户口径）：重复来源提示在【集成下级】——已有集成数据的人员，确认后覆盖更新其全部集成行
+    // T-267i43：重复判定只看**当前表格实际行**(WK.rows)——不再兜底数 info.items 旧快照
+    //（清空集成/新会话后表格已无集成行，旧保存快照不属于当前表格，误报"已存在"）
     var have={};
     WK.rows.forEach(function(x){if(_wkIsAsmRow(x))have[x.src_name]=(have[x.src_name]||0)+1;});
-    if(!WK.rows.length&&(WK.info&&WK.info.items||[]).length)(WK.info.items).forEach(function(x){if(x.src_name)have[x.src_name]=(have[x.src_name]||0)+1;});
     var dup=r.sources.filter(function(s){return have[s.name];}).map(function(s){return s.name+'（已有 '+have[s.name]+' 行）';});
     var doApply=function(){
       wkPushHist();
