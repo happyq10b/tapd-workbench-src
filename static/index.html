@@ -1499,6 +1499,14 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-reject-inline{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#cf1322;font-size:12px;cursor:pointer;user-select:none}
 .wk-reject-inline:hover{color:#a8071a}
 .wk-reject-inline.open{white-space:pre-wrap;word-break:break-all;background:#fff1f0;border:1px solid #ffa39e;border-radius:6px;padding:3px 10px;color:#cf1322}
+/* T-267i17：历史列表行栅格对齐——固定列轨（标题/状态/时间/备注/操作），徽标列定宽居中，
+   备注与右侧操作按钮之间留距；本人行与下级行各一套列轨 */
+.wk-child.wk-hrow{display:grid;grid-template-columns:170px 72px 142px minmax(0,1fr) auto;gap:12px;align-items:center}
+.wk-child.wk-hrow.wk-hrow-sub{grid-template-columns:80px 64px 72px 142px minmax(0,1fr) auto}
+.wk-hrow .hk-t{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wk-hrow .hk-c{display:inline-flex;justify-content:center}
+.wk-hrow .hk-acts{display:flex;gap:8px;justify-content:flex-end}
+.wk-hrow .wk-remark-inline,.wk-hrow .wk-reject-inline{margin-right:14px}
 /* T-263c：周报集成卡下级备注（随周报上推，超长换行） */
 .wk-remark{font-size:12px;color:var(--text2);background:#f8faff;border:1px solid #dfe9f8;border-radius:6px;padding:4px 10px;margin:2px 0 4px 26px;white-space:pre-wrap;word-break:break-word;line-height:1.5}
 .wk-flowbox{border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg2,#fafbfd);padding:8px 12px;margin:6px 0 10px}
@@ -17836,29 +17844,33 @@ function wkHistRender(){
       var gid='ho_'+x.id;
       var canEdit=!arch&&['draft','rejected'].indexOf(x.status)>=0;
       var t=_hkRowTitle(x,rejN[x.id]);
-      inner+='<div class="wk-child"><b style="display:inline-block;width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="'+wkEsc(t)+'">'+wkEsc(t)+'</b>'
-        +'<span style="flex:none;display:inline-flex;justify-content:center;width:72px">'+wkStBadge(x.status)+'</span>'   /* T-267i14b：状态徽标定宽居中，防长短不齐影响后续列对齐 */
-        +'<span class="wk-hint" style="display:inline-block;width:142px;flex:none">更新：'+wkEsc((x.updated_at||'—').slice(0,16))+'</span>'
+      inner+='<div class="wk-child wk-hrow">'
+        +'<b class="hk-t" title="'+wkEsc(t)+'">'+wkEsc(t)+'</b>'
+        +'<span class="hk-c">'+wkStBadge(x.status)+'</span>'
+        +'<span class="wk-hint">更新：'+wkEsc((x.updated_at||'—').slice(0,16))+'</span>'
         +_hkRemarkHtml(x)
+        +'<span class="hk-acts">'
         +(canEdit?'<button class="wk-btn p" onclick="wkEditDraft('+x.id+')" title="回填到周报撰写页继续编辑">编辑</button>':'')
         +'<button class="wx-ghost" onclick="hkToggleView(\''+gid+'\',function(){return hkOwnView(\''+gid+'\','+x.id+')})">查看内容</button>'
         +_hkMenuHtml((canEdit?'<button class="dg" onclick="wkHistDelDraft('+x.id+',\''+wkEsc(x.title||x.week)+'\')" title="删除该草稿（可撤回操作不含此项）">删除草稿</button>':'')
           +((ME&&ME.is_super&&!arch)?'<button class="dg" data-rid="'+x.id+'" onclick="hkDel('+x.id+',\''+wkEsc(x.title||x.week)+'\')" title="连同内容与审核留痕一并删除，不可恢复">删除记录</button>':''))
-        +'</div><div id="'+gid+'"></div>';
+        +'</span></div><div id="'+gid+'"></div>';
     });
     subs.forEach(function(x){
       var gid='hc_'+x.id;
       var t=_hkRowTitle(x,rejN2[x.id]);
-      inner+='<div class="wk-child"><b style="display:inline-block;width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="'+wkEsc(x.name||x.username)+'">'+wkEsc(x.name||x.username)+'</b>'
-        +'<span class="wk-badge" style="flex:none;display:inline-flex;justify-content:center;width:64px">'+wkEsc(WK_ROLES[x.role_key]||'')+'</span>'   /* T-267i14b：角色徽标定宽居中 */
-        +'<span style="flex:none;display:inline-flex;justify-content:center;width:72px">'+wkStBadge(x.status)+'</span>'
-        +'<span class="wk-hint" style="display:inline-block;width:142px;flex:none">提交：'+wkEsc((x.submitted_at||'—').slice(0,16))+'</span>'
+      inner+='<div class="wk-child wk-hrow wk-hrow-sub">'
+        +'<b class="hk-t" title="'+wkEsc(x.name||x.username)+'">'+wkEsc(x.name||x.username)+'</b>'
+        +'<span class="hk-c"><span class="wk-badge">'+wkEsc(WK_ROLES[x.role_key]||'')+'</span></span>'
+        +'<span class="hk-c">'+wkStBadge(x.status)+'</span>'
+        +'<span class="wk-hint">提交：'+wkEsc((x.submitted_at||'—').slice(0,16))+'</span>'
         +_hkRemarkHtml(x)
+        +'<span class="hk-acts">'
         +(!arch&&x.status==='submitted'?'<button class="wk-btn p" onclick="hkToggleView(\''+gid+'\',function(){return hkChildView(\''+gid+'\','+x.id+')})" title="查看内容并审核（通过/打回）">审核</button>'
           :'<button class="wx-ghost" onclick="hkToggleView(\''+gid+'\',function(){return hkChildView(\''+gid+'\','+x.id+')})">查看内容</button>')
         +_hkMenuHtml((!arch&&x.status==='reviewed'?'<button class="dg" onclick="wkHistUnreview('+x.id+')" title="反审核打回为草稿，对方可重新提交">反审核</button>':'')
           +((ME&&ME.is_super&&!arch)?'<button class="dg" data-rid="'+x.id+'" onclick="hkDel('+x.id+',\''+wkEsc((x.name||'')+' '+(x.title||x.week))+'\')" title="连同内容与审核留痕一并删除，不可恢复">删除记录</button>':''))
-        +'</div><div id="'+gid+'"></div>';
+        +'</span></div><div id="'+gid+'"></div>';
     });
   });
   var chainBar=(WK_H.ctx&&typeof wkFlowBar==='function')?wkFlowBar({ctx:WK_H.ctx}):'';
