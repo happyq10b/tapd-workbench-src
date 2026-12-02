@@ -11836,14 +11836,16 @@ def _wk_children(username, ctx, week):
     out, seen = [], set()
 
     def _add(acc, rk, cand_nid, node_name=''):
-        # T-267i41 角色隔离：移除 acc==username 排除——本人兼任的**另一角色**（如文书视角下的自己-组长）
-        # 只要审核边=「我×当前角色」即作为第三人出现在下级列表，其提交视同其他下级，可审核/集成
-        if not acc or acc in seen:
+        # T-267i41 角色隔离：移除 acc==username 排除——本人兼任的**其他角色**（如文书视角下的自己-组长、
+        # 部门长视角下的自己-文书）只要审核边=「我×当前角色」即作为第三人出现在下级列表，其提交视同其他下级；
+        # T-267i41c：唯一例外=**自己×当前视角同岗位**（acc==username 且 rk==rk_me）——那是自己的 my 行，不是下级；
+        # T-267i41d：去重键=（账号,岗位）——同人两个岗位的审核边都指向我时（如 部门长@D + 文书@D2）两条都要可见
+        if not acc or (acc, rk) in seen or (acc == username and rk == rk_me):
             return
         edge = _wk_reviewer_edge(rk, cand_nid)
         if not edge or edge['account'] != username or edge['role_key'] != rk_me:
             return                      # 审核边不是「我×当前角色」→ 不属于本视角下级
-        seen.add(acc)
+        seen.add((acc, rk))
         lv_c = _WEEKLY_LVL.get(rk, 0)
         rep = _wk_report_of_level(week, acc, lv_c)   # T-267i41：该层级自己的行（不串其他层级）
         out.append({'account': acc, 'name': _wk_member_name(acc), 'role_key': rk,
