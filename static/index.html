@@ -17698,6 +17698,13 @@ function _hkRowTitle(x,n){
   return base;
 }
 function wkFoldWeek(w){WK_H.foldWeeks[w]=!WK_H.foldWeeks[w];wkHistRender();}   // T-267i14：周折叠（重渲染保留）
+/* T-267i16：历史行尾菜单——仅一项操作时直接平铺按钮（样式统一为 wx-ghost），两项及以上才折叠进 ⋯ */
+function _hkMenuHtml(menu){
+  if(!menu)return '';
+  var n=menu.split('<button').length-1;
+  if(n<=1)return menu.replace(/class="dg"/g,'class="wx-ghost"');
+  return '<span class="wx-menu"><button class="wx-menu-btn" onclick="wxMenuToggle(event,this)">⋯</button><div class="wx-menu-pop">'+menu+'</div></span>';
+}
 /* T-267i13：历史列表行内备注/打回意见——rejected 行改显最新打回意见（红色），其余显备注；两者都空 → 占位 */
 function _hkRemarkHtml(x){
   if(x.status==='rejected'&&x.reject_comment)
@@ -17835,10 +17842,8 @@ function wkHistRender(){
         +_hkRemarkHtml(x)
         +(canEdit?'<button class="wk-btn p" onclick="wkEditDraft('+x.id+')" title="回填到周报撰写页继续编辑">编辑</button>':'')
         +'<button class="wx-ghost" onclick="hkToggleView(\''+gid+'\',function(){return hkOwnView(\''+gid+'\','+x.id+')})">查看内容</button>'
-        +((canEdit||(ME&&ME.is_super&&!arch))?'<span class="wx-menu"><button class="wx-menu-btn" onclick="wxMenuToggle(event,this)">⋯</button><div class="wx-menu-pop">'
-          +(canEdit?'<button class="dg" onclick="wkHistDelDraft('+x.id+',\''+wkEsc(x.title||x.week)+'\')">删除草稿</button>':'')
-          +((ME&&ME.is_super&&!arch)?'<button class="dg" data-rid="'+x.id+'" onclick="hkDel('+x.id+',\''+wkEsc(x.title||x.week)+'\')" title="连同内容与审核留痕一并删除，不可恢复">删除记录</button>':'')
-          +'</div></span>':'')
+        +_hkMenuHtml((canEdit?'<button class="dg" onclick="wkHistDelDraft('+x.id+',\''+wkEsc(x.title||x.week)+'\')" title="删除该草稿（可撤回操作不含此项）">删除草稿</button>':'')
+          +((ME&&ME.is_super&&!arch)?'<button class="dg" data-rid="'+x.id+'" onclick="hkDel('+x.id+',\''+wkEsc(x.title||x.week)+'\')" title="连同内容与审核留痕一并删除，不可恢复">删除记录</button>':''))
         +'</div><div id="'+gid+'"></div>';
     });
     subs.forEach(function(x){
@@ -17851,10 +17856,8 @@ function wkHistRender(){
         +_hkRemarkHtml(x)
         +(!arch&&x.status==='submitted'?'<button class="wk-btn p" onclick="hkToggleView(\''+gid+'\',function(){return hkChildView(\''+gid+'\','+x.id+')})" title="查看内容并审核（通过/打回）">审核</button>'
           :'<button class="wx-ghost" onclick="hkToggleView(\''+gid+'\',function(){return hkChildView(\''+gid+'\','+x.id+')})">查看内容</button>')
-        +((!arch&&x.status==='reviewed')||(ME&&ME.is_super&&!arch)?'<span class="wx-menu"><button class="wx-menu-btn" onclick="wxMenuToggle(event,this)">⋯</button><div class="wx-menu-pop">'
-          +(!arch&&x.status==='reviewed'?'<button class="dg" onclick="wkHistUnreview('+x.id+')" title="反审核打回为草稿，对方可重新提交">反审核</button>':'')
-          +((ME&&ME.is_super&&!arch)?'<button class="dg" data-rid="'+x.id+'" onclick="hkDel('+x.id+',\''+wkEsc((x.name||'')+' '+(x.title||x.week))+'\')" title="连同内容与审核留痕一并删除，不可恢复">删除记录</button>':'')
-          +'</div></span>':'')
+        +_hkMenuHtml((!arch&&x.status==='reviewed'?'<button class="dg" onclick="wkHistUnreview('+x.id+')" title="反审核打回为草稿，对方可重新提交">反审核</button>':'')
+          +((ME&&ME.is_super&&!arch)?'<button class="dg" data-rid="'+x.id+'" onclick="hkDel('+x.id+',\''+wkEsc((x.name||'')+' '+(x.title||x.week))+'\')" title="连同内容与审核留痕一并删除，不可恢复">删除记录</button>':''))
         +'</div><div id="'+gid+'"></div>';
     });
   });
