@@ -1458,13 +1458,13 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 #wkTopHistChips .wk-btn{height:32px;box-sizing:border-box;padding:3px 10px;font-size:12px}
 /* T-267i47/49：周报集成卡姓名=筛选切换——选中态只用底色区分（无字色切换无下划线）；
    字体与标题一致（加粗深色、两态通用色）；文本居中；无数据时不可选 */
-.wk-name{cursor:pointer;padding:2px 10px;border-radius:12px;font-size:13px;font-weight:600;color:var(--text);text-align:center;min-width:56px;transition:background .15s}
+.wk-name{cursor:pointer;padding:2px 6px;border-radius:12px;font-size:13px;font-weight:600;color:var(--text);text-align:center;display:block;transition:background .15s}
 .wk-name:hover{background:#f0f5fd}
 .wk-name.on{background:#e6f4ff}
 .wk-name.wk-nc{cursor:default}
 .wk-name.wk-nc:hover{background:none}
 /* T-267i47：周报集成卡栅格化——复选框/姓名/角色/状态/备注/操作 六列严格对齐不拥挤 */
-.wk-child.wk-grid{display:grid;grid-template-columns:22px 96px 72px auto minmax(0,1fr) auto;gap:10px;align-items:center}
+.wk-child.wk-grid{display:grid;grid-template-columns:22px 72px 64px auto minmax(0,1fr) auto;gap:10px;align-items:center}
 .wk-week{padding:5px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);font-size:13px;background:#fff;color:var(--text)}
 .wk-tabs{display:flex;gap:4px}
 .wk-tab{padding:6px 16px;border:1px solid var(--border);border-radius:var(--radius-sm);background:#fff;color:var(--text2);font-size:13px;cursor:pointer}
@@ -17571,7 +17571,7 @@ function wkChildrenBrief(info){
     +'<input type="checkbox" style="cursor:pointer" '+(WK.asmSel['__me__']?'checked':'')+' onchange="wkAsmSel(\'__me__\',this.checked)" title="勾选【我】后点【集成/追加/剔除】= 对自己负责的事项执行拉取组操作">'
     +'<b class="wk-name'+(_wkSrcHas(myNm)?' on':'')+nc+'" onclick="wkSrcToggleName(\''+wkEsc(myNm)+'\')" title="点击按来源人筛选下方表格行">我</b>'
     +'<span class="wk-badge">'+wkEsc(info.ctx?info.ctx.role_name:'')+'</span>'
-    +(mySt?wkStBadge(mySt):'<span class="wk-hint">未提交</span>')
+    +wkStBadge(mySt)   /* T-267i60：【我】行状态徽标与其他行同一渲染（修掉裸文本"未提交"的不一致） */
     +'<span></span>'
     +'</div>';
   el.innerHTML=meRow+(subs.length?subs.map(function(c){
