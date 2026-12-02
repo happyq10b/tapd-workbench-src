@@ -16666,8 +16666,7 @@ function wkYearChange(){
 function openWeekly(){
   // T-250l/z9：周报工作台装载（周数条随 wkFillHtml 渲染，选项在渲染后填充）
   if(!WK.week)WK.week=_wkWeekLabels(6)[0];
-  WK.role='';                                    // T-267i7：进入工作台重置角色——默认锚**最高层级岗位**（后端口径），
-                                                 // 不残留上次切换的低级角色（用户 2026-12-02 反馈）
+  WK.role='';                                    // 进入工作台不预设角色——由首个响应按「最低层级岗位」改锚（T-267i9b）
   wkEnsureCardIndex();                           // T-250u：预载卡片索引（链接显示事项名称）
   if(WK_VIEW==='his')openWeeklyHist();
   else if(!WK.pendingBackfill&&!WK.rows.length){
@@ -16744,6 +16743,13 @@ function wkLoadPage(){
   body.innerHTML='<div style="color:var(--text3);font-size:13px;padding:20px">加载中…</div>';
   api('/api/weekly/info?week='+encodeURIComponent(WK.week)+'&role='+encodeURIComponent(WK.role||'')).then(function(info){
     if(seq!==WK.seq)return;
+    /* T-267i9b：未显式选角时，默认锚**最低层级岗位**——首个响应按 my_roles.level 选最低岗位改锚重取一次
+       （后端默认锚=最高层级，全局口径不动；单角色用户 my_roles 长 1，不会触发二次请求） */
+    if(!WK.role&&info.ctx&&info.ctx.my_roles&&info.ctx.my_roles.length>1){
+      var lo=null;
+      info.ctx.my_roles.forEach(function(r){if(!lo||r.level<lo.level)lo=r;});
+      if(lo&&lo.level<info.ctx.level){WK.role=lo.role_key;wkLoadPage();return;}
+    }
     WK.info=info;
     /* T-263：撰写页不再自动关联历史内容——进入为空白编辑区；继续编辑草稿从周报历史点「编辑」回填 */
     /* T-267i8：暂存不在此清空——编辑会话跨页签往返持续恢复；仅保存/提交成功或显式丢弃时清除。
@@ -17623,6 +17629,9 @@ function wkBarBtnsRender(info){
   el.innerHTML=h;
   wkAsmBtns();                                   // 同步剔除拉取/清空集成可见性
 }
+/* T-267i9b：进入默认**最低层级岗位**（用户 2026-12-02 口径：hym 组员、zwt 组长进组长的视角）
+   ——在 wkLoadPage 首个响应里按 ctx.my_roles 的 level 选取最低岗位改锚重取；
+   后端 _weekly_context 默认锚=最高层级（全局口径），不动它。 */
 /* T-250z2：点击链条上自己的环节切换当前编辑岗位（流程/审核人/下级随锚点变化） */
 function wkSetRole(rk){
   if(WK.role===rk)return;
