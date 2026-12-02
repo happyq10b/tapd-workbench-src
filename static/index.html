@@ -17553,7 +17553,8 @@ function wkPull(scope){
       _wkMergeCardNames(fresh);                      // T-250u：链接名称兜底（含不可见卡）
       wkRefreshRows();_wkAsmScroll();
     };
-    if(WK.rows.length&&grp==='p1'){wxConfirm('覆盖确认','即将覆盖当前数据：将替换「拉取事项」的结果（其余内容保留）。\n确认覆盖？',doApply,{danger:true,okText:'覆盖'});return}   // T-267i39：仅覆盖型拉取需确认；追加拉取为纯增量不弹窗
+    /* T-267i50：覆盖确认仅当 p1 组确实有旧行会被替换时弹出——表格空/无拉取行不弹（与 i43 误报修复同口径） */
+    if(grp==='p1'&&WK.rows.some(function(x){return x._grp==='p1'})){wxConfirm('覆盖确认','即将覆盖当前数据：将替换「拉取事项」的结果（其余内容保留）。\n确认覆盖？',doApply,{danger:true,okText:'覆盖'});return}
     doApply();
   }).catch(function(e){toast(e.message||'拉取失败')});
 }
