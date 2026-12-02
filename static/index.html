@@ -16789,6 +16789,7 @@ function wkLoadPage(){
     if(pb){var ex0=document.getElementById('wkExtras');if(ex0)ex0.value=pb.extras||'';wkHistReset();}
     WK.baseline=_wkSnap();                         // T-263：装载/回填完成即建立未保存脏检查基线
     wkHistBtns();wkAsmBtns();_wkSrcFilterLabel();   // T-250q/T-250z4：按钮初始可见性同步
+    wkEditBadgeRefresh();                            // T-267i37：装载后即刷新编辑标识（历史回填/跨页恢复的会话立即可见）
     wkApplyColW();                                   // T-263d：撰写页表格列宽自适应/拖拽持久化
     _wkAutoGrow();                                   // T-265k：textarea 按内容增高
     wkFillWeekSel();                                // T-250z9：周选项填充（动态周数条）
@@ -16901,11 +16902,10 @@ function wkActBtns(info){
   return '<button class="wk-btn" onclick="wkSave()" title="普通保存生成新草稿「'+wkEsc(WK.week)+'-草稿N」；从历史回填时保存更新该草稿">保存草稿</button>'
     +'<button class="wk-btn p" onclick="wkSubmit()" title="提交并转正为本周周报（下级未提交时拦截）">提交周报</button>';
 }
-/* T-263：编辑区横幅（归档只读提示 / 草稿回填提示） */
+/* T-263：编辑区横幅（归档只读提示）；T-267i37：草稿回填蓝色提示移除——编辑中徽标已承载该信息 */
 function wkEditBanner(info){
   var h='';
   if(info.week_archived)h+='<div class="wx-alert warn">该周已由中心文书归档（全链路只读）：所有人的周报仅可查看，不能保存/提交/审核/打回/反审核</div>';
-  if(WK.editRid)h+='<div class="wx-alert info">正在编辑草稿「'+wkEsc(_wkShortWeek(WK.editTitle||''))+'」：保存更新该草稿；提交后转正为本周周报</div>';
   return h;
 }
 /* T-263：中心文书一键归档当周（归档后全链路只读，不可逆操作需确认） */
