@@ -1453,7 +1453,7 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 /* T-267i47：顶栏布局规整——页签/年周/流程条统一高度与间距，流程条超宽横向滚动不挤压 */
 #wkTopSel{margin-left:4px}
 #wkTopSel .wk-week{height:32px}
-#wkTopFlow{max-width:58%;height:32px;overflow-x:auto;align-items:center}
+#wkTopFlow{flex:1;min-width:0;height:32px;overflow-x:auto;align-items:center}
 #wkTopFlow .wx-steps{flex:none;flex-wrap:nowrap}
 /* T-267i47/49：周报集成卡姓名=筛选切换——选中态只用底色区分（无字色切换无下划线）；
    字体与标题一致（加粗深色、两态通用色）；文本居中；无数据时不可选 */
@@ -2329,15 +2329,15 @@ function goLogin(){
 <div class="wrap" id="pageWeekly" hidden>
   <div id="weeklyView" style="display:flex;flex-direction:column;min-height:72vh">
     <div class="wk-top" style="border:1px solid var(--border);border-radius:var(--radius);margin-bottom:12px">
-      <b style="font-size:15px;color:var(--text)">周报工作台</b>
-      <div class="wk-tabs">
-        <button class="wk-tab on" id="wktInt" onclick="wkShow('int')" title="按周填报 / 状态看板 / 待办（周数单选）">周报撰写</button>
-        <button class="wk-tab" id="wktHis" onclick="wkShow('his')" title="跨周多选回看您提交的周报">周报历史</button>
+      <b style="font-size:15px;color:var(--text);white-space:nowrap;flex:none">周报工作台</b>
+      <div class="wk-tabs" style="flex:none">
+        <button class="wk-tab on" id="wktInt" onclick="wkShow('int')" title="按周填报 / 状态看板 / 待办（周数单选）" style="white-space:nowrap">周报撰写</button>
+        <button class="wk-tab" id="wktHis" onclick="wkShow('his')" title="跨周多选回看您提交的周报" style="white-space:nowrap">周报历史</button>
       </div>
-      <span id="wkTopSel" style="display:flex;gap:8px;align-items:center;margin-left:10px"></span>
+      <span id="wkTopSel" style="display:flex;gap:8px;align-items:center;margin-left:10px;flex:none"></span>
       <span id="wkTopHistChips" style="display:none;gap:8px;align-items:center;margin-left:10px;flex:none;flex-wrap:nowrap;white-space:nowrap;overflow-x:auto;max-width:46%"></span>
-      <span style="flex:1"></span>
-      <span id="wkTopFlow" style="display:flex;align-items:center;flex:none;max-width:62%"></span>
+      <span style="flex:1;min-width:8px"></span>
+      <span id="wkTopFlow" style="display:flex;align-items:center;flex:1;min-width:0;height:32px;overflow-x:auto"></span>
     </div>
     <div class="wk-body" id="wkBody" style="padding:0"></div>
     <div id="wkHisBody" style="display:none">
