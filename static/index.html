@@ -1518,6 +1518,8 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 #wkWeekBar .wk-badge{background:transparent;border:none;padding:0 2px;color:var(--text3);font-weight:600;font-size:11.5px}
 /* T-267i31：编辑中徽标醒目化——蓝色信息胶囊（区别于灰色组标识） */
 #wkWeekBar .wk-badge.wk-edit-badge{background:#e6f4ff;border:1px solid #91caff;color:#0958d9;padding:3px 12px;font-size:12px;font-weight:600;border-radius:12px}
+/* T-267i32：周数条分隔竖线统一样式 */
+#wkWeekBar .wk-bar-sep{width:1px;height:18px;background:var(--border);margin:0 8px;flex:none}
 /* T-263c：周报集成卡下级备注（随周报上推，超长换行） */
 .wk-remark{font-size:12px;color:var(--text2);background:#f8faff;border:1px solid #dfe9f8;border-radius:6px;padding:4px 10px;margin:2px 0 4px 26px;white-space:pre-wrap;word-break:break-word;line-height:1.5}
 .wk-flowbox{border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg2,#fafbfd);padding:8px 12px;margin:6px 0 10px}
@@ -17629,8 +17631,9 @@ function wkWeekBarHtml(){
     +'<span id="wkEditBadgeSlot" style="display:contents"></span>'
     +'<select id="wkYearSel" class="wk-week" onchange="wkYearChange()" title="年份筛选（切换年份，周数选项随年份变化）"></select>'
     +'<select id="wkWeek" class="wk-week" onchange="wkReload()" title="周数筛选"></select>'
-    +'<span style="width:1px;height:18px;background:var(--border);margin:0 6px"></span>'
+    +'<span class="wk-bar-sep"></span>'
     +'<button class="wk-btn" id="wkSrcFilterBtn" onclick="wkPickSrcFilter()" title="按拉取/集成的来源人姓名筛选表格行（可多选）">来源人筛选</button>'
+    +'<span class="wk-bar-sep"></span>'
     +'<span style="flex:1"></span>'
     +'<span id="wkBarBtns" style="display:flex;gap:8px;align-items:center;flex-wrap:nowrap"></span>'
     +'</div>';
@@ -17647,14 +17650,14 @@ function wkBarBtnsRender(info){
       +'<button class="wk-btn" onclick="wkPull(\'board\')" title="再次拉取本周您作为事项负责人的事项（独立一组覆盖替换，与【拉取事项】互不影响）">追加拉取</button>'
       +'<button class="wk-btn d" id="wkPullClearBtn" hidden onclick="wkAsmClearPull()" title="仅剔除由拉取产生的数据（集成数据与本级行保留，可撤回）">剔除拉取</button>';
     if(lv>=2){
-      h+='<span style="width:1px;height:18px;background:var(--border);margin:0 4px"></span>'
+      h+='<span class="wk-bar-sep"></span>'
         +'<span class="wk-badge" title="在已有数据基础上追加下级周报">集成组</span>'
       +'<button class="wk-btn" onclick="wkAssemble()" title="把勾选下级（仅「已审核」可勾）的周报集成进表格：重新集成的下级内容自动更新，不产生重复">集成下级</button>'
       +'<button class="wk-btn" onclick="wkAssembleAppend()" title="把勾选下级的周报追加到表格末尾，不覆盖已有内容（重复来源先确认）">追加集成</button>'
         +'<button class="wk-btn d" id="wkAsmClearBtn" hidden onclick="wkAsmClear()" title="清空全部集成数据（本级行与拉取行保留，可撤回）">清空集成</button>';
     }
   }
-  h+='<span style="width:1px;height:18px;background:var(--border);margin:0 4px"></span>'
+  h+='<span class="wk-bar-sep"></span>'
     +wkActBtns(info)
     +(info.ctx&&info.ctx.role_key==='center_clerk'?'<button class="wk-btn" onclick="wkArchiveWeek()" title="一键归档本周全部周报（归档后全链路只读）">一键归档</button>':'');
   el.innerHTML=h;
@@ -17700,7 +17703,7 @@ function wkEditBadgeRefresh(){
   if(!eb&&WK.rows.length)eb={week:WK.week,rid:WK.editRid||0,title:WK.editTitle||'',status:WK.editStatus||''};
   slot.innerHTML=eb?('<span class="wk-badge wk-edit-badge" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="当前编辑文本">编辑中：'+wkEsc(_wkEditName(eb))+'</span>'
     +'<button class="wx-ghost" onclick="wkExitEdit()" title="退出当前文本的编辑（未保存内容自动临时保存，重新进入时可恢复）">退出编辑</button>'
-    +'<span style="width:1px;height:18px;background:var(--border);margin:0 4px"></span>'):'';
+    +'<span class="wk-bar-sep"></span>'):'';
 }
 /* T-267i9b：进入默认**最低层级岗位**（用户 2026-12-02 口径：hym 组员、zwt 组长进组长的视角）
    ——在 wkLoadPage 首个响应里按 ctx.my_roles 的 level 选取最低岗位改锚重取；
