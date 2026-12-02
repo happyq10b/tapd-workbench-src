@@ -17621,14 +17621,12 @@ function wkWeekBarHtml(){
      工具条不换行——按钮全现时横向滚动兜底，不挤压不重叠 */
   return '<div class="wx-toolbar" id="wkWeekBar" style="overflow-x:auto;white-space:nowrap">'
     +'<span id="wkEditBadgeSlot" style="display:contents"></span>'
-    +'<span style="font-size:12.5px;color:var(--text);font-weight:600">年份</span>'
-    +'<select id="wkYearSel" class="wk-week" onchange="wkYearChange()" title="切换年份（周数选项随年份变化）"></select>'
-    +'<span style="font-size:12.5px;color:var(--text);font-weight:600">周数</span>'
-    +'<select id="wkWeek" class="wk-week" onchange="wkReload()"></select>'
+    +'<select id="wkYearSel" class="wk-week" onchange="wkYearChange()" title="年份筛选（切换年份，周数选项随年份变化）"></select>'
+    +'<select id="wkWeek" class="wk-week" onchange="wkReload()" title="周数筛选"></select>'
     +'<span style="width:1px;height:18px;background:var(--border);margin:0 6px"></span>'
     +'<button class="wk-btn" id="wkSrcFilterBtn" onclick="wkPickSrcFilter()" title="按拉取/集成的来源人姓名筛选表格行（可多选）">来源人筛选</button>'
     +'<span style="flex:1"></span>'
-    +'<span id="wkBarBtns" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"></span>'
+    +'<span id="wkBarBtns" style="display:flex;gap:8px;align-items:center;flex-wrap:nowrap"></span>'
     +'</div>';
 }
 /* T-250z5：拉取/集成动作按钮渲染到周数筛选条右侧（按角色层级出按钮）；归档周只读不渲染 */
