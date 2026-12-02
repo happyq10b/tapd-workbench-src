@@ -12180,11 +12180,9 @@ def weekly_submit(req: WeeklySaveReq, username: str = Depends(require_auth), req
     if not ctx:
         raise HTTPException(403, '您暂未列入周报链（无架构任命），请联系管理员')
     children = _wk_children(username, ctx, week)
-    pend = [c for c in children if c['is_chain'] and c['status'] not in ('submitted', 'reviewed', 'archived')]
-    if pend:
-        names = '、'.join(c['name'] for c in pend[:8])
-        more = ' 等 %d 人' % len(pend) if len(pend) > 8 else ''
-        raise HTTPException(409, '以下下级尚未提交周报，无法上推（可一键催促）：' + names + more)
+    # T-267i38（2026-12-02 用户口径）：下级未提交**不妨碍**上级提交——集成允许部分内容，
+    # 未提交的下级可后续集成/补交，不再拦截上推（仅保留归档周/已审核等拦截）。
+    # pend 仍计算并随响应返回，供前端提示「部分下级未提交」但不阻断。
     # 解析转正目标层级（草稿行自带其创建时的角色层级；直提用当前 ctx）
     src_row = None
     if req.report_id:
@@ -12230,7 +12228,9 @@ def weekly_submit(req: WeeklySaveReq, username: str = Depends(require_auth), req
                     f'{_wk_member_name(username)} 已提交 {week} 周报（{_WEEKLY_ROLE_NAME.get(ctx["role_key"], "")}），待您审核'))
     audit_log(username, client_ip(request), 'weekly_submit', week,
               f'{"重新" if resub else ""}提交周报（层级 {dlevel}，状态 {status}）')
-    return {'ok': True, 'status': status, 'resubmitted': resub, 'report_id': rid}
+    # T-267i38：附未提交下级名单——仅提示，不阻断（提交本身已成功）
+    pend_names = [c['name'] for c in children if c['is_chain'] and c['status'] not in ('submitted', 'reviewed', 'archived')]
+    return {'ok': True, 'status': status, 'resubmitted': resub, 'report_id': rid, 'pend': pend_names}
 
 
 @app.get('/api/weekly/view')

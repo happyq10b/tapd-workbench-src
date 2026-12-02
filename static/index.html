@@ -17582,7 +17582,9 @@ function wkSubmit(){
   var doSubmit=function(rid,draftTitle){
     api('/api/weekly/submit?role='+encodeURIComponent(WK.role||''),{method:'POST',body:JSON.stringify({week:WK.week,content:WK.rows,extras:extras,report_id:rid})})
       .then(function(r){
-        toast(r.resubmitted?'已重新提交（覆盖原内容，待上级审核）':(r.status==='archived'?'已提交并归档（链末）':'已提交，推送给上级审核'));
+        /* T-267i38：下级未提交不拦截上推——成功提示附未提交名单（仅提醒，可后续集成） */
+        var pendNote=(r.pend&&r.pend.length)?('（下级尚未提交：'+r.pend.join('、')+'，可后续集成）'):'';
+        toast((r.resubmitted?'已重新提交（覆盖原内容，待上级审核）':(r.status==='archived'?'已提交并归档（链末）':'已提交，推送给上级审核'))+pendNote);
         WK.editRid=0;WK.editTitle='';WK.editStatus='';   // 草稿已转正，退出编辑态（T-267i22）
         WK.baseline=_wkSnap();
         WK.pendingBackfill=null;wkTmpClear();        // T-267i8：已提交 → 会话暂存与临时保存清除
