@@ -17827,7 +17827,7 @@ function wkHistRender(){
       var canEdit=!arch&&['draft','rejected'].indexOf(x.status)>=0;
       var t=x._t+(tc[x._t]>1?('（'+((x.submitted_at||x.updated_at||'').slice(11,16))+' 提交）'):'');
       inner+='<div class="wk-child"><b style="display:inline-block;width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="'+wkEsc(t)+'">'+wkEsc(t)+'</b>'
-        +'<span style="flex:none">'+wkStBadge(x.status)+'</span>'
+        +'<span style="flex:none;display:inline-flex;justify-content:center;width:72px">'+wkStBadge(x.status)+'</span>'   /* T-267i14b：状态徽标定宽居中，防长短不齐影响后续列对齐 */
         +'<span class="wk-hint" style="display:inline-block;width:142px;flex:none">更新：'+wkEsc((x.updated_at||'—').slice(0,16))+'</span>'
         +_hkRemarkHtml(x)
         +(canEdit?'<button class="wk-btn p" onclick="wkEditDraft('+x.id+')" title="回填到周报撰写页继续编辑">编辑</button>':'')
@@ -17842,8 +17842,8 @@ function wkHistRender(){
       var gid='hc_'+x.id;
       var t=x._t+(sc[x._t]>1?('（'+((x.submitted_at||x.updated_at||'').slice(11,16))+' 提交）'):'');
       inner+='<div class="wk-child"><b style="display:inline-block;width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="'+wkEsc(x.name||x.username)+'">'+wkEsc(x.name||x.username)+'</b>'
-        +'<span class="wk-badge" style="flex:none">'+wkEsc(WK_ROLES[x.role_key]||'')+'</span>'
-        +'<span style="flex:none">'+wkStBadge(x.status)+'</span>'
+        +'<span class="wk-badge" style="flex:none;display:inline-flex;justify-content:center;width:64px">'+wkEsc(WK_ROLES[x.role_key]||'')+'</span>'   /* T-267i14b：角色徽标定宽居中 */
+        +'<span style="flex:none;display:inline-flex;justify-content:center;width:72px">'+wkStBadge(x.status)+'</span>'
         +'<span class="wk-hint" style="display:inline-block;width:142px;flex:none">提交：'+wkEsc((x.submitted_at||'—').slice(0,16))+'</span>'
         +_hkRemarkHtml(x)
         +(!arch&&x.status==='submitted'?'<button class="wk-btn p" onclick="hkToggleView(\''+gid+'\',function(){return hkChildView(\''+gid+'\','+x.id+')})" title="查看内容并审核（通过/打回）">审核</button>'
