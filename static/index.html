@@ -2342,7 +2342,6 @@ function goLogin(){
       <span id="wkTopHistChips" style="display:none;gap:6px;align-items:center;margin-left:10px;flex:none;flex-wrap:nowrap;white-space:nowrap"></span>
       <span style="flex:1;min-width:8px"></span>
       <span id="wkTopFlow" style="display:flex;align-items:center;flex:none"></span>
-      <span id="wkTopSrc" style="display:none;gap:6px;align-items:center;flex:none;white-space:nowrap;margin-left:10px"></span>
     </div>
     <div class="wk-body" id="wkBody" style="padding:0"></div>
     <div id="wkHisBody" style="display:none">
@@ -16735,7 +16734,6 @@ function wkShow(v){
   var th=document.getElementById('wktHis');if(th)th.classList.toggle('on',v==='his');
   var ts=document.getElementById('wkTopSel');if(ts)ts.style.display=(v==='int')?'flex':'none';   // T-267i46：年/周移入顶栏
   var hc=document.getElementById('wkTopHistChips');if(hc)hc.style.display=(v==='his')?'flex':'none';   // T-267i53：历史筛选 chips 移顶栏
-  var ss=document.getElementById('wkTopSrc');if(ss)ss.style.display=(v==='his')?'flex':'none';   // T-267i63：来源筛选移顶栏最右
   var tf=document.getElementById('wkTopFlow');if(tf)tf.style.display='flex';  // T-267i53：流程条两视图都在顶栏
   var ib=document.getElementById('wkBody');if(ib)ib.style.display=(v==='int')?'':'none';
   var hb=document.getElementById('wkHisBody');if(hb)hb.style.display=(v==='his')?'':'none';
@@ -17862,8 +17860,8 @@ function wkHistPaintFilter(){
     +'<div class="hk-dd-list">'+WK_H.cands.map(function(w){
       return '<label><input type="checkbox" '+(WK_H.sel[w]?'checked':'')+' onchange="hkDDCheck(\''+w+'\',this.checked)"><span>'+wkEsc(_wkShortWeek(w))+'</span></label>';
     }).join('')+'</div></div></div>';
-  /* T-267i63：来源筛选单独渲染到顶栏最右（流程条之后） */
-  var src=document.getElementById('wkTopSrc');
+  /* T-267i65：来源筛选渲染到**周报历史卡片右上角**（卡片头右侧，非顶栏） */
+  var src=document.getElementById('histSrcSlot');
   if(src)src.innerHTML=WK_H.srcCands.length?'<div class="hk-dd"><button class="wk-btn" id="hkSrcBtn" onclick="hkSrcToggle(event)" title="按来源筛选周报记录（可多选，即时生效）">来源（<span id="hkSrcCnt">'+(WK_H.srcSel?Object.keys(WK_H.srcSel).length:0)+'</span>）<span class="wk-foldico">▾</span></button>'
     +'<div class="hk-dd-panel" id="hkSrcPanel" style="display:none;right:0;left:auto">'
     +'<div style="display:flex;gap:8px;align-items:center"><span class="wk-hint" style="flex:1">按来源筛选（可多选；不选=不过滤）</span>'
@@ -18010,10 +18008,10 @@ function wkHistRender(){
   var chainBar=(WK_H.ctx&&typeof wkFlowBar==='function')?wkFlowBar({ctx:WK_H.ctx}):'';
   var tf=document.getElementById('wkTopFlow');
   if(tf)tf.innerHTML=chainBar;   // T-267i53：流程条渲染进顶栏（与撰写页同位）
-  /* T-267i53：头部精简——周数行/角色描述/流程条（已进顶栏）/状态筛选 均去除 */
-  body.innerHTML='<div class="wk-sec"><h4>周报历史</h4>'
+  /* T-267i53/i65：头部精简——周数行/角色描述/流程条（已进顶栏）/状态筛选 均去除；来源筛选在卡片右上角 */
+  body.innerHTML='<div class="wk-sec"><div style="display:flex;align-items:center;gap:10px"><h4 style="margin:0">周报历史</h4><span style="flex:1"></span><span id="histSrcSlot" style="display:flex;gap:6px;align-items:center;flex:none"></span></div>'
     +(WK_H.superView?'<div class="wk-hint" style="margin:6px 0">管理员视角：当前角色的**全部人员**周报（草稿除外）；记录仅可查看，删除权仅限超级管理员。</div>':'')
-    +(inner||'<div class="wx-empty">当前筛选条件下暂无周报记录<br>可调整年份 / 周数 / 来源人筛选</div>')+'</div>';
+    +(inner||'<div class="wx-empty">当前筛选条件下暂无周报记录<br>可调整年份 / 周数 / 来源筛选</div>')+'</div>';
 }
 function hkToggleView(gid,loader){
   var el=document.getElementById(gid);
