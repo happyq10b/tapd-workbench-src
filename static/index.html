@@ -1455,9 +1455,13 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 #wkTopSel .wk-week{height:32px}
 #wkTopFlow{max-width:58%;height:32px;overflow-x:auto;align-items:center}
 #wkTopFlow .wx-steps{flex:none;flex-wrap:nowrap}
-.wk-name{cursor:pointer;padding:2px 10px;border-radius:12px;transition:background .15s,color .15s}
+/* T-267i47/49：周报集成卡姓名=筛选切换——选中态只用底色区分（无字色切换无下划线）；
+   字体与标题一致（加粗深色、两态通用色）；文本居中；无数据时不可选 */
+.wk-name{cursor:pointer;padding:2px 10px;border-radius:12px;font-size:13px;font-weight:600;color:var(--text);text-align:center;min-width:56px;transition:background .15s}
 .wk-name:hover{background:#f0f5fd}
-.wk-name.on{background:#e6f4ff;color:#0958d9;text-decoration:none;font-weight:600}
+.wk-name.on{background:#e6f4ff}
+.wk-name.wk-nc{cursor:default}
+.wk-name.wk-nc:hover{background:none}
 /* T-267i47：周报集成卡栅格化——复选框/姓名/角色/状态/备注/操作 六列严格对齐不拥挤 */
 .wk-child.wk-grid{display:grid;grid-template-columns:22px 96px 72px auto minmax(0,1fr) auto;gap:10px;align-items:center}
 .wk-week{padding:5px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);font-size:13px;background:#fff;color:var(--text)}
@@ -16802,6 +16806,8 @@ function wkLoadPage(){
     /* T-267i8：暂存不在此清空——编辑会话跨页签往返持续恢复；仅保存/提交成功或显式丢弃时清除。
        周数不一致的旧会话不恢复（防换周后串行） */
     var pb=WK.pendingBackfill;
+    /* T-267i49：每次装载重置来源人筛选——姓名的选中底色必须真实反映当前筛选（没有选择不得显示选中） */
+    WK.srcFilter=[];
     if(pb&&pb.week&&pb.week!==WK.week){WK.pendingBackfill=null;pb=null;}
     if(pb){WK.rows=pb.rows;WK.editRid=pb.rid;WK.editTitle=pb.title;}
     _wkMergeCardNames(info.items);                 // T-250u：链接名称兜底
@@ -17414,10 +17420,11 @@ function wkIntegrateClear(){
   if(s.hasMe)wkAsmClearPull();
   if(s.others.length)wkAsmClear();
 }
-/* T-267i45：点姓名=来源人筛选切换（含【我】行）——筛选下方表格行；再点取消 */
+/* T-267i45：点姓名=来源人筛选切换（含【我】行）——筛选下方表格行；再点取消。
+   T-267i49：表格无数据时不支持姓名选中（直接忽略点击） */
 function _wkSrcHas(nm){return !!nm&&(WK.srcFilter||[]).indexOf(nm)>=0;}
 function wkSrcToggleName(nm){
-  if(!nm)return;
+  if(!nm||!WK.rows.length)return;
   var i=WK.srcFilter.indexOf(nm);
   if(i>=0)WK.srcFilter.splice(i,1);else WK.srcFilter.push(nm);
   _wkSrcFilterLabel();wkRefreshRows();
@@ -17570,9 +17577,10 @@ function wkChildrenBrief(info){
   subs.sort(function(a,b){return rank(a)-rank(b);});
   var myNm=(_wkMyNameList()[0])||'';
   var mySt=info.my?info.my.status:'';
+  var nc=WK.rows.length?'':' wk-nc';   // T-267i49：无数据时姓名不可选（视觉+行为）
   var meRow='<div class="wk-child wk-grid">'
     +'<input type="checkbox" style="cursor:pointer" '+(WK.asmSel['__me__']?'checked':'')+' onchange="wkAsmSel(\'__me__\',this.checked)" title="勾选【我】后点【集成/追加/剔除】= 对自己负责的事项执行拉取组操作">'
-    +'<b class="wk-name'+(_wkSrcHas(myNm)?' on':'')+'" onclick="wkSrcToggleName(\''+wkEsc(myNm)+'\')" title="点击按来源人筛选下方表格行">我</b>'
+    +'<b class="wk-name'+(_wkSrcHas(myNm)?' on':'')+nc+'" onclick="wkSrcToggleName(\''+wkEsc(myNm)+'\')" title="点击按来源人筛选下方表格行">我</b>'
     +'<span class="wk-badge">'+wkEsc(info.ctx?info.ctx.role_name:'')+'</span>'
     +(mySt?wkStBadge(mySt):'<span class="wk-hint">未提交</span>')
     +'<span></span>'
@@ -17591,7 +17599,7 @@ function wkChildrenBrief(info){
     if(menu)btns+=menu;   // T-267i30：全部平铺不再折叠——反审核/剔除集成样式与查看内容一致(wx-ghost)
     return '<div class="wk-child wk-grid">'
       +'<input type="checkbox" style="cursor:pointer" '+(can?'':'disabled')+' '+(WK.asmSel[c.account]?'checked':'')+' onchange="wkAsmSel(\''+wkEsc(c.account)+'\',this.checked)" title="'+(can?'已审核：勾选后点【集成】或【追加】获取该下级的周报':'未审核，不可勾选集成')+'">'
-      +'<b class="wk-name'+(_wkSrcHas(c.name)?' on':'')+'" onclick="wkSrcToggleName(\''+wkEsc(c.name)+'\')" title="点击按来源人筛选下方表格行">'+wkEsc(c.name)+'</b>'
+      +'<b class="wk-name'+(_wkSrcHas(c.name)?' on':'')+nc+'" onclick="wkSrcToggleName(\''+wkEsc(c.name)+'\')" title="点击按来源人筛选下方表格行">'+wkEsc(c.name)+'</b>'
       +'<span class="wk-badge">'+wkEsc(c.role_name)+'</span>'+wkStBadge(c.status)
       +(c.extras?'<span class="wk-remark-inline" onclick="this.classList.toggle(\'open\')" title="点击展开 / 收起备注">'+wkEsc(c.extras)+'</span>':'<span></span>')
       +'<span style="display:flex;gap:8px;flex:none;justify-content:flex-end">'+btns+'</span></div>'
