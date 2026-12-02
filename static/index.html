@@ -16805,7 +16805,7 @@ function wkLoadPage(){
     if(ts)ts.innerHTML='<select id="wkYearSel" class="wk-week" onchange="wkYearChange()" title="年份筛选（切换年份，周数选项随年份变化）"></select>'
       +'<select id="wkWeek" class="wk-week" onchange="wkReload()" title="周数筛选"></select>';
     var tf=document.getElementById('wkTopFlow');
-    if(tf)tf.innerHTML=wkFlowBar(info);
+    if(tf)tf.innerHTML=info.ctx?wkFlowBar(info):'';   // T-267i52：管理员无任命(ctx=null)时流程条留空，不炸
     if(pb){var ex0=document.getElementById('wkExtras');if(ex0)ex0.value=pb.extras||'';wkHistReset();}
     WK.baseline=_wkSnap();                         // T-263：装载/回填完成即建立未保存脏检查基线
     wkHistBtns();_wkSrcFilterLabel();   // T-250q/T-250z4：按钮初始可见性同步（T-267i45：拉取/集成按钮已迁卡，wkAsmBtns 移除）
