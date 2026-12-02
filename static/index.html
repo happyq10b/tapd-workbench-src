@@ -12130,8 +12130,8 @@ var CUR_PAGE='workbench';
 function switchPage(name){
   if(CUR_PAGE===name)return;
   if(CUR_PAGE==='weekly'&&name!=='weekly'&&typeof _wkDirty==='function'&&_wkDirty()){
-    if(!confirm('周报撰写页有未保存内容，退出后将丢失，确定退出？'))return;   // T-263：未保存退出提示
-    _wkDiscard();
+    if(!confirm('周报撰写页有未保存内容——离开前将自动暂存，返回撰写页可继续编辑。确定离开？'))return;   // T-263 提醒 + T-267i8 暂存语义
+    if(typeof wkStashEdit==='function')wkStashEdit();
   }
   CUR_PAGE=name;
   var wb=document.getElementById('pageWorkbench'), wk=document.getElementById('pageWeekly');
@@ -16669,7 +16669,23 @@ function openWeekly(){
   WK.role='';                                    // T-267i7：进入工作台重置角色——默认锚**最高层级岗位**（后端口径），
                                                  // 不残留上次切换的低级角色（用户 2026-12-02 反馈）
   wkEnsureCardIndex();                           // T-250u：预载卡片索引（链接显示事项名称）
-  if(WK_VIEW==='his')openWeeklyHist();else wkLoadPage();
+  if(WK_VIEW==='his')openWeeklyHist();
+  else if(!WK.pendingBackfill&&!WK.rows.length){
+    /* T-267i8：无内存会话且编辑区为空 → 检测 localStorage 临时保存（网页关闭/崩溃遗留），提示恢复 */
+    var tmp=null;
+    try{tmp=JSON.parse(localStorage.getItem('wkTmpDraft')||'null')}catch(e){}
+    if(tmp&&tmp.rows&&tmp.rows.length){
+      wxConfirm('检测到临时保存','发现 '+wkEsc(new Date(tmp.ts).toLocaleString())+' 的未提交周报临时保存（'+wkEsc(tmp.week||WK.week)+'，'+tmp.rows.length+' 行）。是否恢复到编辑区？',function(){
+        WK.week=tmp.week||WK.week;
+        WK.pendingBackfill={week:tmp.week,rid:tmp.rid||0,title:tmp.title||'',extras:tmp.extras||'',rows:tmp.rows};
+        wkTmpClear();
+        wkLoadPage();
+      },{okText:'恢复',onCancel:wkTmpClear});
+      return;
+    }
+    wkLoadPage();
+  }
+  else wkLoadPage();
 }
 // 内层视图切换：集成 / 历史（各自 DOM 常驻，切换零状态丢失）
 var WK_VIEW='int';
@@ -16698,7 +16714,28 @@ function wkReload(){
 }   // 换周清空行集（防跨周串行）
 function _wkSnap(){var ex=document.getElementById('wkExtras');return JSON.stringify(WK.rows)+'|'+(ex?ex.value:'');}   // T-263 脏检查快照（行集+附加说明）
 function _wkDirty(){return WK_VIEW==='int'&&WK.baseline!==null&&_wkSnap()!==WK.baseline;}
-function _wkDiscard(){WK.rows=[];WK.editRid=0;WK.editTitle='';WK.baseline=null;wkHistReset();}
+function _wkDiscard(){WK.rows=[];WK.editRid=0;WK.editTitle='';WK.baseline=null;WK.pendingBackfill=null;wkHistReset();wkTmpClear();}
+/* T-267i8：编辑会话暂存/恢复——
+   · 跨页签跳转（点链接开事项详情等）：wkStashEdit 暂存到内存 pendingBackfill，返回撰写页自动恢复，不弹确认；
+   · 关闭网页/刷新/崩溃：wkTmpSave 落 localStorage（脏状态每 15s 定时 + pagehide + beforeunload），
+     下次进入时提示恢复。暂存在保存/提交成功或显式丢弃时清除。 */
+function wkTmpSave(){
+  if(WK_VIEW!=='int'||!WK.rows.length)return;
+  if(!(typeof _wkDirty==='function'&&_wkDirty()))return;
+  var ex=document.getElementById('wkExtras');
+  try{localStorage.setItem('wkTmpDraft',JSON.stringify({week:WK.week,rid:WK.editRid||0,title:WK.editTitle||'',extras:ex?ex.value:'',rows:WK.rows,ts:Date.now()}))}catch(e){}
+}
+function wkTmpClear(){try{localStorage.removeItem('wkTmpDraft')}catch(e){}}
+function wkStashEdit(){
+  if(!(typeof _wkDirty==='function'&&_wkDirty())||!WK.rows.length)return;
+  var ex=document.getElementById('wkExtras');
+  WK.pendingBackfill={week:WK.week,rid:WK.editRid||0,title:WK.editTitle||'',extras:ex?ex.value:'',rows:WK.rows};
+  WK.baseline=_wkSnap();                           // 已暂存 → 视为干净（页签切换不再弹确认）
+  wkTmpSave();
+}
+setInterval(wkTmpSave,15000);                      // 崩溃保护：脏状态定时落盘
+window.addEventListener('pagehide',wkTmpSave);
+window.addEventListener('beforeunload',wkTmpSave); // 关闭/刷新前临时保存（主动退出的保存提醒由页签切换 confirm 承担）
 function wkLoadPage(){
   // T-250j2：单页整合——填报 / 状态看板 / 待办 同屏，周数单选筛选统一作用于三区
   WK.asmSel={};   // T-250s：集成勾选态随装载重置
@@ -16709,7 +16746,10 @@ function wkLoadPage(){
     if(seq!==WK.seq)return;
     WK.info=info;
     /* T-263：撰写页不再自动关联历史内容——进入为空白编辑区；继续编辑草稿从周报历史点「编辑」回填 */
-    var pb=WK.pendingBackfill;WK.pendingBackfill=null;
+    /* T-267i8：暂存不在此清空——编辑会话跨页签往返持续恢复；仅保存/提交成功或显式丢弃时清除。
+       周数不一致的旧会话不恢复（防换周后串行） */
+    var pb=WK.pendingBackfill;
+    if(pb&&pb.week&&pb.week!==WK.week){WK.pendingBackfill=null;pb=null;}
     if(pb){WK.rows=pb.rows;WK.editRid=pb.rid;WK.editTitle=pb.title;}
     _wkMergeCardNames(info.items);                 // T-250u：链接名称兜底
     body.innerHTML=wkFillHtml(info);   // T-265：删除【我的周报待办】板块
@@ -16739,7 +16779,7 @@ function wxConfirm(title,msg,onOk,opts){
   var onKey=function(e){if(e.key==='Escape')close();};
   document.addEventListener('keydown',onKey);
   m.addEventListener('click',function(e){if(e.target===m)close();});
-  m.querySelector('[data-act=cancel]').onclick=close;
+  m.querySelector('[data-act=cancel]').onclick=function(){close();if(opts&&opts.onCancel)opts.onCancel();};   // T-267i8：支持取消回调
   m.querySelector('[data-act=ok]').onclick=function(){close();if(onOk)onOk();};
 }
 function wxPrompt(title,msg,onOk,opts){
@@ -17314,9 +17354,10 @@ function wkAsmRemove(acc){
 }
 function wkOpenCard(id){
   if(!id)return;
+  if(typeof wkStashEdit==='function')wkStashEdit();   // T-267i8：跳转前暂存编辑会话（返回撰写页自动恢复，不弹确认）
   switchPage('workbench');                     // 详情弹窗在工作台层级之上
   setTimeout(function(){ if(typeof openDetail==='function')openDetail(id); },150);
-  toast('已打开事项详情（周报草稿仍保留，点「周报撰写」页签可返回）');
+  toast('已打开事项详情（周报编辑内容已暂存，点「周报工作台」页签返回自动恢复）');
 }
 function wkAddRow(cat){wkPushHist();WK.rows.push({category:cat,board:'',item:'',progress:'',_grp:'m'});wkRefreshRows()}
 function wkDelRow(i){if(!WK.rows[i])return;wkPushHist();WK.rows.splice(i,1);wkRefreshRows()}
@@ -17485,6 +17526,7 @@ function wkSave(){
     .then(function(r){
       toast('已保存「'+_wkShortWeek(r.title||'')+'」（'+(r.status==='rejected'?'打回':'未提交')+'）');
       WK.baseline=_wkSnap();                         // T-263：保存成功即刷新脏检查基线（行集保留在内存）
+      WK.pendingBackfill=null;wkTmpClear();          // T-267i8：内容已落库 → 会话暂存与临时保存清除
       wkReload();
     })
     .catch(function(e){toast(e.message||'保存失败')})
@@ -17503,12 +17545,14 @@ function wkSubmit(){
         toast(r.resubmitted?'已重新提交（覆盖原内容，待上级审核）':(r.status==='archived'?'已提交并归档（链末）':'已提交，推送给上级审核'));
         WK.editRid=0;WK.editTitle='';                // 草稿已转正，退出编辑态
         WK.baseline=_wkSnap();
+        WK.pendingBackfill=null;wkTmpClear();        // T-267i8：已提交 → 会话暂存与临时保存清除
         wkReload();
         sgFinish();
       })
       .catch(function(e){
         toast((e.message||'提交失败')+'（内容已自动保存为草稿「'+_wkShortWeek(draftTitle||'')+'」，可从周报历史继续编辑）');
         WK.baseline=_wkSnap();
+        WK.pendingBackfill=null;wkTmpClear();        // T-267i8：内容已存为草稿 → 暂存清除
         wkReload();
         sgFinish();
       });
