@@ -1509,6 +1509,13 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-hrow .wk-remark-inline,.wk-hrow .wk-reject-inline{margin-right:14px}
 /* T-267i21：周数筛选条不换行不挤压——子项禁止收缩，超出横向滚动 */
 #wkWeekBar>*{flex:none}
+/* T-267i28：周数条风格统一——动作按钮同规格（同高同字号同圆角白底描边），
+   危险操作统一浅红描边，主操作蓝底；组标识降为无底色灰字小标签；退出编辑与 wk-btn 同规格 */
+#wkWeekBar .wk-btn,#wkWeekBar .wx-ghost{padding:3px 12px;font-size:12px;border-radius:var(--radius-sm);white-space:nowrap;line-height:1.5}
+#wkWeekBar .wx-ghost{border:1px solid var(--border);background:#fff;color:var(--text)}
+#wkWeekBar .wx-ghost:hover{background:#f0f5fd}
+#wkWeekBar .wk-btn.d{background:#fff;border-color:#ffccc7;color:#cf1322}
+#wkWeekBar .wk-badge{background:transparent;border:none;padding:0 2px;color:var(--text3);font-weight:600;font-size:11.5px}
 /* T-263c：周报集成卡下级备注（随周报上推，超长换行） */
 .wk-remark{font-size:12px;color:var(--text2);background:#f8faff;border:1px solid #dfe9f8;border-radius:6px;padding:4px 10px;margin:2px 0 4px 26px;white-space:pre-wrap;word-break:break-word;line-height:1.5}
 .wk-flowbox{border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg2,#fafbfd);padding:8px 12px;margin:6px 0 10px}
