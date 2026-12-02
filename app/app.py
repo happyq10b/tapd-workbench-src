@@ -11808,7 +11808,9 @@ def _wk_status_of(week, username, level=None):
 
 def _wk_reviewer_edge(rk, node_id):
     """T-261 角色隔离：候选人以其节点上的岗位 rk 计算链上审核边（而非其全局最高岗位）——
-    兼任多岗者按其在该节点的岗位定位审核人，避免跨角色串用。"""
+    兼任多岗者按其在该节点的岗位定位审核人，避免跨角色串用。
+    T-267i41：补齐 dept_head/center_clerk/gm 的边定义（与 _weekly_context 各层审核人口径一致），
+    否则中心级链路（部门长件→中心文书审）会被判无审核边。"""
     if rk == 'member':
         return _wk_appt_on(node_id, 'group_leader') or \
             _wk_find_reviewer(node_id, ['dept_clerk', 'dept_head', 'center_clerk', 'gm', 'center_head'])
@@ -11817,7 +11819,13 @@ def _wk_reviewer_edge(rk, node_id):
     if rk == 'dept_clerk':
         return _wk_appt_on(node_id, 'dept_head') or \
             _wk_find_reviewer(node_id, ['center_clerk', 'gm', 'center_head'])
-    return None
+    if rk == 'dept_head':
+        return _wk_find_reviewer(node_id, ['center_clerk', 'gm', 'center_head'])
+    if rk == 'center_clerk':
+        return _wk_find_reviewer(node_id, ['gm', 'center_head'])
+    if rk == 'gm':
+        return _wk_appt_on(node_id, 'center_head')
+    return None   # center_head 链末
 
 
 def _wk_children(username, ctx, week):
@@ -11879,22 +11887,26 @@ def _wk_children(username, ctx, week):
                 cands.append((r['account'], 'member', cctx['node_id'], cctx['node_name']))
         for acc, rk, cnid, cnn in cands:
             _add(acc, rk, cnid, cnn)
-    elif lv == 5:                   # 中心文书 → 各部门长
-        for r in dbq('''SELECT m.account AS account FROM org_appointments a
-                        JOIN team_members m ON m.id=a.member_id
-                        JOIN org_nodes n ON n.id=a.node_id
-                        WHERE n.parent_id=? AND n.node_type='dept' AND a.role_key='dept_head' ''', (nid,)):
-            _add(r['account'], 'dept_head', True)
+    elif lv == 5:                   # 中心文书 → 各部门长 + 无部门长部门的文书（其审核边=中心文书；
+                                    # T-267i41 隔离：自己兼任部门文书时同样第三人呈现；传真实节点供审核边判定）
+        for d in dbq("SELECT id, name FROM org_nodes WHERE parent_id=? AND node_type='dept'", (nid,)):
+            for r in dbq('''SELECT a.role_key AS role_key, m.account AS account, n.id AS node_id, n.name AS node_name
+                            FROM org_appointments a JOIN team_members m ON m.id=a.member_id
+                            JOIN org_nodes n ON n.id=a.node_id
+                            WHERE a.node_id=? AND a.role_key IN ('dept_head','dept_clerk')''', (d['id'],)):
+                _add(r['account'], r['role_key'], r['node_id'], r['node_name'])
     elif lv == 6:                   # 总经理 → 本中心的中心文书
-        for r in dbq('''SELECT m.account AS account FROM org_appointments a
-                        JOIN team_members m ON m.id=a.member_id
+        for r in dbq('''SELECT m.account AS account, n.id AS node_id, n.name AS node_name
+                        FROM org_appointments a JOIN team_members m ON m.id=a.member_id
+                        JOIN org_nodes n ON n.id=a.node_id
                         WHERE a.node_id=? AND a.role_key='center_clerk' ''', (nid,)):
-            _add(r['account'], 'center_clerk', True)
+            _add(r['account'], 'center_clerk', r['node_id'], r['node_name'])
     elif lv == 7:                   # 中心负责人 → 本中心的总经理
-        for r in dbq('''SELECT m.account AS account FROM org_appointments a
-                        JOIN team_members m ON m.id=a.member_id
+        for r in dbq('''SELECT m.account AS account, n.id AS node_id, n.name AS node_name
+                        FROM org_appointments a JOIN team_members m ON m.id=a.member_id
+                        JOIN org_nodes n ON n.id=a.node_id
                         WHERE a.node_id=? AND a.role_key='gm' ''', (nid,)):
-            _add(r['account'], 'gm', True)
+            _add(r['account'], 'gm', r['node_id'], r['node_name'])
     return out
 
 
