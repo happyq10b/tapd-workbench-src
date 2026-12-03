@@ -18024,14 +18024,16 @@ function wkPickToggle(i,on){
   var k=WK.pickSel.indexOf(r);
   if(on){
     if(k<0)WK.pickSel.push(r);              // 追加到末尾（记录勾选先后）
-    /* T-267i96：③ 追加勾选时，若该行**已带序号**（此前合并过），
-       先清除原有序号，再统一重新编号（序号与合并按钮状态保持一致）。 */
-    _wkRenumberPicked();
   }else if(k>=0){
     WK.pickSel.splice(k,1);                 // 取消勾选移除
-    /* T-267i96：取消勾选同样需要重新编号（剩余项序号连续、不错位） */
-    _wkRenumberPicked();
   }
+  /* T-267i103：勾选/取消后**必须重绘** —— 序号徽标（.wk-pick-no）由 _wkPickBox 渲染，
+     不重绘就只有原生 checkbox 变化、徽标永远不出现（用户 2026-12-03 报障）。
+     ⚠️ 不要在此调 _wkSyncEditing()：它会把**显示文本**（标题+进展拼接）当 progress 写回，
+        导致正文重复（「事项甲。事项甲。1. 事项甲…」）。点勾选本身已让 textarea 失焦，
+        其 onchange 早已触发，无需再同步。 */
+  _wkRenumberPicked();
+  wkRefreshRows();
 }
 /* ---------- T-267i96：序号剥离与统一重编号 ---------- */
 /* 合并行的正文是多行拼接（换行分隔），每行形如「N. 标题。进展」。
