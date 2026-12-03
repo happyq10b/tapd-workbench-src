@@ -1478,6 +1478,9 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-tab{padding:6px 16px;border:1px solid var(--border);border-radius:var(--radius-sm);background:#fff;color:var(--text2);font-size:13px;cursor:pointer}
 .wk-tab.on{background:var(--primary,#2563eb);border-color:var(--primary,#2563eb);color:#fff}
 .wk-badge{display:inline-block;padding:1px 8px;border-radius:8px;font-size:11px;background:#eef3fb;color:#2563eb;border:1px solid #c9dbf5}
+/* T-267i93：来源列多名字竖排——上下之间留 4px 空白，避免文字贴太近 */
+.wk-src-list{display:inline-flex;flex-direction:column;align-items:flex-start;gap:4px;vertical-align:top}
+.wk-src-list .wk-badge{white-space:nowrap}
 .wk-body{flex:1;overflow:auto;padding:16px 20px}
 .wk-sec{background:#fff;border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px;margin-bottom:14px}
 .wk-sec h4{font-size:13.5px;color:var(--text);margin-bottom:8px}
@@ -17833,7 +17836,10 @@ function wkRowsHtml(){
          手动选/删来源入口（wkPickSrc/wkDelSrcAt/＋/✕）已废除。 */
       var ids=String(r.src_card||'').split(';').filter(Boolean);
       var srcShow=_wkRowSrcNames(r);
-      var srcCell=srcShow.length?srcShow.map(function(nm){return '<span class="wk-badge">'+wkEsc(nm)+'</span>';}).join(' '):'<span style="color:var(--text3)">—</span>';
+      /* T-267i93：来源多个名字**竖排**并留出行间距（原来 join(' ') 只用一个空格 → 上下名字贴太近） */
+      var srcCell=srcShow.length
+        ? '<span class="wk-src-list">'+srcShow.map(function(nm){return '<span class="wk-badge">'+wkEsc(nm)+'</span>';}).join('')+'</span>'
+        : '<span style="color:var(--text3)">—</span>';
       var linkCell=ids.map(function(id,ii){
           var nm=wkCardName(id)||_wkDoneFirstTitle(r)||'';   // T-267i2：卡不可见时用行内事项名兜底；T-267i90：item 已清空 → 改从完成情况正文首句取
           return '<span class="wk-chip wk-linkchip" title="打开事项详情（工作台）"><span class="wk-lname wk-jump" style="font-size:11px" onclick="wkOpenCard(\''+wkEsc(id)+'\')">'+wkEsc(nm||'事项')+'</span><span class="wk-chipx" title="移除该链接" onclick="wkDelLinkAt('+e.i+','+ii+')">✕</span></span>';
@@ -17870,39 +17876,58 @@ function wkPickBtns(cat,picking){
 function wkDelPicked(){
   var cat=WK.pickCat;
   if(!cat){toast('请先点击类别后的【勾选】');return}
-  var sel=WK.rows.filter(function(r){return r.category===cat&&WK.pickSel.has(r);});
+  var sel=WK.rows.filter(function(r){return r.category===cat&&_wkPickHas(r);});
   if(!sel.length){toast('请先勾选要删除的事项');return}
   wkPushHist();
   WK.rows=WK.rows.filter(function(r){return sel.indexOf(r)<0;});
-  WK.pickCat='';WK.pickSel=new Set();
+  WK.pickCat='';WK.pickSel=[];        /* T-267i93：数组保序 */
   wkRefreshRows();
   toast('已删除 '+sel.length+' 条事项');
 }
 /* T-267i84：勾选框——只有「已填好」的行可勾选（板块/事项/进展任一有内容） */
+/* T-267i93：pickSel 保序数组；但历史遗留可能是 Set —— 统一用这两个辅助函数，兼容两种类型 */
+function _wkPickHas(r){
+  if(!WK.pickSel)return false;
+  return (typeof WK.pickSel.indexOf==='function') ? WK.pickSel.indexOf(r)>=0 : !!WK.pickSel.has(r);
+}
+function _wkPickList(){
+  if(!WK.pickSel)return [];
+  return (typeof WK.pickSel.forEach==='function') ? Array.prototype.slice.call(WK.pickSel) : [];
+}
 function _wkPickBox(r,i){
   var has=String(r.board||'').trim()||String(r.item||'').trim()||String(r.progress||'').trim();
   if(!has)return '<span class="wk-pick-off" title="该行尚未填写内容">—</span>';
-  return '<input type="checkbox" '+(WK.pickSel.has(r)?'checked':'')+' onchange="wkPickToggle('+i+',this.checked)" title="勾选此行参与合并">';
+  return '<input type="checkbox" '+(_wkPickHas(r)?'checked':'')+' onchange="wkPickToggle('+i+',this.checked)" title="勾选此行参与合并">';
 }
 /* T-267i84：进入勾选态（同一时刻只有一个类别处于勾选态） */
 function wkPickEnter(cat){
-  WK.pickCat=cat;WK.pickSel=new Set();
+  WK.pickCat=cat;WK.pickSel=[];        /* T-267i93：数组保序（合并按勾选先后排列） */
   wkRefreshRows();
 }
 function wkPickCancel(){
-  WK.pickCat='';WK.pickSel=new Set();
+  WK.pickCat='';WK.pickSel=[];        /* T-267i93：数组保序 */
   wkRefreshRows();
 }
 function wkPickToggle(i,on){
+  /* T-267i93：pickSel 改为数组保序——勾选先后即合并后的上下顺序 */
   var r=WK.rows[i];if(!r)return;
-  if(on)WK.pickSel.add(r);else WK.pickSel.delete(r);
+  if(!(typeof WK.pickSel.indexOf==='function'))WK.pickSel=[];   // 旧 Set 数据 → 转数组
+  var k=WK.pickSel.indexOf(r);
+  if(on){if(k<0)WK.pickSel.push(r);}       // 追加到末尾（记录勾选先后）
+  else if(k>=0)WK.pickSel.splice(k,1);     // 取消勾选移除
 }
 /* T-267i84：把勾选的多条事项合并为一条——板块/事项/进展按文本换行拼接，
    链接与来源分别追加合并（去重保留顺序），删除按钮随行只保留一个；合并后退出勾选态 */
 function wkMergeRows(){
   var cat=WK.pickCat;
   if(!cat)return;
-  var sel=WK.rows.filter(function(r){return r.category===cat&&WK.pickSel.has(r);});
+  /* T-267i93：**按勾选先后顺序**取行（pickSel 为保序数组），不是按表格原始顺序 */
+  var sel=[];
+  _wkPickList().forEach(function(r){
+    if(r&&r.category===cat&&sel.indexOf(r)<0)sel.push(r);
+  });
+  /* 兜底：pickSel 为空但有勾选标记时，按表格顺序取（不丢内容） */
+  if(!sel.length)sel=WK.rows.filter(function(r){return r.category===cat&&_wkPickHas(r);});
   if(sel.length<2){toast('请至少勾选两条事项再合并');return}
   wkPushHist();
   var uniq=function(arr){var o=[];arr.forEach(function(v){v=String(v||'').trim();if(v&&o.indexOf(v)<0)o.push(v);});return o;};
@@ -17919,7 +17944,10 @@ function wkMergeRows(){
     /* T-267i90：合并行的完成情况 = 各行**完整正文**（含标题）逐行换行拼接；
        item 清空（原标题已在正文里）→ 显示不再出现「所有标题在前、所有进展在后」 */
     item:'',
-    progress:sel.map(function(r){return _wkDoneText(r).trim();}).join('\n'),
+    /* T-267i93：**仅「完成情况」列**追加序号【1. 】【2. 】…（按勾选先后），
+       序号是**普通文本**——写入 progress，用户可像编辑正文一样修改；
+       板块/链接/来源等其他字段不追加序号。 */
+    progress:sel.map(function(r,i){return (i+1)+'. '+_wkDoneText(r).trim();}).join('\n'),
     src_card:cards.join(';'),
     src_name:names.join(';'),
     _grp:'mg'                                   // 合并行：来源按存储展示，不随链接改写
@@ -17931,8 +17959,15 @@ function wkMergeRows(){
     out.push(r);
   });
   WK.rows=out;
-  WK.pickCat='';WK.pickSel=new Set();
+  WK.pickCat='';WK.pickSel=[];        /* T-267i93：数组保序 */
   wkRefreshRows();
+  /* T-267i93：序号会额外占字数 → 合并后若因此超出完成情况列上限，
+     立即提示（否则用户合并完到保存时才被拦，白忙一场）。仍保留可保存前再校验。 */
+  var _bad=_wkCheckLen();
+  if(_bad.length){
+    wxAlert('合并后字数超限', _bad.join('；') + '；请精简后再保存');
+    return;
+  }
   toast('已把 '+sel.length+' 条事项合并为 1 条');
 }
 /* T-267i84：行来源名（显示口径统一）——集成行=下级归属；合并行=存储来源；其余=链接事项负责人 */
@@ -18612,14 +18647,14 @@ function wkUndo(){
   if(!WK_HIST.undo.length){toast('没有可撤回的操作');return}
   WK_HIST.redo.push(wkSnap());
   WK.rows=JSON.parse(WK_HIST.undo.pop());
-  WK.pickCat='';WK.pickSel=new Set();      // T-267i84：行对象被替换 → 退出勾选态
+  WK.pickCat='';WK.pickSel=[];            // T-267i84/i93：行对象被替换 → 退出勾选态（数组保序）
   wkRefreshRows();wkHistBtns();
 }
 function wkRedo(){
   if(!WK_HIST.redo.length){toast('没有可前进的操作');return}
   WK_HIST.undo.push(wkSnap());
   WK.rows=JSON.parse(WK_HIST.redo.pop());
-  WK.pickCat='';WK.pickSel=new Set();      // T-267i84：行对象被替换 → 退出勾选态
+  WK.pickCat='';WK.pickSel=[];            // T-267i84/i93：行对象被替换 → 退出勾选态（数组保序）
   wkRefreshRows();wkHistBtns();
 }
 function wkHistBtns(){
