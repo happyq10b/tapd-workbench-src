@@ -17077,6 +17077,8 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
       +(info.ctx.role_key==='center_clerk'?'<button class="wk-btn" onclick="wkArchiveWeek()" title="一键归档本周全部周报（归档后全链路只读）">一键归档</button>':'')
       +'</span></div>';
     h+=wkEditBanner(info);
+    /* T-267i78：补回上级分支的编辑表格容器（i48 改备注块时误删 → 上级视图只剩备注、无表格） */
+    h+='<div id="wkRows">'+wkRowsHtml()+'</div>';
     /* T-267i48：备注块仅在表格有数据时显示（空态隐藏）——wkRefreshRows 随行数联动 */
     h+='<div id="wkExtrasWrap" style="margin-top:8px;display:'+(WK.rows.length?'':'none')+'"><b style="font-size:12.5px">备注</b><textarea id="wkExtras" class="wk-tbl" style="width:100%;min-height:56px;border:1px solid var(--border);margin-top:4px" placeholder="可填写补充说明 / 风险协调等（随周报上推，展示在上级的周报集成卡）"></textarea></div>';
   }else{
