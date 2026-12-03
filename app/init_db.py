@@ -455,6 +455,23 @@ CREATE TABLE IF NOT EXISTS app_settings (
     key    TEXT PRIMARY KEY,
     value  TEXT NOT NULL DEFAULT ''
 );
+-- T-267i92：周报周级流程（发布 / 整合 / 归档 三环节骨架）
+-- 审核链本身在 weekly_reports（行级 status），本表只承载**周级**的三个后续环节：
+--   publish  发布（对外正式发布）
+--   integrate 整合（汇总整合）
+--   archive  归档（整周封存只读，复用 weekly_archive 标记）
+-- 权限：仅中心文书（center_clerk）可写；其余角色只读。
+CREATE TABLE IF NOT EXISTS weekly_week_flow (
+    week        TEXT NOT NULL,
+    step        TEXT NOT NULL,              -- 'publish' / 'integrate' / 'archive'
+    status      TEXT NOT NULL DEFAULT 'pending',  -- pending 待办 / doing 进行中 / done 已完成
+    done_by     TEXT NOT NULL DEFAULT '',
+    done_at     TEXT NOT NULL DEFAULT '',
+    remark      TEXT NOT NULL DEFAULT '',
+    updated_at  TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    PRIMARY KEY (week, step)
+);
+
 -- T-267i91：文本字段字数限制配置（超管统一配置，存库全局生效）
 -- field_key 与 app/text_limits.py 的 TEXT_FIELD_DEFS 一致
 -- max_len=0 表示无限制；min_len=0 表示无下限

@@ -11584,9 +11584,14 @@ def static_asset(filename: str):
 # 不回写 cards / card_week_progress / board_columns。
 # 上推链：组员→组长→部门文书→部门长→中心文书→总经理→中心负责人。
 
+# T-267i92：审核链 5 级 —— 组员→组长→部门文书→部门长→中心文书（**中心文书=链末最后处理人**）。
+#   原 7 级（含 gm 总经理 / center_head 中心负责人）按用户口径移出周报链。
+#   存量数据仅到 level 2，无 level≥5 存量 → 无需迁移。
+#   后续【发布 / 整合 / 归档】是三个**独立能力**（不同于此审核流程），仅中心文书有编辑权力。
 _WEEKLY_LEVELS = [(1, 'member', '组员'), (2, 'group_leader', '组长'), (3, 'dept_clerk', '部门文书'),
-                  (4, 'dept_head', '部门长'), (5, 'center_clerk', '中心文书'), (6, 'gm', '总经理'),
-                  (7, 'center_head', '中心负责人')]
+                  (4, 'dept_head', '部门长'), (5, 'center_clerk', '中心文书')]
+_WEEKLY_CHAIN_LAST = 'center_clerk'   # T-267i92：链末（最后处理人）
+_WEEKLY_CHAIN_LAST_LV = 5
 _WEEKLY_LVL = {rk: lv for lv, rk, _nm in _WEEKLY_LEVELS}
 _WEEKLY_ROLE_NAME = {rk: nm for _lv, rk, nm in _WEEKLY_LEVELS}
 _WEEK_OK_RE = re.compile(r'^\d{4}年第\d{1,2}周$')
@@ -11732,22 +11737,19 @@ def _weekly_context(username, role_pick=''):
     if not best:
         return None
     nid, lv = best['node_id'], best['level']
+    # T-267i92：链 5 级 —— 组员→组长→部门文书→部门长→中心文书（中心文书=链末）
     if lv == 1:      # 组员 → 组长（无组长则沿链上溯）
         reviewer = _wk_appt_on(nid, 'group_leader') or \
-            _wk_find_reviewer(nid, ['dept_clerk', 'dept_head', 'center_clerk', 'gm', 'center_head'])
-    elif lv == 2:    # 组长 → 部门文书 → 部门长 → …
-        reviewer = _wk_find_reviewer(nid, ['dept_clerk', 'dept_head', 'center_clerk', 'gm', 'center_head'])
-    elif lv == 3:    # 部门文书 → 部门长 → …
+            _wk_find_reviewer(nid, ['dept_clerk', 'dept_head', 'center_clerk'])
+    elif lv == 2:    # 组长 → 部门文书 → 部门长 → 中心文书
+        reviewer = _wk_find_reviewer(nid, ['dept_clerk', 'dept_head', 'center_clerk'])
+    elif lv == 3:    # 部门文书 → 部门长 → 中心文书
         reviewer = _wk_appt_on(nid, 'dept_head') or \
-            _wk_find_reviewer(nid, ['center_clerk', 'gm', 'center_head'])
-    elif lv == 4:    # 部门长 → 中心文书 → 总经理 → …
-        reviewer = _wk_find_reviewer(nid, ['center_clerk', 'gm', 'center_head'])
-    elif lv == 5:    # 中心文书 → 总经理 → 中心负责人
-        reviewer = _wk_find_reviewer(nid, ['gm', 'center_head'])
-    elif lv == 6:    # 总经理 → 中心负责人
-        reviewer = _wk_find_reviewer(nid, ['center_head'])
+            _wk_find_reviewer(nid, ['center_clerk'])
+    elif lv == 4:    # 部门长 → 中心文书
+        reviewer = _wk_find_reviewer(nid, ['center_clerk'])
     else:
-        reviewer = None
+        reviewer = None   # 中心文书 = 链末（最后处理人）
     if reviewer:
         reviewer['role_name'] = _WEEKLY_ROLE_NAME.get(reviewer['role_key'], '')
     best['reviewer'] = reviewer
@@ -11871,21 +11873,18 @@ def _wk_reviewer_edge(rk, node_id):
     兼任多岗者按其在该节点的岗位定位审核人，避免跨角色串用。
     T-267i41：补齐 dept_head/center_clerk/gm 的边定义（与 _weekly_context 各层审核人口径一致），
     否则中心级链路（部门长件→中心文书审）会被判无审核边。"""
+    # T-267i92：链 5 级（gm/center_head 已移出周报链）
     if rk == 'member':
         return _wk_appt_on(node_id, 'group_leader') or \
-            _wk_find_reviewer(node_id, ['dept_clerk', 'dept_head', 'center_clerk', 'gm', 'center_head'])
+            _wk_find_reviewer(node_id, ['dept_clerk', 'dept_head', 'center_clerk'])
     if rk == 'group_leader':
-        return _wk_find_reviewer(node_id, ['dept_clerk', 'dept_head', 'center_clerk', 'gm', 'center_head'])
+        return _wk_find_reviewer(node_id, ['dept_clerk', 'dept_head', 'center_clerk'])
     if rk == 'dept_clerk':
         return _wk_appt_on(node_id, 'dept_head') or \
-            _wk_find_reviewer(node_id, ['center_clerk', 'gm', 'center_head'])
+            _wk_find_reviewer(node_id, ['center_clerk'])
     if rk == 'dept_head':
-        return _wk_find_reviewer(node_id, ['center_clerk', 'gm', 'center_head'])
-    if rk == 'center_clerk':
-        return _wk_find_reviewer(node_id, ['gm', 'center_head'])
-    if rk == 'gm':
-        return _wk_appt_on(node_id, 'center_head')
-    return None   # center_head 链末
+        return _wk_find_reviewer(node_id, ['center_clerk'])
+    return None   # center_clerk 链末（中心文书=最后处理人）
 
 
 def _wk_children(username, ctx, week):
@@ -11957,18 +11956,7 @@ def _wk_children(username, ctx, week):
                             JOIN org_nodes n ON n.id=a.node_id
                             WHERE a.node_id=? AND a.role_key IN ('dept_head','dept_clerk')''', (d['id'],)):
                 _add(r['account'], r['role_key'], r['node_id'], r['node_name'])
-    elif lv == 6:                   # 总经理 → 本中心的中心文书
-        for r in dbq('''SELECT m.account AS account, n.id AS node_id, n.name AS node_name
-                        FROM org_appointments a JOIN team_members m ON m.id=a.member_id
-                        JOIN org_nodes n ON n.id=a.node_id
-                        WHERE a.node_id=? AND a.role_key='center_clerk' ''', (nid,)):
-            _add(r['account'], 'center_clerk', r['node_id'], r['node_name'])
-    elif lv == 7:                   # 中心负责人 → 本中心的总经理
-        for r in dbq('''SELECT m.account AS account, n.id AS node_id, n.name AS node_name
-                        FROM org_appointments a JOIN team_members m ON m.id=a.member_id
-                        JOIN org_nodes n ON n.id=a.node_id
-                        WHERE a.node_id=? AND a.role_key='gm' ''', (nid,)):
-            _add(r['account'], 'gm', r['node_id'], r['node_name'])
+    # T-267i92：链 5 级 —— 中心文书(5) 已是链末，无更上级下级分支
     return out
 
 
@@ -12178,7 +12166,7 @@ def weekly_link_cards(names: str = '', role: str = '', week: str = '', username:
         rk, nid = ctx['role_key'], ctx['node_id']
         if rk == 'group_leader':
             nodes = {nid}
-        elif rk in ('dept_clerk', 'dept_head', 'center_clerk', 'gm', 'center_head'):
+        elif rk in ('dept_clerk', 'dept_head', 'center_clerk'):
             nodes = _org_node_descendants(nid) | {nid}
         else:                                   # member 及未知岗位 → 仅本人
             nodes = set()
@@ -12292,7 +12280,9 @@ def weekly_submit(req: WeeklySaveReq, username: str = Depends(require_auth), req
         dlevel = src_row['level']
     else:
         dlevel = ctx['level']
-    status = 'archived' if ctx['level'] >= 7 else 'submitted'
+    # T-267i92：链末（中心文书）提交 → 'submitted'，**不再自动 archived**——
+    #   归档是独立环节，只能由中心文书显式触发（骨架见 weekly_week_flow）。
+    status = 'submitted'
     eff = _wk_validate_content(req.content)   # T-265 必填校验
     off = _wk_official_of(week, username, dlevel)
     if off and off['status'] in ('reviewed', 'archived'):
@@ -12445,7 +12435,7 @@ def weekly_remind(req: WeeklyRemindReq, username: str = Depends(require_auth), r
     return {'ok': True, 'sent': sent, 'skipped': skipped}
 
 
-_WK_CHAIN_ORDER = ['member', 'group_leader', 'dept_clerk', 'dept_head', 'center_clerk', 'gm', 'center_head']
+_WK_CHAIN_ORDER = ['member', 'group_leader', 'dept_clerk', 'dept_head', 'center_clerk']   # T-267i92：5 级链（中心文书=链末）
 
 
 @app.get('/api/weekly/history')
@@ -12556,6 +12546,108 @@ def weekly_draft_delete(req: WeeklyRowDeleteReq, username: str = Depends(require
 class WeeklyArchiveReq(BaseModel):
     week: str = ''
     role: str = ''
+
+
+# ==================== T-267i92：周级流程（发布 / 整合 / 归档）骨架 ====================
+# 用户口径（2026-12-03）：
+#   · 审核链 = 组员→组长→部门文书→部门长→中心文书（中心文书=最后处理人）
+#   · 【发布】【整合】【归档】是三个**独立能力**（不同于前面的审核流程），
+#     **仅中心文书有编辑权力**；本轮只布流程骨架，业务动作后续单独制作。
+#   · 三环节的顺序语义：发布 → 整合 → 归档（周级推进）。
+
+WK_FLOW_STEPS = ['publish', 'integrate', 'archive']   # 环节顺序
+WK_FLOW_STEP_NAME = {'publish': '发布', 'integrate': '整合', 'archive': '归档'}
+
+
+def _wk_flow_map(week):
+    """取某周三环节状态（缺失的补 pending）。"""
+    out = {}
+    for st in dbq('SELECT step, status, done_by, done_at, remark, updated_at FROM weekly_week_flow WHERE week=?', (week,)):
+        out[st['step']] = dict(st)
+    res = []
+    for i, st in enumerate(WK_FLOW_STEPS, 1):
+        r = out.get(st, {})
+        res.append({
+            'step': st, 'name': WK_FLOW_STEP_NAME.get(st, st), 'order': i,
+            'status': r.get('status', 'pending'),
+            'done_by': r.get('done_by', ''), 'done_at': r.get('done_at', ''),
+            'remark': r.get('remark', ''), 'updated_at': r.get('updated_at', ''),
+        })
+    return res
+
+
+def _wk_flow_archived(week):
+    """归档环节是否已完成（复用 weekly_archive 周级标记）。"""
+    return bool(dbq('SELECT week FROM weekly_archive WHERE week=?', (week,)))
+
+
+@app.get('/api/weekly/flow')
+def weekly_flow(week: str = '', role: str = '', username: str = Depends(require_auth)):
+    """取某周的三环节（发布/整合/归档）状态——所有登录用户可读。
+    T-267i92：骨架期只提供状态与留痕，业务动作后续按用户配置单独制作。"""
+    week = _wk_norm_week(week or _wk_default_week())
+    ctx = _weekly_context(username, role)
+    steps = _wk_flow_map(week)
+    # 归档环节状态与 weekly_archive 标记保持一致（归档是整周只读的最终态）
+    if _wk_flow_archived(week):
+        for st in steps:
+            if st['step'] == 'archive' and st['status'] != 'done':
+                st['status'] = 'done'
+    can_edit = bool(ctx and ctx['role_key'] == 'center_clerk')
+    return {'week': week, 'steps': steps, 'can_edit': can_edit,
+            'archived': _wk_flow_archived(week)}
+
+
+class WeeklyFlowActionReq(BaseModel):
+    week: str = ''
+    step: str = ''            # publish / integrate / archive
+    role: str = ''
+    remark: str = ''
+
+
+@app.post('/api/weekly/flow/action')
+def weekly_flow_action(req: WeeklyFlowActionReq, username: str = Depends(require_auth), request: Request = None):
+    """推进某一周的流程环节——**仅中心文书**可写（用户口径：仅文书有编辑权力）。
+
+    T-267i92 骨架期语义：
+      · publish  发布：登记留痕（对外正式发布的具体规则待用户配置）
+      · integrate 整合：登记留痕（整合的具体规则待用户配置）
+      · archive  归档：**沿用既有【一键归档】**（整周封存只读，weekly_archive 标记）
+    环节顺序：发布 → 整合 → 归档；前一环节未完成时不允许跳过后一环节。"""
+    week = _wk_norm_week(req.week or _wk_default_week())
+    ctx = _weekly_context(username, req.role)
+    if not ctx or ctx['role_key'] != 'center_clerk':
+        raise HTTPException(403, '仅中心文书可推进周报流程（发布/整合/归档）')
+    step = (req.step or '').strip()
+    if step not in WK_FLOW_STEPS:
+        raise HTTPException(400, '未知的流程环节：%s' % step)
+    if _wk_flow_archived(week):
+        raise HTTPException(409, '该周已归档，流程不可再推进')
+    steps = {s['step']: s for s in _wk_flow_map(week)}
+    # 顺序校验：前序环节必须已完成
+    idx = WK_FLOW_STEPS.index(step)
+    for prev in WK_FLOW_STEPS[:idx]:
+        if steps.get(prev, {}).get('status') != 'done':
+            raise HTTPException(400, '请先完成【%s】环节' % WK_FLOW_STEP_NAME.get(prev, prev))
+    if step == 'archive':
+        # 归档沿用既有逻辑（整周只读）
+        dbe('INSERT OR REPLACE INTO weekly_archive (week, archived_at, archived_by) VALUES (?,?,?)',
+            (week, _wk_now(), username))
+        dbe("UPDATE weekly_reports SET status='archived', updated_at=? WHERE week=? AND status IN ('submitted','reviewed')",
+            (_wk_now(), week))
+        audit_log(username, client_ip(request), 'weekly_archive', week, '流程环节：归档（整周封存）')
+    else:
+        # 发布 / 整合：骨架期仅登记状态与留痕（具体规则待用户配置后实现）
+        dbe('''INSERT INTO weekly_week_flow (week, step, status, done_by, done_at, remark, updated_at)
+               VALUES (?,?,'done',?,?,?,datetime('now','localtime'))
+               ON CONFLICT(week, step) DO UPDATE SET
+                 status='done', done_by=excluded.done_by, done_at=excluded.done_at,
+                 remark=excluded.remark, updated_at=excluded.updated_at''',
+            (week, step, username, _wk_now(), (req.remark or '')[:500]))
+        audit_log(username, client_ip(request), 'weekly_flow_' + step, week,
+                  '流程环节：%s（骨架登记）' % WK_FLOW_STEP_NAME.get(step, step))
+    return {'ok': True, 'week': week, 'steps': _wk_flow_map(week),
+            'archived': _wk_flow_archived(week)}
 
 
 @app.post('/api/weekly/archive')
