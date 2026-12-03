@@ -1491,7 +1491,7 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-tbl td{padding:4px 6px;border:1px solid var(--border);word-break:break-word;vertical-align:middle}
 .wk-tbl input{width:100%;border:1px solid transparent;background:transparent;padding:4px 6px;font-size:12.5px;color:var(--text);border-radius:4px}
 .wk-tbl input:focus{border-color:#9db8e8;background:#fff;outline:none}
-.wk-tbl textarea{width:100%;border:1px solid transparent;background:transparent;padding:4px 6px;font-size:12.5px;color:var(--text);border-radius:4px;min-height:34px;resize:vertical;font-family:inherit}
+.wk-tbl textarea{width:100%;border:1px solid transparent;background:transparent;padding:4px 6px;font-size:12.5px;color:var(--text);border-radius:4px;min-height:48px;resize:vertical;font-family:inherit}
 .wk-tbl textarea:focus{border-color:#9db8e8;background:#fff;outline:none}
 /* T-262：周报历史查看内容表 —— 固定布局 + 列宽拖拽手柄（用户自调列宽，localStorage 持久化） */
 .wk-tbl.colrs{table-layout:fixed}
@@ -1522,7 +1522,7 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 /* T-267i17：历史列表行栅格对齐——固定列轨（标题/状态/时间/备注/操作），徽标列定宽居中，
    备注与右侧操作按钮之间留距；本人行与下级行各一套列轨 */
 /* T-267i59：两组行统一栅格模板——下级提交与我的提交同列对齐（own 行角色列放占位 span） */
-.wk-child.wk-hrow{display:grid;grid-template-columns:112px 64px 78px 90px 142px minmax(0,1fr) auto;gap:12px;align-items:center}   /* T-267i18/i67/i70：标题列缩到贴合最长标题；职位列78px容五字徽标，与【我】行同口径 */
+.wk-child.wk-hrow{display:grid;grid-template-columns:112px 64px 78px 90px 142px 320px minmax(0,1fr) auto;gap:12px;align-items:center}   /* T-267i79：备注/意见列定宽320px不撑满；新增弹性空列吸收余量，操作按钮保持右对齐且整体不超过按钮区 */   /* T-267i18/i67/i70：标题列缩到贴合最长标题；职位列78px容五字徽标，与【我】行同口径 */
 .wk-child.wk-hrow>.hk-c{margin-left:12px}   /* T-267i70：下级行职位与状态徽标间距同步放宽 */
 .wk-hrow .hk-t{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wk-hrow .hk-c{display:inline-flex;justify-content:center}
@@ -17150,9 +17150,9 @@ function wkRowsHtml(){
           return '<span class="wk-chip wk-linkchip" title="打开事项详情（工作台）"><span class="wk-lname wk-jump" style="font-size:11px" onclick="wkOpenCard(\''+wkEsc(id)+'\')">'+wkEsc(nm||'事项')+'</span><span class="wk-chipx" title="移除该链接" onclick="wkDelLinkAt('+e.i+','+ii+')">✕</span></span>';
         }).join(' ')
         +'<span class="wk-chipadd" title="勾选事项链接（可多选）" onclick="wkPickLink('+e.i+')">＋</span>';
-      h+='<tr><td><textarea onchange="wkSetField('+e.i+',\'board\',this.value)" oninput="this.style.height=\'auto\';this.style.height=Math.min(Math.max(this.scrollHeight,34),400)+\'px\'">'+wkEsc(r.board)+'</textarea></td>'
-        +'<td><textarea onchange="wkSetField('+e.i+',\'item\',this.value)" oninput="this.style.height=\'auto\';this.style.height=Math.min(Math.max(this.scrollHeight,34),400)+\'px\'">'+wkEsc(r.item)+'</textarea></td>'
-        +'<td><textarea onchange="wkSetField('+e.i+',\'progress\',this.value)" oninput="this.style.height=\'auto\';this.style.height=Math.min(Math.max(this.scrollHeight,34),400)+\'px\'">'+wkEsc(r.progress)+'</textarea></td>'
+      h+='<tr><td><textarea onchange="wkSetField('+e.i+',\'board\',this.value)" oninput="this.style.height=\'auto\';this.style.height=Math.min(Math.max(this.scrollHeight+4,48),400)+\'px\'">'+wkEsc(r.board)+'</textarea></td>'
+        +'<td><textarea onchange="wkSetField('+e.i+',\'item\',this.value)" oninput="this.style.height=\'auto\';this.style.height=Math.min(Math.max(this.scrollHeight+4,48),400)+\'px\'">'+wkEsc(r.item)+'</textarea></td>'
+        +'<td><textarea onchange="wkSetField('+e.i+',\'progress\',this.value)" oninput="this.style.height=\'auto\';this.style.height=Math.min(Math.max(this.scrollHeight+4,48),400)+\'px\'">'+wkEsc(r.progress)+'</textarea></td>'
         +'<td>'+linkCell+'</td>'
         +'<td>'+srcCell+'</td>'
         +'<td><span class="wk-rowdel" title="删除此行（可撤回）" onclick="wkDelRow('+e.i+')">✕</span></td></tr>';
@@ -17582,7 +17582,7 @@ function wkApplyColW(){
 function _wkAutoGrow(){
   [].slice.call(document.querySelectorAll('#wkRows textarea')).forEach(function(t){
     t.style.height='auto';
-    t.style.height=Math.min(Math.max(t.scrollHeight,34),400)+'px';
+    t.style.height=Math.min(Math.max(t.scrollHeight+4,48),400)+'px';
   });
 }
 function wkRefreshRows(){var el=document.getElementById('wkRows');if(el)el.innerHTML=wkRowsHtml();wkApplyColW();_wkAutoGrow();_wkSrcFilterLabel();if(typeof wkEditBadgeRefresh==='function')wkEditBadgeRefresh();var exw=document.getElementById('wkExtrasWrap');if(exw)exw.style.display=WK.rows.length?'':'none'}   // T-267i25/i48：行变更同步编辑标识与备注块显隐
@@ -18106,6 +18106,7 @@ function wkHistRender(){
         +'<span class="hk-c" style="font-size:12px;color:var(--text2)">'+wkEsc(_hkFlowNode(x))+'</span>'   /* T-267i67：当前节点 */
         +'<span class="wk-hint">提交：'+wkEsc((x.submitted_at||'—').slice(0,16))+'</span>'
         +_hkRemarkHtml(x)
+        +'<span></span>'   /* T-267i79：弹性空列（备注限宽后吸收余量，操作按钮仍右对齐） */
         +'<span class="hk-acts">'
         +(!arch&&x.status==='submitted'?'<button class="wk-btn p" onclick="hkToggleView(\''+gid+'\',function(){return hkChildView(\''+gid+'\','+x.id+')})" title="查看内容并审核（通过/打回）">审核</button>'
           :'<button class="wx-ghost" onclick="hkToggleView(\''+gid+'\',function(){return hkChildView(\''+gid+'\','+x.id+')})">查看内容</button>')
@@ -18125,6 +18126,7 @@ function wkHistRender(){
         +'<span class="hk-c" style="font-size:12px;color:var(--text2)">'+wkEsc(_hkFlowNode(x))+'</span>'   /* T-267i67：当前节点 */
         +'<span class="wk-hint">更新：'+wkEsc((x.updated_at||'—').slice(0,16))+'</span>'
         +_hkRemarkHtml(x)
+        +'<span></span>'   /* T-267i79：弹性空列（备注限宽后吸收余量，操作按钮仍右对齐） */
         +'<span class="hk-acts">'
         +(canEdit?'<button class="wk-btn p" onclick="wkEditDraft('+x.id+')" title="回填到周报撰写页继续编辑">编辑</button>':'')
         +'<button class="wx-ghost" onclick="hkToggleView(\''+gid+'\',function(){return hkOwnView(\''+gid+'\','+x.id+')})">查看内容</button>'
