@@ -17715,7 +17715,8 @@ function wkSetField(i,f,v){
 }
 /* T-263d：撰写页表格列宽（策略与历史页一致：进入先按内容自适应，拖拽后按内容签名持久化） */
 function wkApplyColW(){
-  [].slice.call(document.querySelectorAll('#wkRows table[data-wkcat]')).forEach(function(t){
+  var tbls=[].slice.call(document.querySelectorAll('#wkRows table[data-wkcat]'));
+  tbls.forEach(function(t){
     /* T-267i84：勾选态时行首多一列 → 弹性列（每周进展）位置右移，按 data-fld 动态定位 */
     var ths=[].slice.call(t.querySelectorAll('tr:first-child th'));
     var fi=2;
@@ -17723,6 +17724,99 @@ function wkApplyColW(){
     hkColSetup(t,fi,true);
   });
   if(typeof _colwCommit==='function')_colwCommit();   // T-267f2：全部类别表测算完成后统一提交
+  /* T-267i86：固定像素列宽之和可能超出容器（全局记忆/用户拖拽所致）→ 表格撑破界面。
+     勾选态多一列只是把总宽推过临界的那一下。收敛：总宽保持=容器宽，超出部分压缩其他列。 */
+  _wkColWFit(tbls);
+}
+/* ---------- T-267i86：表格总宽收敛（表格列宽组件的其他逻辑不动） ---------- */
+/* 容器可用宽（表格外层块宽；表格溢出时 clientWidth 仍是父级宽度，可作预算基准） */
+function _wkTableAvail(t){
+  var host=t.parentNode;
+  if(!host)return 0;
+  return host.clientWidth||host.offsetWidth||0;
+}
+/* 固定列宽之和（无显式宽度的弹性列不计——它吸收剩余空间） */
+function _wkFixedSum(t){
+  var sum=0;
+  [].slice.call(t.querySelectorAll('tr:first-child th')).forEach(function(th){
+    var w=parseFloat(th.style.width)||0;
+    if(w)sum+=w;
+  });
+  return sum;
+}
+/* ① 压缩：固定列之和超出容器 → 等比压缩固定列（弹性列=每周进展最后让位），保底 46px。
+   比例压缩保留各列相对关系（用户拖过的列按同比例让位，不做单列特殊处理）。 */
+function _wkColWSqueeze(t,over){
+  var fixed=[],flexTh=null;
+  [].slice.call(t.querySelectorAll('tr:first-child th')).forEach(function(th){
+    var w=parseFloat(th.style.width)||0;
+    if(!w)return;
+    if(th.getAttribute('data-fld')==='progress'){flexTh=th;return;}   // 弹性列优先让位
+    fixed.push({th:th,w:w});
+  });
+  var fs=0;fixed.forEach(function(f){fs+=f.w;});
+  if(fs>0){
+    var take=Math.min(over,fs);
+    var k=take/fs;
+    fixed.forEach(function(f){f.th.style.width=Math.max(46,Math.round(f.w*(1-k)))+'px';});
+  }
+  /* 固定列压到保底仍超出 → 再压弹性列（用户拖过它时也一并让位，保证不溢出） */
+  var rest=_wkFixedSum(t)-_wkTableAvail(t);
+  if(rest>0&&flexTh){
+    var fw=parseFloat(flexTh.style.width)||0;
+    if(fw)flexTh.style.width=Math.max(46,fw-rest)+'px';
+  }
+}
+/* ② 自适应：压缩后按新预算再测一次内容宽度（复用 hkColSetup 测量口径）——
+   内容放得下的列收窄到内容宽度，多出的空间自动还给弹性列（每周进展）；
+   收窄后若仍超出，则再压弹性列一次，保证总宽=容器宽。
+   注：只收窄不放大——放大会再次超出预算，且会覆盖用户手动拖拽的宽度。 */
+function _wkColWRefit(t){
+  var avail=_wkTableAvail(t);
+  if(!avail)return;
+  var ths=[].slice.call(t.querySelectorAll('tr:first-child th'));
+  var flexIdx=-1;
+  for(var i=0;i<ths.length;i++){if(ths[i].getAttribute('data-fld')==='progress'){flexIdx=i;break;}}
+  if(flexIdx<0)return;
+  var rows=[].slice.call(t.querySelectorAll('tr')).filter(function(tr){return !tr.querySelector('th');});
+  var sum=0;
+  ths.forEach(function(th,i){
+    if(i===flexIdx)return;
+    var cur=parseFloat(th.style.width)||0;
+    if(!cur)return;
+    if(th.classList.contains('wk-pick-th')){sum+=cur;return;}       // 勾选列固定 28px
+    /* 内容所需宽度（与 hkColSetup 同口径：取单元格内容最大值 + 表头宽 + 24 内边距） */
+    var mx=0;
+    rows.forEach(function(tr){
+      var td=tr.children[i];
+      if(!td||td.colSpan>1)return;
+      var inp=td.querySelector('input,textarea');
+      var txt=inp?String(inp.value):(td.textContent||'').replace(/\s+/g,' ').trim();
+      var w=_hkMeasure(txt);
+      if(w>mx)mx=w;
+    });
+    var hw=_hkMeasure((th.textContent||'').trim(),'bold 12.5px "Microsoft YaHei",system-ui,sans-serif');
+    var need=Math.min(Math.max(Math.ceil(Math.max(mx,hw))+24,56),460);
+    var want=Math.min(cur,need);                                    // 只收窄不放大
+    th.style.width=want+'px';
+    sum+=want;
+  });
+  /* 收窄后仍超出 → 再压弹性列一次 */
+  var rest=sum-avail;
+  if(rest>0){
+    var fw=parseFloat(ths[flexIdx].style.width)||0;
+    if(fw)ths[flexIdx].style.width=Math.max(46,fw-rest)+'px';
+  }
+}
+/* 收敛总入口：先压缩（保持总宽=容器宽）→ 再执行一次自适应 */
+function _wkColWFit(tbls){
+  tbls.forEach(function(t){
+    var avail=_wkTableAvail(t);
+    if(!avail)return;
+    var over=_wkFixedSum(t)-avail;
+    if(over>0)_wkColWSqueeze(t,over);
+  });
+  tbls.forEach(function(t){_wkColWRefit(t);});
 }
 /* T-265k：textarea 按内容自动增高（渲染后与输入时），上限 400px 防极端炸高 */
 function _wkAutoGrow(){
