@@ -455,6 +455,17 @@ CREATE TABLE IF NOT EXISTS app_settings (
     key    TEXT PRIMARY KEY,
     value  TEXT NOT NULL DEFAULT ''
 );
+-- T-267i91：文本字段字数限制配置（超管统一配置，存库全局生效）
+-- field_key 与 app/text_limits.py 的 TEXT_FIELD_DEFS 一致
+-- max_len=0 表示无限制；min_len=0 表示无下限
+CREATE TABLE IF NOT EXISTS text_field_limits (
+    field_key TEXT PRIMARY KEY,
+    max_len   INTEGER NOT NULL DEFAULT 0,
+    min_len   INTEGER NOT NULL DEFAULT 0,
+    updated_by TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
 -- 非看板数据的状态快照（T-013f）：登录通知/个人状态等每次变更各记一条
 -- （旧值+新值+操作人），支持追踪历史与按条回滚。看板数据走数据库同步
 -- 回滚.bat 的整库快照，两者互补。

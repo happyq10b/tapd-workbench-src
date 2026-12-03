@@ -1974,6 +1974,490 @@ word-break:break-all;-webkit-user-select:all;user-select:all;text-align:left}
 padding:10px 22px;border-radius:6px;font-size:14px;font-weight:600;text-decoration:none;cursor:pointer}
 #fileGuard .fg-btn:hover{background:#003d99}
 </style>
+/* ===== T-267i91 BEGIN 内联块 ===== */
+/* ① 字段注册表（系统唯一真源 · 与后端 app/text_limits.py 同 key 集合） */
+<script>
+/* =======================================================================
+   文本字段字数限制 —— 字段注册表（系统唯一真源）
+   -----------------------------------------------------------------------
+   ⚠️ 部署约束：ops/sync.sh 只推 static/*.html，独立 .js 不会上线 →
+      本文件内容由 ops/build_text_limits.py 内联进 src/static/index.html
+      （独立 <script> 块，先于主脚本加载）。改字段清单请改本文件再重新内联。
+
+   每个字段一条：
+     key      存库主键（后端/前端通用）
+     name     中文名
+     module   所属模块（配置页分组）
+     page     所属页面
+     loc      输入位置（精确到弹窗/区域）
+     max      默认上限（0 = 无限制）
+     min      默认下限（0 = 无下限）
+     storage  1=落库字段（下限/上限下发后端做校验与截断）；0=查询类，仅前端提示
+     hint     说明
+   ======================================================================= */
+window.TEXT_FIELDS = [
+  /* ── 事项编辑/新增 ── */
+  {key:'card_name',        name:'事项名称',      module:'事项编辑/新增', page:'事项工作台', loc:'编辑/新增事项弹窗 · 名称',      max:0,    min:1, storage:1, hint:'事项主标题'},
+  {key:'card_desc',        name:'事项描述',      module:'事项编辑/新增', page:'事项工作台', loc:'编辑/新增事项弹窗 · 描述',      max:8000, min:0, storage:1, hint:'多行文本；后端原不截断'},
+  {key:'card_board',       name:'归属板块',      module:'事项编辑/新增', page:'事项工作台', loc:'新增事项弹窗 · 归属板块',      max:0,    min:1, storage:1, hint:'下拉/输入选择'},
+  {key:'card_week',        name:'周数维度',      module:'事项编辑/新增', page:'事项工作台', loc:'编辑/新增事项弹窗 · 周数',      max:0,    min:0, storage:1, hint:'自然周，可多选'},
+  {key:'subtask_title',    name:'待办任务标题',  module:'事项编辑/新增', page:'事项工作台', loc:'编辑事项弹窗 · 子任务行内',    max:0,    min:0, storage:1, hint:'回车确认添加'},
+  {key:'card_comment',     name:'事项评论',      module:'评论',          page:'事项工作台', loc:'事项详情 · 评论框',              max:200,  min:0, storage:1, hint:'后端原限 200'},
+
+  /* ── 板块编辑/新增 ── */
+  {key:'column_name',      name:'板块名称',      module:'板块编辑/新增', page:'事项工作台', loc:'编辑/新增板块弹窗 · 名称',      max:0,    min:1, storage:1, hint:'板块主标题'},
+  {key:'column_desc',      name:'板块说明',      module:'板块编辑/新增', page:'事项工作台', loc:'编辑/新增板块弹窗 · 说明',      max:4000, min:0, storage:1, hint:'多行文本；后端原不截断'},
+  {key:'column_copy_name', name:'复制板块名称',  module:'板块编辑/新增', page:'事项工作台', loc:'复制板块弹窗 · 名称',          max:0,    min:1, storage:1, hint:''},
+  {key:'column_year',      name:'归属年份',      module:'板块编辑/新增', page:'事项工作台', loc:'编辑板块弹窗 · 归属年份',      max:4,    min:4, storage:1, hint:'固定 4 位年份'},
+
+  /* ── 看板管理 ── */
+  {key:'board_name',       name:'看板名称',      module:'看板管理',      page:'事项工作台', loc:'新建/编辑看板弹窗 · 名称',      max:0,    min:1, storage:1, hint:''},
+  {key:'board_remark',     name:'看板备注',      module:'看板管理',      page:'事项工作台', loc:'新建看板弹窗 · 备注',            max:0,    min:0, storage:1, hint:'多行文本'},
+  {key:'board_col_name',   name:'看板名称（表内）', module:'看板管理',    page:'事项工作台', loc:'看板表格 · 行内编辑',            max:100,  min:0, storage:1, hint:''},
+
+  /* ── 周报撰写 ── */
+  {key:'wk_board',         name:'主要事项（板块）', module:'周报撰写',    page:'周报工作台', loc:'周报编辑表格 · 主要事项列',    max:500,  min:1, storage:1, hint:'周报表格行字段'},
+  {key:'wk_done',          name:'完成情况',      module:'周报撰写',      page:'周报工作台', loc:'周报编辑表格 · 完成情况列',      max:9000, min:1, storage:1, hint:'事项+句号+进展 拼接后的正文'},
+  {key:'wk_extras',        name:'周报备注',      module:'周报撰写',      page:'周报工作台', loc:'周报编辑区 · 备注',              max:0,    min:0, storage:1, hint:'选填；前后端原均无上限'},
+  {key:'wk_progress_desc', name:'每周进展',      module:'事项编辑/新增', page:'事项工作台', loc:'事项详情 · 每周进展输入框',      max:2000, min:0, storage:1, hint:'逐周填写；后端原限 2000'},
+  {key:'wk_reject',        name:'驳回意见',      module:'周报撰写',      page:'周报工作台', loc:'下级状态卡 · 驳回意见框',        max:0,    min:0, storage:1, hint:'驳回时必填'},
+
+  /* ── 周报历史 ── */
+  {key:'hk_reject',        name:'打回意见',      module:'周报历史',      page:'周报工作台', loc:'周报历史 · 审核行打回意见框',    max:0,    min:0, storage:1, hint:'打回时必填'},
+
+  /* ── 部门管理 ── */
+  {key:'dept_slogan',      name:'部门口号',      module:'部门管理',      page:'人员管理',   loc:'部门编辑弹窗 · 口号',            max:200,  min:0, storage:1, hint:''},
+  {key:'dept_intro',       name:'部门介绍',      module:'部门管理',      page:'人员管理',   loc:'部门编辑弹窗 · 介绍',            max:4000, min:0, storage:1, hint:'多行文本'},
+  {key:'dept_honor_name',  name:'荣誉名称',      module:'部门管理',      page:'人员管理',   loc:'部门荣誉列表 · 名称',            max:0,    min:0, storage:1, hint:''},
+  {key:'dept_honor_remark',name:'荣誉备注',      module:'部门管理',      page:'人员管理',   loc:'部门荣誉列表 · 备注',            max:0,    min:0, storage:1, hint:''},
+
+  /* ── 人员管理 ── */
+  {key:'staff_empno',      name:'工号',          module:'人员管理',      page:'人员管理',   loc:'人员信息表 · 行内编辑',          max:0,    min:0, storage:1, hint:''},
+  {key:'staff_name',       name:'姓名',          module:'人员管理',      page:'人员管理',   loc:'人员信息表 · 行内编辑',          max:0,    min:1, storage:1, hint:''},
+  {key:'staff_account',    name:'登录账号',      module:'人员管理',      page:'人员管理',   loc:'人员信息表 · 行内编辑',          max:0,    min:1, storage:1, hint:''},
+  {key:'pf_native_province',name:'籍贯省',       module:'人员管理',      page:'人员管理',   loc:'人员档案 · 籍贯省',              max:20,   min:0, storage:1, hint:''},
+  {key:'pf_native_city',   name:'籍贯市',        module:'人员管理',      page:'人员管理',   loc:'人员档案 · 籍贯市',              max:20,   min:0, storage:1, hint:''},
+  {key:'pf_political',     name:'政治面貌',      module:'人员管理',      page:'人员管理',   loc:'人员档案 · 政治面貌',            max:20,   min:0, storage:1, hint:''},
+  {key:'pf_status',        name:'个人状态',      module:'人员管理',      page:'人员管理',   loc:'人员档案 · 个人状态',            max:120,  min:0, storage:1, hint:''},
+  {key:'pf_version',       name:'版本号',        module:'人员管理',      page:'人员管理',   loc:'人员档案 · 版本号',              max:20,   min:0, storage:1, hint:''},
+
+  /* ── 架构管理 ── */
+  {key:'org_group_name',   name:'架构组名称',    module:'架构管理',      page:'架构管理',   loc:'新增架构组弹窗 · 名称',          max:0,    min:1, storage:1, hint:''},
+  {key:'arch_acc_name',    name:'登录账号',      module:'架构管理',      page:'架构管理',   loc:'新增架构账号弹窗 · 账号',        max:0,    min:1, storage:1, hint:''},
+  {key:'arch_acc_pwd',     name:'初始密码',      module:'架构管理',      page:'架构管理',   loc:'新增架构账号弹窗 · 密码',        max:0,    min:1, storage:1, hint:'安全项，建议设置上限'},
+  {key:'arch_acc_boards',  name:'可访问看板',    module:'架构管理',      page:'架构管理',   loc:'新增架构账号弹窗 · 可访问看板',  max:0,    min:0, storage:1, hint:'逗号分隔 ID'},
+
+  /* ── 账号管理 ── */
+  {key:'team_name',        name:'成员姓名',      module:'账号管理',      page:'账号管理',   loc:'新增账号弹窗 · 姓名',            max:0,    min:1, storage:1, hint:''},
+  {key:'team_account',     name:'登录账号',      module:'账号管理',      page:'账号管理',   loc:'新增账号弹窗 · 账号',            max:0,    min:1, storage:1, hint:''},
+
+  /* ── 文章/公告 ── */
+  {key:'notice_title',     name:'文章标题',      module:'文章/公告',     page:'文章公告',   loc:'文章编辑弹窗 · 标题',            max:100,  min:1, storage:1, hint:''},
+  {key:'notice_content',   name:'文章正文',      module:'文章/公告',     page:'文章公告',   loc:'文章编辑弹窗 · 正文',            max:4000, min:1, storage:1, hint:'多行文本'},
+  {key:'post_title',       name:'公告标题',      module:'文章/公告',     page:'文章公告',   loc:'公告编辑弹窗 · 标题',            max:0,    min:1, storage:1, hint:''},
+  {key:'post_content',     name:'公告正文',      module:'文章/公告',     page:'文章公告',   loc:'公告编辑弹窗 · 正文',            max:0,    min:0, storage:1, hint:'多行文本'},
+
+  /* ── 评论 ── */
+  {key:'column_comment',   name:'板块评论',      module:'评论',          page:'事项工作台', loc:'板块详情 · 评论框',              max:2000, min:1, storage:1, hint:'后端原限 2000'},
+
+  /* ── 导入导出模板 ── */
+  {key:'export_tpl_name',  name:'导入模板名',    module:'导入导出模板',  page:'导入导出',   loc:'导出模板弹窗 · 名称',            max:0,    min:1, storage:1, hint:''},
+
+  /* ── 查询/筛选类（不落库，仅前端提示） ── */
+  {key:'q_search',         name:'全局搜索',      module:'查询筛选',      page:'事项工作台', loc:'顶部工具栏 · 搜索框',            max:0, min:0, storage:0, hint:'查询用，不落库'},
+  {key:'q_col_status',     name:'状态筛选',      module:'查询筛选',      page:'事项工作台', loc:'顶部筛选栏 · 状态',              max:0, min:0, storage:0, hint:'查询用，不落库'},
+  {key:'q_attr',           name:'属性筛选',      module:'查询筛选',      page:'事项工作台', loc:'顶部筛选栏 · 属性',              max:0, min:0, storage:0, hint:'查询用，不落库'},
+  {key:'q_cat',            name:'类别筛选',      module:'查询筛选',      page:'事项工作台', loc:'顶部筛选栏 · 类别',              max:0, min:0, storage:0, hint:'查询用，不落库'},
+  {key:'q_person',         name:'人员筛选',      module:'查询筛选',      page:'事项工作台', loc:'顶部筛选栏 · 人员',              max:0, min:0, storage:0, hint:'查询用，不落库'},
+  {key:'q_cc',             name:'参与人筛选',    module:'查询筛选',      page:'事项工作台', loc:'顶部筛选栏 · 参与人',            max:0, min:0, storage:0, hint:'查询用，不落库'},
+  {key:'q_year',           name:'年份筛选',      module:'查询筛选',      page:'事项工作台', loc:'顶部筛选栏 · 年份',              max:0, min:0, storage:0, hint:'查询用，不落库'},
+  {key:'q_week',           name:'周数筛选',      module:'查询筛选',      page:'事项工作台', loc:'顶部筛选栏 · 周数',              max:0, min:0, storage:0, hint:'查询用，不落库'},
+  {key:'q_staff',          name:'姓名搜索',      module:'查询筛选',      page:'人员管理',   loc:'人员信息 · 搜索框',              max:0, min:0, storage:0, hint:'查询用，不落库'},
+  {key:'q_staff_media',    name:'媒体库搜索',    module:'查询筛选',      page:'人员管理',   loc:'媒体库 · 搜索框',                max:0, min:0, storage:0, hint:'查询用，不落库'},
+  {key:'q_staff_dept',     name:'部门筛选',      module:'查询筛选',      page:'人员管理',   loc:'人员信息 · 部门筛选',            max:0, min:0, storage:0, hint:'查询用，不落库'},
+  {key:'q_sync_board',     name:'看板搜索',      module:'查询筛选',      page:'同步导入',   loc:'同步弹窗 · 搜索框',              max:0, min:0, storage:0, hint:'查询用，不落库'},
+  {key:'q_sync_member',    name:'成员搜索',      module:'查询筛选',      page:'同步导入',   loc:'同步弹窗 · 成员搜索',            max:0, min:0, storage:0, hint:'查询用，不落库'},
+  {key:'q_col_seal',       name:'板块封存搜索',  module:'查询筛选',      page:'同步导入',   loc:'同步弹窗 · 板块搜索',            max:0, min:0, storage:0, hint:'查询用，不落库'},
+  {key:'q_audit_user',     name:'日志操作人',    module:'查询筛选',      page:'操作日志',   loc:'日志筛选 · 操作人',              max:0, min:0, storage:0, hint:'查询用，不落库'},
+  {key:'q_audit_ip',       name:'日志 IP',       module:'查询筛选',      page:'操作日志',   loc:'日志筛选 · IP',                  max:0, min:0, storage:0, hint:'查询用，不落库'},
+  {key:'q_tpl',            name:'模板搜索',      module:'查询筛选',      page:'排序设定',   loc:'模板筛选 · 搜索框',              max:0, min:0, storage:0, hint:'查询用，不落库'},
+  {key:'q_org_boards',     name:'架构看板搜索',  module:'查询筛选',      page:'架构管理',   loc:'架构管理 · 搜索框',              max:0, min:0, storage:0, hint:'查询用，不落库'},
+  {key:'q_org_member',     name:'任命成员姓名',  module:'查询筛选',      page:'架构管理',   loc:'架构节点 · 任命输入框',          max:0, min:0, storage:1, hint:'联想搜索后写入任命'}
+];
+</script>
+/* ② 配置页样式 */
+<style>
+/* =======================================================================
+   文本字段字数限制配置页 —— 样式（T-267i91）
+   设计取向：全屏独立页面、留白充足、列宽充裕不拥挤；主色沿用站内蓝。
+   ======================================================================= */
+#tlPage{position:fixed;inset:0;z-index:9000;background:var(--bg,#f5f7fa);display:none;
+  flex-direction:column;font-size:13px}
+/* ① 页面头 */
+.tl-head{flex:none;display:flex;align-items:flex-start;gap:24px;padding:22px 32px 18px;
+  background:#fff;border-bottom:1px solid var(--border)}
+.tl-head-l{flex:1;min-width:0}
+.tl-title{font-size:19px;font-weight:700;color:var(--text);margin-bottom:6px;letter-spacing:.5px}
+.tl-sub{font-size:12.5px;color:var(--text3);line-height:1.8;max-width:1000px}
+.tl-head-r{flex:none;display:flex;gap:10px;align-items:center}
+/* ② 工具条 */
+.tl-toolbar{flex:none;display:flex;align-items:center;gap:16px;padding:12px 32px;
+  background:#fff;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.tl-mods{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:1;min-width:0}
+.tl-mods-lab{font-size:12px;color:var(--text3);font-weight:600;margin-right:4px}
+.tl-chip{padding:4px 12px;border:1px solid var(--border);background:#fff;border-radius:14px;
+  font-size:12px;cursor:pointer;color:var(--text2);white-space:nowrap;transition:all .15s}
+.tl-chip:hover{border-color:var(--primary);color:var(--primary)}
+.tl-chip.on{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600}
+.tl-tools-r{flex:none;display:flex;align-items:center;gap:14px}
+.tl-search{width:280px;height:32px;padding:0 12px;border:1px solid var(--border);border-radius:var(--radius-sm);
+  font-size:12.5px;font-family:inherit;outline:none}
+.tl-search:focus{border-color:var(--primary)}
+.tl-stat{font-size:12px;color:var(--text3);white-space:nowrap}
+.tl-changed-n{color:#d46b08}
+/* ③ 主体 */
+.tl-body{flex:1;overflow-y:auto;padding:20px 32px 120px;min-height:0}
+.tl-card{background:#fff;border:1px solid var(--border);border-radius:var(--radius);margin-bottom:18px;overflow:hidden}
+.tl-card-h{display:flex;align-items:center;gap:10px;padding:13px 20px;cursor:pointer;
+  background:#fafbfd;border-bottom:1px solid var(--border);user-select:none}
+.tl-card.collapsed .tl-card-h{border-bottom:none}
+.tl-card-h:hover{background:#f4f7fb}
+.tl-fold{font-size:11px;color:var(--text3);width:12px}
+.tl-card-t{font-size:14px;font-weight:700;color:var(--text)}
+.tl-card-n{font-size:12px;color:var(--text3);background:#eef1f6;border-radius:10px;padding:1px 9px}
+/* 字段表 */
+.tl-tbl{width:100%;border-collapse:collapse;font-size:12.5px}
+.tl-tbl th{background:#f4f6fa;color:var(--text2);padding:10px 16px;text-align:left;
+  font-weight:600;border-bottom:1px solid var(--border);white-space:nowrap;font-size:12px}
+.tl-tbl td{padding:14px 16px;border-bottom:1px solid #f0f2f5;vertical-align:top;color:var(--text)}
+.tl-tbl tbody tr:last-child td{border-bottom:none}
+.tl-tbl tbody tr:hover{background:#fafcff}
+.tl-tbl tbody tr.changed{background:#fffbf0}
+.tl-tbl tbody tr.changed:hover{background:#fff7e6}
+.tl-tbl .c-name{width:24%}
+.tl-tbl .c-page{width:12%}
+.tl-tbl .c-loc{width:22%}
+.tl-tbl .c-max{width:13%}
+.tl-tbl .c-min{width:13%}
+.tl-tbl .c-act{width:16%;white-space:nowrap}
+.tl-fname{font-size:13.5px;font-weight:600;color:var(--text);display:flex;align-items:center;gap:7px}
+.tl-fkey{font-size:11px;color:var(--text3);font-family:ui-monospace,Consolas,monospace;margin-top:3px}
+.tl-fhint{font-size:11.5px;color:var(--text3);margin-top:3px;line-height:1.6}
+.tl-tag{font-size:10.5px;padding:1px 6px;border-radius:3px;background:#eef1f6;color:var(--text3)}
+.tl-tag.q{background:#f0f2f5}
+.tl-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#fa8c16;flex:none}
+/* 数字输入 */
+.tl-num{display:block;margin-bottom:6px}
+.tl-num input{width:100%;height:30px;padding:0 10px;border:1px solid var(--border);border-radius:var(--radius-sm);
+  font-size:12.5px;font-family:inherit;outline:none;background:#fff}
+.tl-num input:focus{border-color:var(--primary);box-shadow:0 0 0 2px rgba(22,119,255,.1)}
+.tl-num input:disabled{background:#f5f6f8;color:var(--text3);cursor:not-allowed}
+.tl-ck{display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--text3);cursor:pointer;white-space:nowrap}
+.tl-ck input{width:13px;height:13px;accent-color:var(--primary);cursor:pointer}
+.tl-def{display:block;font-size:11px;color:var(--text3);margin-bottom:5px}
+/* ④ 底部条 */
+.tl-foot{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:16px;
+  padding:14px 32px;background:#fff;border-top:1px solid var(--border);box-shadow:0 -2px 10px rgba(0,0,0,.05)}
+.tl-foot-l{flex:1;font-size:12.5px;color:var(--text2);display:flex;align-items:center;gap:7px}
+.tl-foot-r{flex:none;display:flex;gap:10px}
+.tl-foot .btn-primary[disabled],.tl-head-r .btn-primary[disabled]{opacity:.45;cursor:not-allowed}
+.tl-foot .btn-default[disabled]{opacity:.45;cursor:not-allowed}
+@media (max-width:1100px){
+  .tl-tbl .c-name{width:30%}
+  .tl-tbl .c-loc{width:26%}
+  .tl-search{width:200px}
+}
+</style>
+/* ③ 配置页逻辑 */
+<script>
+/* =======================================================================
+   文本字段字数限制 —— 独立配置页（T-267i91）
+   -----------------------------------------------------------------------
+   权限：仅超级管理员（内置 admin 账号）。普通管理员（role=admin）亦无权限——
+         前后端双重把关（前端菜单隐藏 + 后端 require_super 守卫）。
+   布局：全屏独立页面（非弹窗），分「页面头 / 工具条 / 模块分组卡片 / 底部操作条」，
+         字段表列宽充裕、每行一屏内可读，模块卡片可折叠。
+   ======================================================================= */
+(function(){
+'use strict';
+
+/* 本块在主脚本之前加载 → 不能依赖主脚本的 wkEsc/esc，自带转义 */
+function tlEsc(s){
+  return String(s==null?'':s).replace(/[&<>"']/g,function(c){
+    return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c];
+  });
+}
+
+var TL = window.TEXT_LIMIT_CFG = {
+  data: null,          // {fields:[...], ceiling:n}
+  byKey: {},           // key -> field
+  orig: {},            // key -> {max,min}（加载时的值，用于判定改动）
+  draft: {},           // key -> {max,min}（当前编辑值）
+  filterMod: '',       // 模块筛选（空=全部）
+  keyword: '',
+  collapsed: {},       // module -> true（折叠）
+  dirty: false
+};
+
+/* ---------- 读取限制（全局可用） ----------
+   数据来源优先级：① 公开只读接口下发的全量限制（所有登录用户，用于输入提示）
+                     ② 配置页加载后的完整定义（超管，含默认值/改动标记）
+   这样各输入框在前端拿到的始终是「当前生效的限制」。 */
+window.tlLimit = function(key){
+  var f = TL.byKey[key];
+  if(f) return {max:(f.max|0), min:(f.min|0)};
+  var pub = (window.TL_LIMITS||{})[key];
+  if(pub) return {max:(pub.max|0), min:(pub.min|0)};
+  /* 兜底：用注册表的默认值（配置尚未加载时也能拿到限制，不返回 null） */
+  var reg=(window.TEXT_FIELDS||[]).filter(function(x){return x.key===key;})[0];
+  if(reg) return {max:(reg.max|0), min:(reg.min|0)};
+  return null;
+};
+
+/* 拉取全量生效限制（登录即可，无需超管权限） */
+window.tlLoadPublicLimits = function(cb){
+  api('/api/settings/text_limits/public',{method:'GET'}).then(function(r){
+    window.TL_LIMITS = (r && r.limits) || {};
+    if(typeof cb==='function')cb();
+  }).catch(function(){ window.TL_LIMITS = window.TL_LIMITS || {}; if(typeof cb==='function')cb(); });
+};
+/* 取某字段的上限（0=无限制） */
+window.tlMax = function(key){ var l=window.tlLimit(key); return l?l.max:0; };
+window.tlMin = function(key){ var l=window.tlLimit(key); return l?l.min:0; };
+
+/* ---------- 打开页面 ---------- */
+window.openTextLimitsPage = function(){
+  if(!(window.ME && ME.is_super)){ toast('仅超级管理员可配置字数限制'); return; }
+  var host=document.getElementById('tlPage');
+  if(!host) return;
+  host.style.display='block';
+  document.body.style.overflow='hidden';
+  tlLoadConfig(function(){ tlRender(); });
+};
+
+/* ---------- 加载配置 ---------- */
+function tlLoadConfig(cb){
+  api('/api/settings/text_limits',{method:'GET'}).then(function(r){
+    TL.data=r||{};
+    TL.byKey={}; TL.orig={}; TL.draft={};
+    (TL.data.fields||[]).forEach(function(f){
+      TL.byKey[f.key]=f;
+      TL.orig[f.key]={max:f.max|0, min:f.min|0};
+      TL.draft[f.key]={max:f.max|0, min:f.min|0};
+    });
+    TL.dirty=false;
+    if(cb) cb();
+  }).catch(function(e){ toast('加载字数限制配置失败：'+(e.message||e)); });
+}
+
+/* ---------- 渲染 ---------- */
+function tlRender(){
+  var host=document.getElementById('tlPage');
+  if(!host) return;
+  var fields=TL.data.fields||[];
+  /* 按模块分组 */
+  var mods={}, order=[];
+  fields.forEach(function(f){
+    var m=f.module||'其他';
+    if(!mods[m]){mods[m]=[];order.push(m);}
+    mods[m].push(f);
+  });
+  /* 统计 */
+  var changed=0, configured=0;
+  fields.forEach(function(f){
+    var d=TL.draft[f.key];
+    if(d.max!==TL.orig[f.key].max||d.min!==TL.orig[f.key].min) changed++;
+    if(d.max||d.min) configured++;
+  });
+  TL.dirty=changed>0;
+
+  var h='';
+  /* ① 页面头 */
+  h+='<div class="tl-head">'
+    +'<div class="tl-head-l">'
+      +'<div class="tl-title">字数限制</div>'
+      +'<div class="tl-sub">统一配置系统内所有文本输入字段的字数上限与下限。'
+        +'落库字段的限制会同步到后端做校验与截断（前后端同源）；查询类字段仅作用于前端输入提示。</div>'
+    +'</div>'
+    +'<div class="tl-head-r">'
+      +'<button class="btn-default" onclick="tlRestoreDefaults()">恢复默认</button>'
+      +'<button class="btn-primary" onclick="tlSave()"'+(TL.dirty?'':' disabled')+'>保存配置</button>'
+    +'</div>'
+    +'</div>';
+
+  /* ② 工具条 */
+  h+='<div class="tl-toolbar">'
+    +'<div class="tl-mods">'
+      +'<span class="tl-mods-lab">模块</span>'
+      +'<button class="tl-chip'+(TL.filterMod===''?' on':'')+'" onclick="tlFilterMod(\'\')">全部 '+fields.length+'</button>'
+      +order.map(function(m){
+        var n=mods[m].length;
+        return '<button class="tl-chip'+(TL.filterMod===m?' on':'')+'" onclick="tlFilterMod(\''+tlEsc(m)+'\')">'+tlEsc(m)+' '+n+'</button>';
+      }).join('')
+    +'</div>'
+    +'<div class="tl-tools-r">'
+      +'<input type="text" class="tl-search" id="tlSearch" placeholder="搜索字段名称 / 位置 / 说明…" value="'+tlEsc(TL.keyword)+'" oninput="tlSearch(this.value)">'
+      +'<span class="tl-stat">共 '+fields.length+' 个字段 · 已设限 '+configured+' 个'
+        +(changed?' · <b class="tl-changed-n">已改动 '+changed+' 项</b>':'')+'</span>'
+    +'</div>'
+    +'</div>';
+
+  /* ③ 模块分组卡片 */
+  h+='<div class="tl-body">';
+  var shown=0;
+  order.forEach(function(m){
+    if(TL.filterMod && TL.filterMod!==m) return;
+    var list=mods[m].filter(function(f){ return tlMatch(f); });
+    if(!list.length) return;
+    shown+=list.length;
+    var col=TL.collapsed[m];
+    h+='<div class="tl-card'+(col?' collapsed':'')+'">'
+      +'<div class="tl-card-h" onclick="tlToggleMod(\''+tlEsc(m)+'\')">'
+        +'<span class="tl-fold">'+(col?'▸':'▾')+'</span>'
+        +'<span class="tl-card-t">'+tlEsc(m)+'</span>'
+        +'<span class="tl-card-n">'+list.length+' 个字段</span>'
+      +'</div>';
+    if(!col){
+      h+='<table class="tl-tbl">'
+        +'<thead><tr>'
+          +'<th class="c-name">字段名称</th>'
+          +'<th class="c-page">所属页面</th>'
+          +'<th class="c-loc">输入位置</th>'
+          +'<th class="c-max">字数上限</th>'
+          +'<th class="c-min">字数下限</th>'
+          +'<th class="c-act">操作</th>'
+        +'</tr></thead><tbody>';
+      list.forEach(function(f){ h+=tlRowHtml(f); });
+      h+='</tbody></table>';
+    }
+    h+='</div>';
+  });
+  if(!shown){
+    h+='<div class="wx-empty">没有匹配的字段<br>试试更换模块或清空搜索词</div>';
+  }
+  h+='</div>';
+
+  /* ④ 底部操作条 */
+  h+='<div class="tl-foot">'
+    +'<div class="tl-foot-l">'+(TL.dirty
+        ? '<span class="tl-dot"></span>已修改 <b>'+changed+'</b> 项（未保存）'
+        : '暂无未保存改动')+'</div>'
+    +'<div class="tl-foot-r">'
+      +'<button class="btn-default" onclick="tlDiscard()"'+(TL.dirty?'':' disabled')+'>放弃改动</button>'
+      +'<button class="btn-primary" onclick="tlSave()"'+(TL.dirty?'':' disabled')+'>保存配置</button>'
+    +'</div>'
+    +'</div>';
+
+  host.innerHTML=h;
+}
+
+function tlRowHtml(f){
+  var d=TL.draft[f.key], o=TL.orig[f.key];
+  var isChanged=(d.max!==o.max||d.min!==o.min);
+  var defTxt=(f.default_max||f.default_min)
+      ? ('默认 '+(f.default_max||'无限制')+' / '+(f.default_min||'无下限')) : '（原无限制）';
+  return '<tr class="'+(isChanged?'changed':'')+'" data-key="'+tlEsc(f.key)+'">'
+    +'<td class="c-name">'
+      +'<div class="tl-fname">'+tlEsc(f.name)+(isChanged?'<span class="tl-dot"></span>':'')+'</div>'
+      +'<div class="tl-fkey">'+tlEsc(f.key)+(f.storage?'':' · <span class="tl-tag q">不落库</span>')+'</div>'
+      +(f.hint?'<div class="tl-fhint">'+tlEsc(f.hint)+'</div>':'')
+    +'</td>'
+    +'<td class="c-page">'+tlEsc(f.page||'—')+'</td>'
+    +'<td class="c-loc">'+tlEsc(f.loc||'—')+'</td>'
+    +'<td class="c-max">'
+      +'<label class="tl-num"><input type="number" min="0" max="'+(TL.data.ceiling||200000)+'" value="'+(d.max||'')+'" placeholder="无限制"'
+        +' onchange="tlSet(\''+tlEsc(f.key)+'\',\'max\',this.value)"></label>'
+      +'<label class="tl-ck"><input type="checkbox"'+(d.max?'':' checked')+' onchange="tlToggleUnlimited(\''+tlEsc(f.key)+'\',this.checked)">无限制</label>'
+    +'</td>'
+    +'<td class="c-min">'
+      +'<label class="tl-num"><input type="number" min="0" max="'+(TL.data.ceiling||200000)+'" value="'+(d.min||'')+'" placeholder="无下限"'
+        +' onchange="tlSet(\''+tlEsc(f.key)+'\',\'min\',this.value)"></label>'
+      +'<label class="tl-ck"><input type="checkbox"'+(d.min?'':' checked')+' onchange="tlToggleNoMin(\''+tlEsc(f.key)+'\',this.checked)">无下限</label>'
+    +'</td>'
+    +'<td class="c-act">'
+      +'<span class="tl-def">'+tlEsc(defTxt)+'</span>'
+      +'<button class="wx-ghost" onclick="tlResetOne(\''+tlEsc(f.key)+'\')">重置</button>'
+    +'</td>'
+    +'</tr>';
+}
+
+/* ---------- 交互 ---------- */
+window.tlMatch=function(f){
+  var kw=(TL.keyword||'').trim().toLowerCase();
+  if(!kw) return true;
+  return ((f.name||'')+' '+(f.key||'')+' '+(f.loc||'')+' '+(f.page||'')+' '+(f.module||'')+' '+(f.hint||''))
+         .toLowerCase().indexOf(kw)>=0;
+};
+window.tlSearch=function(v){ TL.keyword=v; tlRender(); };
+window.tlFilterMod=function(m){ TL.filterMod=m; tlRender(); };
+window.tlToggleMod=function(m){ TL.collapsed[m]=!TL.collapsed[m]; tlRender(); };
+window.tlSet=function(key,f,v){
+  var n=parseInt(v,10);
+  if(isNaN(n)||n<0) n=0;
+  if(n>(TL.data.ceiling||200000)){ toast('上限不能超过 '+(TL.data.ceiling||200000)); tlRender(); return; }
+  TL.draft[key][f]=n;
+  tlRender();
+};
+window.tlToggleUnlimited=function(key,checked){
+  TL.draft[key].max=checked?0:(TL.orig[key].max||100);
+  tlRender();
+};
+window.tlToggleNoMin=function(key,checked){
+  TL.draft[key].min=checked?0:(TL.orig[key].min||1);
+  tlRender();
+};
+window.tlResetOne=function(key){
+  TL.draft[key]={max:TL.orig[key].max, min:TL.orig[key].min};
+  tlRender();
+};
+window.tlDiscard=function(){
+  if(!TL.dirty) return;
+  Object.keys(TL.draft).forEach(function(k){ TL.draft[k]={max:TL.orig[k].max, min:TL.orig[k].min}; });
+  TL.dirty=false; tlRender(); toast('已放弃改动');
+};
+window.tlRestoreDefaults=function(){
+  var n=0;
+  Object.keys(TL.draft).forEach(function(k){
+    var f=TL.byKey[k];
+    var dm=f.default_max||0, dn=f.default_min||0;
+    if(TL.draft[k].max!==dm||TL.draft[k].min!==dn){ TL.draft[k].max=dm; TL.draft[k].min=dn; n++; }
+  });
+  tlRender();
+  toast(n?('已恢复 '+n+' 个字段为默认值，确认后点保存生效'):'当前已是默认值');
+};
+window.tlSave=function(){
+  var items=[], bad=[];
+  Object.keys(TL.draft).forEach(function(k){
+    var d=TL.draft[k], o=TL.orig[k];
+    if(d.max===o.max&&d.min===o.min) return;
+    var f=TL.byKey[k];
+    if(d.max&&d.min&&d.min>d.max){
+      bad.push((f?f.name:k)+'：下限 '+d.min+' 大于上限 '+d.max);
+      return;
+    }
+    items.push({key:k, max:d.max, min:d.min});
+  });
+  if(bad.length){ wxAlert('配置有误', bad.join('；')); return; }
+  if(!items.length){ toast('没有需要保存的改动'); return; }
+  api('/api/settings/text_limits',{method:'POST', body:JSON.stringify({items:items})})
+    .then(function(){
+      toast('已保存 '+items.length+' 个字段的字数限制');
+      tlLoadConfig(function(){ tlRender(); });
+    })
+    .catch(function(e){ toast('保存失败：'+(e.message||e)); });
+};
+window.closeTextLimitsPage=function(){
+  var host=document.getElementById('tlPage');
+  if(host) host.style.display='none';
+  document.body.style.overflow='';
+};
+
+/* 内部渲染函数对外暴露（供自动化探针驱动页面验证） */
+window.__tlRender=function(){ tlRender(); };
+
+})();
+</script>
+/* ===== T-267i91 END 内联块 ===== */
 <script>
 /* =======================================================================
    组件：WkTable —— 零溢出表格（可拖拽列宽）· T-267i77
@@ -2146,6 +2630,10 @@ function goLogin(){
         <!-- 架构管理（2026-11-10 #120）：从【架构部门】带标题行移入本菜单。
              id 保持 wgBtn → renderPermissionEntries() 的权限显隐逻辑零改动。 -->
         <button id="wgBtn" onclick="openWgModal()" title="架构管理（按权限显示）">架构管理</button>
+        <!-- T-267i91【字数限制】：全系统文本字段字数上限/下限的统一配置。
+             权限收束到**超级管理员**（内置 admin 账号）——普通管理员（role=admin）亦无权限；
+             显隐由 applyPermissionUI 按 ME.is_super 控制（后端 /api/settings/text_limits 亦有 require_super 守卫）。 -->
+        <button id="tlBtn" onclick="openTextLimitsPage()" title="字数限制：统一配置全系统文本输入字段的字数上限与下限（仅超级管理员）">字数限制</button>
         <button id="teamBtn" onclick="openTeamModal()" title="账号管理（仅管理员）">账号管理</button>
         <!-- 人员管理（T-191）：全字段人员信息表 + 头像/照片统一管理。
              ⚠️ 权限（T-191d）：部门负责人及以上（本部门）；总经理/中心负责人/管理员 → 全部；
@@ -5002,6 +5490,8 @@ function applyPermissionUI(){
   const ob=document.getElementById('onlineBtn'); if(ob)ob.style.display=(ME&&ME.is_super)?'':'none';
   // 登录页小精灵设置（T-0175）：仅超级管理员可见
   const pb=document.getElementById('petBtn'); if(pb)pb.style.display=(ME&&ME.is_super)?'':'none';
+  // T-267i91：字数限制配置——仅超级管理员可见（普通管理员亦无权限）
+  const tb=document.getElementById('tlBtn'); if(tb)tb.style.display=(ME&&ME.is_super)?'':'none';
   ['xlsxImportBtn'].forEach(function(id){
     const el=document.getElementById(id); if(el)el.style.display=canEdit?'':'none';
   });
@@ -5232,6 +5722,9 @@ async function init(){
     document.getElementById('roleTag').textContent={'admin':'管理员','editor':'可编辑','viewer':'只读','departed':'离岗'}[ME.role]||ME.role;
     document.getElementById('roleTag').className='role-tag role-'+ME.role;
     applyPermissionUI();
+    /* T-267i91：拉取全系统文本字段字数限制（公开只读，登录即可）——
+       各输入框用它做字数提示/下限校验；周报等已有字数统计的模块同步上限。 */
+    try{ await tlLoadPublicLimits(); _wkApplyLimits(); _wkApplyWorkbenchLimits(); }catch(e){}
     ensureInitialSelection();
     updateNewBtn();
     const team=await api('/api/team');
@@ -16788,9 +17281,26 @@ var WK={week:'',info:null,tab:'fill',rows:[],extras:'',viewAcc:'',seq:0,asmSel:{
         editRid:0,editTitle:'',editStatus:'',baseline:null,pendingBackfill:null};   // T-263：editRid=历史回填的草稿行 id；editStatus=该行状态(draft/rejected)；baseline=未保存脏检查基线；pendingBackfill=历史页回填暂存
 /* T-267i89：工作台输入框字数上限（描述/板块说明/每周进展）——与后端截断口径一致 */
 var WKLEN={desc:8000,colDesc:4000,wp:2000};
+/* T-267i91：工作台字数上限改为**读配置**（超管在【字数限制】页可改）。
+   映射：card_desc=事项描述 / column_desc=板块说明 / card_week_progress=每周进展。 */
+function _wkApplyWorkbenchLimits(){
+  if(typeof window.tlLimit!=='function')return;
+  var d=window.tlLimit('card_desc'), c=window.tlLimit('column_desc'), w=window.tlLimit('wk_progress_desc');
+  if(d&&d.max)WKLEN.desc=d.max;
+  if(c&&c.max)WKLEN.colDesc=c.max;
+  if(w&&w.max)WKLEN.wp=w.max;
+}
 var WK_CATS=['年度重点工作','业财融合工作','财务数智化工作','其他重点工作','文化及团队建设'];
 /* T-267i84：字段长度上限（与后端 WK_FIELD_MAX 同口径）——合并后文本变长，超限在保存/提交前拦截 */
 var WK_MAX={board:500,item:1000,progress:9000,src_card:2000,src_name:500};
+/* T-267i91：周报各字段上限可由超管在【字数限制】页配置 → 前端上限随之变化
+   （后端 _wk_field_max() 同步读同一份配置，前后端同源）。未加载配置时用默认值。 */
+function _wkApplyLimits(){
+  if(typeof window.tlLimit!=='function')return;
+  var b=window.tlLimit('wk_board'), d=window.tlLimit('wk_done');
+  if(b&&b.max)WK_MAX.board=b.max;
+  if(d&&d.max)WK_MAX.progress=d.max;
+}
 var WK_ST={draft:['未提交',0],rejected:['打回',1],submitted:['已提交',2],reviewed:['已审核',3],archived:['已归档',4]};   // T-265：草稿态显示=未提交   // T-263：+打回；已提交=提交后待审核
 function wkEsc(s){return esc(String(s==null?'':s));}
 function _wkWeekLabels(n){
@@ -17404,7 +17914,8 @@ function _wkDoneFirstTitle(r){
   var m=s.match(/^[^。\uff0c\u3002.!?！？；;\n]+/);
   return (m?m[0]:s.split('\n')[0]).trim();
 }
-function _wkDoneLimit(){return WK_MAX.progress;}   /* T-267i90：item 不再参与拼接（编辑完成情况后整段存 progress、item 清空）→ 上限=progress 上限，与后端 WK_FIELD_MAX['progress'] 同口径 */
+function _wkDoneLimit(){return WK_MAX.progress;}
+function _wkSyncLimits(){_wkApplyLimits();}   /* T-267i90：item 不再参与拼接（编辑完成情况后整段存 progress、item 清空）→ 上限=progress 上限，与后端 WK_FIELD_MAX['progress'] 同口径 */
 function _wkCntTxt(v){return String(v||'').length+'/'+_wkDoneLimit();}
 function wkUpdCnt(ta){
   var td=ta.parentNode;if(!td)return;
@@ -18792,6 +19303,8 @@ function hkColSetup(tbl,flexIdx,auto){
 }
 // ==================== 周报集成结束 ====================
 </script>
+<!-- T-267i91：【字数限制】独立配置页骨架（全屏页，由 openTextLimitsPage 控制显隐；仅超级管理员可用） -->
+<div id="tlPage"></div>
 </body>
 </html>
 

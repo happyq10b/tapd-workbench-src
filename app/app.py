@@ -54,6 +54,24 @@ LOGIN_COOLDOWN = 180          # 3 分钟
 LOGIN_LOCK_THRESHOLD = 10
 SUPER_ADMIN = 'admin'   # 内置超级管理员（不可删/改密码/改角色/换绑）
 
+# T-267i91：文本字段字数限制（超管统一配置，存库全局生效）
+try:
+    from .text_limits import (TEXT_FIELD_DEFS, TEXT_LIMIT_CEILING, text_limit_defaults,
+                              text_limit_stored_map, text_limit_of, text_check,
+                              text_field_meta, _set_dbq as _tl_set_dbq)
+except ImportError:                      # pragma: no cover —— 直接以脚本方式运行时
+    try:
+        from text_limits import (TEXT_FIELD_DEFS, TEXT_LIMIT_CEILING, text_limit_defaults,
+                                 text_limit_stored_map, text_limit_of, text_check,
+                                 text_field_meta, _set_dbq as _tl_set_dbq)
+    except ImportError:
+        TEXT_FIELD_DEFS, TEXT_LIMIT_CEILING = {}, 200000
+        text_limit_defaults = text_limit_stored_map = text_limit_of = lambda *a, **k: None
+        text_field_meta = lambda *a, **k: {}
+        _tl_set_dbq = None
+        def text_check(*a, **k):
+            return a[1] if len(a) > 1 else ''
+
 # T-194 建库期遗留测试账号（2026-08-18 与 admin 同批创建的空密码测试号：
 # 从未登录、无成员绑定、业务表零引用；docs/archive/TAPD工作台迁移方案.md 有记载）。
 # 人员清单中仅超级管理员可见（本地库已于 2026-11-12 清除，此过滤保护
@@ -317,6 +335,13 @@ def dbe(sql, params=()):
         except Exception:
             pass
         raise
+
+# T-267i91：把 dbq 注入 text_limits 模块（配置读取依赖它）。
+# 必须放在 dbq 定义之后 —— text_limits 是独立模块，用惰性注入避免循环导入。
+try:
+    _tl_set_dbq(dbq)
+except Exception as e:                    # pragma: no cover
+    print('WARN: text_limits dbq 注入失败:', e)
 
 # ---------------- 密码 / JWT（标准库） ----------------
 def hash_pw(pw: str) -> str:
@@ -11765,7 +11790,24 @@ def _wk_report_row(rid):
 # T-267i84：周报字段长度上限（与前端 WK_MAX 同口径）——合并后文本可能变长，
 #   放宽此处截断（原 board 80 / item 200 / progress 2000 / src_card 500 / src_name 200），
 #   由前端在保存/提交前拦截超限内容（弹窗提示），避免服务端静默截断丢数据。
-WK_FIELD_MAX = {'board': 500, 'item': 1000, 'progress': 9000, 'src_card': 2000, 'src_name': 500}
+# T-267i91：周报字段上限改为**读配置表**（超管在【字数限制】页可改）——
+#   wk_board / wk_done 分别对应「主要事项（板块）」「完成情况」两个可配置字段；
+#   item / src_card / src_name 暂无独立配置项，沿用默认值。
+WK_FIELD_DEFAULTS = {'board': 500, 'item': 1000, 'progress': 9000, 'src_card': 2000, 'src_name': 500}
+
+
+def _wk_field_max():
+    """取周报各字段上限：可配置字段读 text_field_limits，其余用默认值。"""
+    m = dict(WK_FIELD_DEFAULTS)
+    try:
+        cfg = text_limit_stored_map()
+    except Exception:
+        return m
+    if 'wk_board' in cfg:
+        m['board'] = cfg['wk_board'].get('max', 0) or WK_FIELD_DEFAULTS['board']
+    if 'wk_done' in cfg:
+        m['progress'] = cfg['wk_done'].get('max', 0) or WK_FIELD_DEFAULTS['progress']
+    return m
 
 
 def _wk_validate_content(content):
@@ -11788,7 +11830,7 @@ def _wk_validate_content(content):
         for fld, label in (('board', '主要事项（板块）'), ('item', '事项'), ('progress', '完成情况'),
                            ('src_card', '事项链接'), ('src_name', '来源')):
             n = len(str(r.get(fld, '') or ''))
-            mx = WK_FIELD_MAX.get(fld, 0)
+            mx = _wk_field_max().get(fld, 0)
             if mx and n > mx:
                 raise HTTPException(400, '第 %d 行%s：%s %d/%d 字，超出 %d 字——请精简后再保存'
                                     % (i, r.get('category') or '', label, n, mx, n - mx))
@@ -11986,14 +12028,15 @@ def _wk_upsert_report(week, username, ctx, status):
 
 
 def _wk_replace_items(rid, content):
+    _wfm = _wk_field_max()          # T-267i91：读配置（一次取值，供本函数内所有行复用）
     dbe('DELETE FROM weekly_report_items WHERE report_id=?', (rid,))
     for i, it in enumerate(content or []):
         dbe('''INSERT INTO weekly_report_items (report_id, seq, category, board, item, progress, src_card, src_name, src_grp)
                VALUES (?,?,?,?,?,?,?,?,?)''',
-            (rid, i, (it.get('category') or '')[:40], (it.get('board') or '')[:WK_FIELD_MAX['board']],
-             (it.get('item') or '')[:WK_FIELD_MAX['item']], (it.get('progress') or '')[:WK_FIELD_MAX['progress']],
-             (it.get('src_card') or it.get('card_id') or '')[:WK_FIELD_MAX['src_card']],   # T-250u：多链接「;」拼接
-             (it.get('src_name') or '')[:WK_FIELD_MAX['src_name']],                        # T-250u：多来源人「;」拼接
+            (rid, i, (it.get('category') or '')[:40], (it.get('board') or '')[:_wfm['board']],
+             (it.get('item') or '')[:_wfm['item']], (it.get('progress') or '')[:_wfm['progress']],
+             (it.get('src_card') or it.get('card_id') or '')[:_wfm['src_card']],   # T-250u：多链接「;」拼接
+             (it.get('src_name') or '')[:_wfm['src_name']],                        # T-250u：多来源人「;」拼接
              (it.get('src_grp') or it.get('_grp') or '')[:8]))        # T-250z：行来源组标记
 
 
@@ -12575,6 +12618,81 @@ def weekly_todos(week: str = '', username: str = Depends(require_auth)):
     return {'week': week, 'to_fill': to_fill, 'review': review}
 
 # ==================== 周报集成结束 ====================
+
+# ==================== T-267i91：文本字段字数限制配置 ====================
+# 权限：仅超级管理员（内置 admin 账号）——普通管理员（role=admin，如 dsy）亦无权限。
+# 说明：字数限制是「全系统数据契约」，误配会影响所有人提交的内容，故收束到最高权限。
+
+@app.get('/api/settings/text_limits/public')
+def get_text_limits_public(username: str = Depends(require_auth)):
+    """只读下发各字段的字数限制（供前端输入框提示/校验用）。
+    仅返回 key→{max,min}，不含任何配置元数据；所有登录用户可读（这是输入提示所需）。"""
+    cur = text_limit_stored_map()
+    return {'limits': {k: {'max': v.get('max', 0), 'min': v.get('min', 0)}
+                       for k, v in cur.items()}}
+
+
+@app.get('/api/settings/text_limits')
+def get_text_limits(username: str = Depends(require_super)):
+    """读取全部文本字段的字数限制配置（超管）。"""
+    cur = text_limit_stored_map()
+    defaults = text_limit_defaults()
+    meta = text_field_meta()
+    fields = []
+    for k, v in TEXT_FIELD_DEFS.items():
+        name, module, dmax, dmin, storage = v[0], v[1], v[2], v[3], v[4]
+        c = cur.get(k, {'max': dmax, 'min': dmin})
+        m = meta.get(k, {})
+        fields.append({
+            'key': k, 'name': name, 'module': module,
+            'page': m.get('page', ''), 'loc': m.get('loc', ''), 'hint': m.get('hint', ''),
+            'max': c.get('max', 0), 'min': c.get('min', 0),
+            'default_max': dmax, 'default_min': dmin,
+            'storage': storage,
+            'changed': c.get('max', 0) != dmax or c.get('min', 0) != dmin,
+        })
+    return {'fields': fields, 'ceiling': TEXT_LIMIT_CEILING}
+
+
+class TextLimitItem(BaseModel):
+    key: str
+    max: int = 0
+    min: int = 0
+
+
+class TextLimitsReq(BaseModel):
+    items: List[TextLimitItem] = []
+
+
+@app.post('/api/settings/text_limits')
+def set_text_limits(req: TextLimitsReq, username: str = Depends(require_super)):
+    """保存文本字段字数限制（超管）。只覆盖请求中出现的字段，其余保持原值。"""
+    if not req.items:
+        raise HTTPException(400, '没有需要保存的配置')
+    changed = 0
+    for it in req.items:
+        if it.key not in TEXT_FIELD_DEFS:
+            raise HTTPException(400, '未知的字段：%s' % it.key)
+        mx = int(it.max or 0)
+        mn = int(it.min or 0)
+        if mx < 0 or mn < 0:
+            raise HTTPException(400, '%s：字数不能为负' % TEXT_FIELD_DEFS[it.key][0])
+        if mx > TEXT_LIMIT_CEILING:
+            raise HTTPException(400, '%s：上限 %d 超过系统允许的最大值 %d'
+                                % (TEXT_FIELD_DEFS[it.key][0], mx, TEXT_LIMIT_CEILING))
+        if mn > mx:
+            raise HTTPException(400, '%s：下限 %d 不能大于上限 %d'
+                                % (TEXT_FIELD_DEFS[it.key][0], mn, mx))
+        dbe("INSERT INTO text_field_limits (field_key, max_len, min_len, updated_by, updated_at) "
+            "VALUES (?,?,?,?,datetime('now','localtime')) "
+            "ON CONFLICT(field_key) DO UPDATE SET "
+            "max_len=excluded.max_len, min_len=excluded.min_len, "
+            "updated_by=excluded.updated_by, updated_at=excluded.updated_at",
+             (it.key, mx, mn, username))
+        changed += 1
+    return {'ok': True, 'changed': changed}
+
+
 
 # ---------------- 启动初始化：确保数据表存在（含 workgroups 表） ----------------
 try:
