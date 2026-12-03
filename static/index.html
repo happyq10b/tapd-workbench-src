@@ -17708,8 +17708,18 @@ function wkFlowAct(step){
 /* T-267i92：加载周级流程状态（发布/整合/归档） */
 function wkLoadFlow(cb){
   api('/api/weekly/flow?week='+encodeURIComponent(WK.week||'')+(WK.role?'&role='+encodeURIComponent(WK.role):''))
-    .then(function(r){WK.flow=r;if(typeof cb==='function')cb();})
-    .catch(function(){WK.flow={steps:[],can_edit:false};if(typeof cb==='function')cb();});
+    .then(function(r){WK.flow=r;wkRefreshFlowBar();if(typeof cb==='function')cb();})
+    .catch(function(){WK.flow={steps:[],can_edit:false};wkRefreshFlowBar();if(typeof cb==='function')cb();});
+}
+/* T-267i92d：流程数据异步到位后**重绘流程条**——
+   流程条在 wkLoadPage 里是同步渲染的（此时 WK.flow 尚未返回 → 三环节缺失），
+   故 flow 到位后必须重绘一次，否则「后续流程」分组不显示。 */
+function wkRefreshFlowBar(){
+  var tf=document.getElementById('wkTopFlow');
+  if(!tf)return;
+  var info=WK.info;
+  if(!info||!info.ctx)return;
+  tf.innerHTML=wkFlowBar(info);
 }
 /* T-250z3：上推解锁提示（挪至周报集成卡片最底部；删除代填报说明） */
 function wkFlowNote(info){
