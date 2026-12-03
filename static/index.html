@@ -17155,7 +17155,8 @@ function wkRowsHtml(){
       +wkPickBtns(cat,picking)+'</div>'
       +'<table class="wk-tbl" data-wkcat="'+wkEsc(cat)+'"><tr>'
       +(picking?'<th class="wk-pick-th"></th>':'')
-      +'<th data-fld="board" style="width:14%">板块</th><th data-fld="item" style="width:22%">事项</th><th data-fld="progress">每周进展</th><th data-fld="link" style="width:150px">事项链接</th><th data-fld="src" style="width:110px">来源</th><th data-fld="del" style="width:44px">删除</th></tr>';
+      /* T-267i87：【板块】→【主要事项（板块）】；【事项】+【每周进展】合并为【完成情况】（data-fld=done） */
+      +'<th data-fld="board" style="width:18%">主要事项（板块）</th><th data-fld="done">完成情况</th><th data-fld="link" style="width:150px">事项链接</th><th data-fld="src" style="width:110px">来源</th><th data-fld="del" style="width:44px">删除</th></tr>';
     (cats[cat]||[]).forEach(function(e){
       var r=e.r;
       /* T-267i6：列序对调（事项链接在前、来源在后）；来源改**只读回填**——
@@ -17165,14 +17166,14 @@ function wkRowsHtml(){
       var srcShow=_wkRowSrcNames(r);
       var srcCell=srcShow.length?srcShow.map(function(nm){return '<span class="wk-badge">'+wkEsc(nm)+'</span>';}).join(' '):'<span style="color:var(--text3)">—</span>';
       var linkCell=ids.map(function(id,ii){
-          var nm=wkCardName(id)||String(r.item||'').split('\n')[0]||'';   // T-267i2：卡不可见时用行内事项名兜底；合并行取首行
+          var nm=wkCardName(id)||String(r.item||'').split('\n')[0]||'';   // T-267i2：卡不可见时用行内事项名兜底；合并行取首行（T-267i87 事项仍为标题）
           return '<span class="wk-chip wk-linkchip" title="打开事项详情（工作台）"><span class="wk-lname wk-jump" style="font-size:11px" onclick="wkOpenCard(\''+wkEsc(id)+'\')">'+wkEsc(nm||'事项')+'</span><span class="wk-chipx" title="移除该链接" onclick="wkDelLinkAt('+e.i+','+ii+')">✕</span></span>';
         }).join(' ')
         +'<span class="wk-chipadd" title="勾选事项链接（可多选）" onclick="wkPickLink('+e.i+')">＋</span>';
       h+='<tr>'+(picking?'<td class="wk-pick-td">'+_wkPickBox(r,e.i)+'</td>':'')
         +'<td><textarea onchange="wkSetField('+e.i+',\'board\',this.value)" oninput="this.style.height=\'auto\';this.style.height=Math.min(Math.max(this.scrollHeight+4,48),400)+\'px\'">'+wkEsc(r.board)+'</textarea></td>'
-        +'<td><textarea onchange="wkSetField('+e.i+',\'item\',this.value)" oninput="this.style.height=\'auto\';this.style.height=Math.min(Math.max(this.scrollHeight+4,48),400)+\'px\'">'+wkEsc(r.item)+'</textarea></td>'
-        +'<td class="wk-pg-td"><textarea onchange="wkSetField('+e.i+',\'progress\',this.value)" oninput="this.style.height=\'auto\';this.style.height=Math.min(Math.max(this.scrollHeight+4,48),400)+\'px\';wkUpdCnt(this)">'+wkEsc(r.progress)+'</textarea><span class="wk-pgcnt">'+_wkCntTxt(r.progress)+'</span></td>'
+        /* T-267i87：【完成情况】列 = 事项标题 + 句号 + 进展文本；编辑该列 → 整段写入 progress */
+        +'<td class="wk-pg-td"><textarea onchange="wkSetDone('+e.i+',this.value)" oninput="this.style.height=\'auto\';this.style.height=Math.min(Math.max(this.scrollHeight+4,48),400)+\'px\';wkUpdCnt(this)">'+wkEsc(_wkDoneText(r))+'</textarea><span class="wk-pgcnt">'+_wkCntTxt(_wkDoneText(r))+'</span></td>'
         +'<td>'+linkCell+'</td>'
         +'<td>'+srcCell+'</td>'
         +'<td class="wk-delcol"><button class="wk-rowdel" title="删除此行（可撤回）" onclick="wkDelRow('+e.i+')" aria-label="删除此行">'
@@ -17241,10 +17242,12 @@ function wkMergeRows(){
     String(r.src_card||'').split(';').forEach(function(id){id=id.trim();if(id&&cards.indexOf(id)<0)cards.push(id);});
     _wkRowSrcNames(r).forEach(function(n){if(n&&names.indexOf(n)<0)names.push(n);});
   });
+  /* T-267i87：合并行的完成情况 = 各行「事项标题 + 句号 + 进展」逐行换行拼接；
+     item 存合并后的事项标题（换行拼接），progress 存合并后的进展正文。 */
   var merged={
     category:cat,
     board:sel.map(function(r){return String(r.board||'');}).join('\n'),
-    item:sel.map(function(r){return String(r.item||'');}).join('\n'),
+    item:sel.map(function(r){return String(r.item||'').trim();}).join('\n'),
     progress:sel.map(function(r){return String(r.progress||'');}).join('\n'),
     src_card:cards.join(';'),
     src_name:names.join(';'),
@@ -17277,24 +17280,47 @@ function _wkRowSrcNames(r){
   }
   return nms;
 }
-/* T-267i84：字数统计（n/N）——每周进展列右下角 */
-function _wkCntTxt(v){return String(v||'').length+'/'+WK_MAX.progress;}
+/* T-267i87：【完成情况】列文本 = 事项标题 + 中文句号（末尾已有句号则不重复加）+ 进展文本 */
+function _wkDoneText(r){
+  var it=String(r&&r.item||'').trim();
+  var pg=String(r&&r.progress||'');
+  if(!it)return pg;
+  if(!pg)return it;
+  var head=/[。\uff0c\u3002\.!?！？；;]$/.test(it)?it:it+'。';
+  return head+pg;
+}
+/* T-267i87：编辑【完成情况】列 → 整段写入 progress 字段（item 保留原事项标题，不再参与拼接展示） */
+function wkSetDone(i,v){
+  var r=WK.rows[i];if(!r)return;
+  var val=String(v==null?'':v);
+  if(r.progress===val)return;
+  wkPushHist();
+  r.progress=val;
+  if(typeof wkEditBadgeRefresh==='function')wkEditBadgeRefresh();
+}
+/* T-267i87：字数统计（n/N）——完成情况列右下角；口径 = 拼接后文本长度 vs 合并后的上限 */
+function _wkDoneLimit(){return WK_MAX.progress+WK_MAX.item;}
+function _wkCntTxt(v){return String(v||'').length+'/'+_wkDoneLimit();}
 function wkUpdCnt(ta){
   var td=ta.parentNode;if(!td)return;
   var c=td.querySelector('.wk-pgcnt');if(!c)return;
-  var n=String(ta.value||'').length;
-  c.textContent=n+'/'+WK_MAX.progress;
-  c.className='wk-pgcnt'+(n>WK_MAX.progress?' over':'');
+  var n=String(ta.value||'').length,mx=_wkDoneLimit();
+  c.textContent=n+'/'+mx;
+  c.className='wk-pgcnt'+(n>mx?' over':'');
 }
 /* T-267i84：保存/提交前字数校验——超限即拦截（弹窗提示），避免服务端静默截断丢数据 */
 function _wkCheckLen(){
   var bad=[];
   WK.rows.forEach(function(r,i){
-    var b=String(r.board||'').trim(),it=String(r.item||'').trim(),pg=String(r.progress||'').trim();
-    if(!b&&!it&&!pg)return;                       // 空行忽略
-    [['board','板块',r.board],['item','事项',r.item],['progress','每周进展',r.progress],
-     ['src_card','事项链接',r.src_card],['src_name','来源',r.src_name]].forEach(function(f){
-      var n=String(f[2]||'').length,max=WK_MAX[f[0]];
+    var b=String(r.board||'').trim(),pg=String(r.progress||'').trim();
+    if(!b&&!pg)return;                            // 空行忽略
+    /* T-267i87：完成情况按**拼接后文本**口径校验（事项标题 + 进展），其余字段按自身上限 */
+    var done=_wkDoneText(r);
+    [['board','主要事项（板块）',r.board,WK_MAX.board],
+     ['done','完成情况',done,_wkDoneLimit()],
+     ['src_card','事项链接',r.src_card,WK_MAX.src_card],
+     ['src_name','来源',r.src_name,WK_MAX.src_name]].forEach(function(f){
+      var n=String(f[2]||'').length,max=f[3];
       if(n>max)bad.push('第 '+(i+1)+' 行（'+(r.category||'未分类')+'）'+f[1]+' '+n+'/'+max+' 字，超出 '+(n-max)+' 字');
     });
   });
@@ -17304,10 +17330,17 @@ function _wkCheckLen(){
    否则用户输入后直接点保存（textarea 的 onchange 还没触发）会漏判超长。 */
 function _wkSyncEditing(){
   [].slice.call(document.querySelectorAll('#wkRows textarea')).forEach(function(ta){
-    var m=/wkSetField\((\d+),'(\w+)'/.exec(ta.getAttribute('onchange')||'');
-    if(!m)return;
-    var r=WK.rows[+m[1]];
-    if(r&&r[m[2]]!==ta.value)r[m[2]]=ta.value;
+    var oc=ta.getAttribute('onchange')||'';
+    var r=null,fld=null;
+    var m=/wkSetField\((\d+),'(\w+)'/.exec(oc);
+    if(m){r=WK.rows[+m[1]];fld=m[2];}
+    else{
+      /* T-267i87：完成情况列用 wkSetDone（整段写入 progress）——同样需在保存前同步 */
+      var m2=/wkSetDone\((\d+)/.exec(oc);
+      if(m2){r=WK.rows[+m2[1]];fld='progress';}
+    }
+    if(!r||!fld)return;
+    if(r[fld]!==ta.value)r[fld]=ta.value;
   });
 }
 /* T-250z4：来源人筛选（多选）——按拉取/集成的来源人姓名过滤表格行；'__self__'=本级手工行 */
@@ -17720,7 +17753,8 @@ function wkApplyColW(){
     /* T-267i84：勾选态时行首多一列 → 弹性列（每周进展）位置右移，按 data-fld 动态定位 */
     var ths=[].slice.call(t.querySelectorAll('tr:first-child th'));
     var fi=2;
-    for(var i=0;i<ths.length;i++){if(ths[i].getAttribute('data-fld')==='progress'){fi=i;break;}}
+    /* T-267i87：弹性列 = 完成情况（data-fld=done） */
+    for(var i=0;i<ths.length;i++){if(ths[i].getAttribute('data-fld')==='done'){fi=i;break;}}
     hkColSetup(t,fi,true);
   });
   if(typeof _colwCommit==='function')_colwCommit();   // T-267f2：全部类别表测算完成后统一提交
@@ -17751,7 +17785,7 @@ function _wkColWSqueeze(t,over){
   [].slice.call(t.querySelectorAll('tr:first-child th')).forEach(function(th){
     var w=parseFloat(th.style.width)||0;
     if(!w)return;
-    if(th.getAttribute('data-fld')==='progress'){flexTh=th;return;}   // 弹性列优先让位
+    if(th.getAttribute('data-fld')==='done'){flexTh=th;return;}   // 弹性列（完成情况）优先让位
     fixed.push({th:th,w:w});
   });
   var fs=0;fixed.forEach(function(f){fs+=f.w;});
@@ -17776,7 +17810,7 @@ function _wkColWRefit(t){
   if(!avail)return;
   var ths=[].slice.call(t.querySelectorAll('tr:first-child th'));
   var flexIdx=-1;
-  for(var i=0;i<ths.length;i++){if(ths[i].getAttribute('data-fld')==='progress'){flexIdx=i;break;}}
+  for(var i=0;i<ths.length;i++){if(ths[i].getAttribute('data-fld')==='done'){flexIdx=i;break;}}
   if(flexIdx<0)return;
   var rows=[].slice.call(t.querySelectorAll('tr')).filter(function(tr){return !tr.querySelector('th');});
   var sum=0;
@@ -17979,16 +18013,16 @@ function _wkValidateRows(){
   var eff=[];
   for(var i=0;i<WK.rows.length;i++){
     var r=WK.rows[i];
-    var b=String(r.board||'').trim(),it=String(r.item||'').trim(),pg=String(r.progress||'').trim();
-    if(!b&&!it&&!pg)continue;
+    var b=String(r.board||'').trim(),pg=String(r.progress||'').trim();
+    /* T-267i87：事项列并入完成情况 → 事项不再单独必填；完成情况与主要事项（板块）必填 */
+    if(!b&&!pg)continue;
     var miss=[];
-    if(!b)miss.push('板块');
-    if(!it)miss.push('事项');
-    if(!pg)miss.push('每周进展');
+    if(!b)miss.push('主要事项（板块）');
+    if(!pg)miss.push('完成情况');
     if(miss.length)return '第 '+(i+1)+' 行（'+(r.category||'')+'）：'+miss.join(' / ')+' 必填（备注选填）';
     eff.push(r);
   }
-  if(!eff.length)return '请至少填写一行周报内容（板块 / 事项 / 每周进展）';
+  if(!eff.length)return '请至少填写一行周报内容（主要事项（板块） / 完成情况）';
   return '';
 }
 function wkSave(){
@@ -18437,9 +18471,9 @@ function _hkItemsTable(items,rep,flows){
     key:'weekly-items',
     cols:[
       {label:'类别',w:7,render:function(x){return wkEsc(x.row.category);}},
-      {label:'板块',w:10,render:function(x){return wkEsc(x.row.board);}},
-      {label:'事项',w:14,render:function(x){return wkEsc(x.row.item);}},
-      {label:'每周进展',w:44,render:function(x){return wkEsc(x.row.progress);}},
+      {label:'主要事项（板块）',w:12,render:function(x){return wkEsc(x.row.board);}},
+      /* T-267i87：事项 + 每周进展 合并为【完成情况】 */
+      {label:'完成情况',w:50,render:function(x){return wkEsc(_wkDoneText(x.row));}},
       {label:'事项链接',w:16,align:'center',render:function(x){return x.links||'<span style="color:var(--text3)">—</span>';}},
       {label:'来源',w:9,align:'center',render:function(x){return x.nms.length?x.nms.map(function(n){return '<span class="wk-badge">'+wkEsc(n)+'</span>';}).join(' '):'—';}}
     ],
@@ -18519,10 +18553,35 @@ function _hkMeasure(txt,font){
 }
 /* T-265h：列宽全局联动——按字段（data-fld）存取统一映射 wkColWGlobal，
    任意表格拖某字段列宽 → 同页所有同字段列实时同步 + 持久化；无全局宽度的字段走内容自适应 */
-function _wkColWRead(){try{var v=JSON.parse(localStorage.getItem('wkColWGlobal')||'{}');return v&&typeof v==='object'?v:{}}catch(e){return{}}}
+function _wkColWRead(){
+  /* T-267i87：列合并后【事项】+【每周进展】→【完成情况】（data-fld=done）——
+     旧记忆里的 item/progress 宽度迁移到 done（保留用户拖拽偏好），旧键清理。 */
+  try{
+    var v=JSON.parse(localStorage.getItem('wkColWGlobal')||'{}');
+    if(!v||typeof v!=='object')return{};
+    if(v.done==null&&(v.item!=null||v.progress!=null)){
+      v.done=Math.max(v.item||0,v.progress||0)||v.item||v.progress||0;
+      delete v.item;delete v.progress;
+      try{localStorage.setItem('wkColWGlobal',JSON.stringify(v));}catch(e){}
+    }
+    return v;
+  }catch(e){return{}}
+}
 function _wkColWWrite(g){try{localStorage.setItem('wkColWGlobal',JSON.stringify(g))}catch(e){}}
 /* T-267f：手动调整标记——用户拖过的字段此后固定为手动宽度；未拖过的字段随内容变化持续自适应 */
-function _wkColWManual(){try{var v=JSON.parse(localStorage.getItem('wkColWManual')||'{}');return v&&typeof v==='object'?v:{}}catch(e){return{}}}
+function _wkColWManual(){
+  /* T-267i87：同 _wkColWRead——手动标记也做 item/progress → done 迁移 */
+  try{
+    var v=JSON.parse(localStorage.getItem('wkColWManual')||'{}');
+    if(!v||typeof v!=='object')return{};
+    if(v.done==null&&(v.item!=null||v.progress!=null)){
+      v.done=v.item!=null?v.item:v.progress;
+      delete v.item;delete v.progress;
+      try{localStorage.setItem('wkColWManual',JSON.stringify(v));}catch(e){}
+    }
+    return v;
+  }catch(e){return{}}
+}
 function _wkColWManualWrite(m){try{localStorage.setItem('wkColWManual',JSON.stringify(m))}catch(e){}}
 /* T-267f2：自适应批处理——同一批渲染的多张表先各自提议宽度，全部完成后取最大值
    统一写入全局并应用到所有同字段列（恒等宽），再统一重适配行高 */

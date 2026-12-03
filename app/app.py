@@ -11774,15 +11774,18 @@ def _wk_validate_content(content):
     T-267i84：字段长度超限直接拒绝（不再静默截断丢数据）——合并后文本变长时给出明确提示。"""
     eff = [r for r in (content or [])
            if any(str(r.get(k, '') or '').strip() for k in ('board', 'item', 'progress'))]
+    # T-267i87：合并列后【完成情况】(progress) 才是正文；item 仅标题。
     if not eff:
         raise HTTPException(400, '请至少填写一行周报内容（板块 / 事项 / 每周进展）')
     for i, r in enumerate(eff, 1):
-        miss = [n for k, n in (('board', '板块'), ('item', '事项'), ('progress', '每周进展'))
+        # T-267i87：【事项】与【每周进展】合并为【完成情况】列 —— 事项标题仅作标题用（可为空），
+        #   完成情况（progress）承载正文，board（主要事项（板块））仍必填。
+        miss = [n for k, n in (('board', '主要事项（板块）'), ('progress', '完成情况'))
                 if not str(r.get(k, '') or '').strip()]
         if miss:
             raise HTTPException(400, '第 %d 行%s：%s 必填（备注选填）' % (i, r.get('category') or '', ' / '.join(miss)))
         # T-267i84：长度校验（与前端 WK_MAX 同口径）——超限拒绝，避免存半截数据
-        for fld, label in (('board', '板块'), ('item', '事项'), ('progress', '每周进展'),
+        for fld, label in (('board', '主要事项（板块）'), ('item', '事项'), ('progress', '完成情况'),
                            ('src_card', '事项链接'), ('src_name', '来源')):
             n = len(str(r.get(fld, '') or ''))
             mx = WK_FIELD_MAX.get(fld, 0)
