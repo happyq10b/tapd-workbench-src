@@ -292,6 +292,8 @@ button{font-family:inherit}
 .header-btn:hover{border-color:var(--primary);color:var(--primary)}
 .role-tag{font-size:11px;padding:2px 8px;border-radius:var(--radius-sm);font-weight:500}
 .role-admin{background:#fff7e6;color:#b25906;border:1px solid #ffd591}
+/* T-267i97：超级管理员徽标——比普通管理员更醒目（紫色系 + 加粗） */
+.role-super{background:#f9f0ff;color:#722ed1;border:1px solid #d3adf7;font-weight:600}
 .role-editor{background:#e6f7ff;color:#1890ff;border:1px solid #91d5ff}
 .role-viewer{background:#f6ffed;color:#52c41a;border:1px solid #b7eb8f}
 /* ---------------- 顶部栏：左右分栏（部门/看板/统计 ←→ 公告） ----------------
@@ -2272,7 +2274,12 @@ window.tlMin = function(key){ var l=window.tlLimit(key); return l?l.min:0; };
 
 /* ---------- 打开页面 ---------- */
 window.openTextLimitsPage = function(){
-  if(!(window.ME && ME.is_super)){ toast('仅超级管理员可配置字数限制'); return; }
+  /* T-267i97：权限判定**必须用裸 ME**——主脚本是 `let ME=null` 顶层声明，
+     顶层 let **不会挂到 window**（window.ME 恒为 undefined），
+     原写法 `window.ME && ME.is_super` 必然失败 → 按钮可见却点不动。
+     这里兼容两种形态：ME 为词法绑定时直接用；否则回退 window.ME。 */
+  var _me=(typeof ME!=='undefined'&&ME)?ME:(window.ME||null);
+  if(!(_me&&_me.is_super)){ toast('仅超级管理员可配置字数限制'); return; }
   var host=document.getElementById('tlPage');
   if(!host) return;
   host.style.display='block';
@@ -5767,8 +5774,14 @@ async function init(){
     document.getElementById('userName').textContent=meDisplayLabel();
     renderMyProfile();   // 顶栏头像 + 个人状态栏
   if(!cropBound){ cropBindDrag(); cropBound=true; }   // 裁切编辑器拖动/缩放事件（只绑一次）
-    document.getElementById('roleTag').textContent={'admin':'管理员','editor':'可编辑','viewer':'只读','departed':'离岗'}[ME.role]||ME.role;
-    document.getElementById('roleTag').className='role-tag role-'+ME.role;
+    /* T-267i97：区分超管与普通管理员——两者 role 都是 'admin'，
+       只有内置 admin 账号 is_super=true。故超管显示【超级管理员】，
+       其余 role=admin（dsy/glh 等）仍显示【管理员】。 */
+    var _isSuper=!!(ME&&ME.is_super);
+    document.getElementById('roleTag').textContent=_isSuper?'超级管理员':
+      ({'admin':'管理员','editor':'可编辑','viewer':'只读','departed':'离岗'}[ME.role]||ME.role);
+    document.getElementById('roleTag').className='role-tag '+(_isSuper?'role-super':'role-'+ME.role);
+    document.getElementById('roleTag').title=_isSuper?'超级管理员（内置 admin 账号 · 不受架构权限过滤限制）':'';
     applyPermissionUI();
     /* T-267i91：拉取全系统文本字段字数限制（公开只读，登录即可）——
        各输入框用它做字数提示/下限校验；周报等已有字数统计的模块同步上限。 */
