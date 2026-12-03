@@ -1514,21 +1514,21 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 /* T-265c：历史页行内备注（占行中空白，溢出省略，点击展开换行） */
 .wk-remark-inline{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text3);font-size:12px;cursor:pointer;user-select:none}
 .wk-remark-inline:hover{color:var(--text2)}
-.wk-remark-inline.open{width:100%;max-width:375px;white-space:pre-wrap;word-break:break-all;background:#f8faff;border:1px solid #dfe9f8;border-radius:6px;padding:3px 10px;color:var(--text2);position:relative;z-index:6}   /* T-267i80/81：展开框宽度跟随备注列（列上限=用户标注 375px，按钮增多时列被压缩 → 展开框同步收窄） */
+.wk-remark-inline.open{display:block;width:100%;white-space:pre-wrap;word-break:break-all;background:#f8faff;border:1px solid #dfe9f8;border-radius:6px;padding:3px 10px;color:var(--text2);position:relative;z-index:6}   /* T-267i82：展开框铺满备注列（完整矩形，不紧贴文字）——列宽由「时间列右侧→按钮左侧」这一整块弹性区域决定 */
 /* T-267i13：历史页行内打回意见（rejected 行替代备注位，红色警示风格） */
 .wk-reject-inline{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#cf1322;font-size:12px;cursor:pointer;user-select:none}
 .wk-reject-inline:hover{color:#a8071a}
-.wk-reject-inline.open{width:100%;max-width:375px;white-space:pre-wrap;word-break:break-all;background:#fff1f0;border:1px solid #ffa39e;border-radius:6px;padding:3px 10px;color:#cf1322;position:relative;z-index:6}   /* T-267i80/81：打回意见展开框同宽 */
+.wk-reject-inline.open{display:block;width:100%;white-space:pre-wrap;word-break:break-all;background:#fff1f0;border:1px solid #ffa39e;border-radius:6px;padding:3px 10px;color:#cf1322;position:relative;z-index:6}   /* T-267i82：打回意见展开框同宽（铺满备注列） */
 /* T-267i17：历史列表行栅格对齐——固定列轨（标题/状态/时间/备注/操作），徽标列定宽居中，
    备注与右侧操作按钮之间留距；本人行与下级行各一套列轨 */
 /* T-267i59：两组行统一栅格模板——下级提交与我的提交同列对齐（own 行角色列放占位 span） */
-.wk-child.wk-hrow{display:grid;grid-template-columns:112px 64px 78px 90px 142px minmax(220px,375px) minmax(0,1fr) auto;gap:12px;align-items:center}   /* T-267i79：备注/意见列定宽320px不撑满；新增弹性空列吸收余量，操作按钮保持右对齐且整体不超过按钮区 */   /* T-267i18/i67/i70：标题列缩到贴合最长标题；职位列78px容五字徽标，与【我】行同口径 */
+.wk-child.wk-hrow{display:grid;grid-template-columns:112px 64px 78px 90px 142px minmax(220px,1fr) minmax(0,max-content);gap:12px;align-items:center}   /* T-267i82：备注/意见列为弹性区（时间列右侧→按钮左侧整块，默认占满）；按钮区可收缩并折行，必要时该区被压缩（下限220px） */   /* T-267i18/i67/i70：标题列缩到贴合最长标题；职位列78px容五字徽标，与【我】行同口径 */
 .wk-child.wk-hrow>.hk-c{margin-left:12px}   /* T-267i70：下级行职位与状态徽标间距同步放宽 */
 .wk-hrow .hk-t{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wk-hrow .hk-c{display:inline-flex;justify-content:center}
 .wk-hrow .hk-acts{display:flex;gap:8px;justify-content:flex-end}
 .wk-hrow .wk-remark-inline,.wk-hrow .wk-reject-inline{margin-right:14px}
-/* T-267i81：操作按钮可换行——按钮增多时先让按钮折行，仍不够则压缩备注列（下限220px） */
+/* T-267i81/82：操作按钮可换行——按钮增多时先让按钮折行，仍不够则弹性备注区自动收窄 */
 .wk-hrow .wk-acts{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;min-width:0}
 /* T-267i51：原 #wkWeekBar 周数条样式已随周数条删除一并移除——编辑标识/退出编辑/分隔竖线样式
    改为全局（编辑标识槽现位于周报编辑标题行） */
@@ -18108,7 +18108,6 @@ function wkHistRender(){
         +'<span class="hk-c" style="font-size:12px;color:var(--text2)">'+wkEsc(_hkFlowNode(x))+'</span>'   /* T-267i67：当前节点 */
         +'<span class="wk-hint">提交：'+wkEsc((x.submitted_at||'—').slice(0,16))+'</span>'
         +_hkRemarkHtml(x)
-        +'<span></span>'   /* T-267i79：弹性空列（备注限宽后吸收余量，操作按钮仍右对齐） */
         +'<span class="hk-acts">'
         +(!arch&&x.status==='submitted'?'<button class="wk-btn p" onclick="hkToggleView(\''+gid+'\',function(){return hkChildView(\''+gid+'\','+x.id+')})" title="查看内容并审核（通过/打回）">审核</button>'
           :'<button class="wx-ghost" onclick="hkToggleView(\''+gid+'\',function(){return hkChildView(\''+gid+'\','+x.id+')})">查看内容</button>')
@@ -18128,7 +18127,6 @@ function wkHistRender(){
         +'<span class="hk-c" style="font-size:12px;color:var(--text2)">'+wkEsc(_hkFlowNode(x))+'</span>'   /* T-267i67：当前节点 */
         +'<span class="wk-hint">更新：'+wkEsc((x.updated_at||'—').slice(0,16))+'</span>'
         +_hkRemarkHtml(x)
-        +'<span></span>'   /* T-267i79：弹性空列（备注限宽后吸收余量，操作按钮仍右对齐） */
         +'<span class="hk-acts">'
         +(canEdit?'<button class="wk-btn p" onclick="wkEditDraft('+x.id+')" title="回填到周报撰写页继续编辑">编辑</button>':'')
         +'<button class="wx-ghost" onclick="hkToggleView(\''+gid+'\',function(){return hkOwnView(\''+gid+'\','+x.id+')})">查看内容</button>'
