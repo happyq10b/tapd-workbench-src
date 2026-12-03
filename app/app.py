@@ -11762,9 +11762,16 @@ def _wk_report_row(rid):
     return dict(rows[0]) if rows else None
 
 
+# T-267i84：周报字段长度上限（与前端 WK_MAX 同口径）——合并后文本可能变长，
+#   放宽此处截断（原 board 80 / item 200 / progress 2000 / src_card 500 / src_name 200），
+#   由前端在保存/提交前拦截超限内容（弹窗提示），避免服务端静默截断丢数据。
+WK_FIELD_MAX = {'board': 500, 'item': 1000, 'progress': 8000, 'src_card': 2000, 'src_name': 500}
+
+
 def _wk_validate_content(content):
     """T-265：除备注外全部字段必填——至少一行有效内容，行内 板块/事项/每周进展 不得为空。
-    完全空行忽略；校验通过返回有效行集（空行已剔除）。"""
+    完全空行忽略；校验通过返回有效行集（空行已剔除）。
+    T-267i84：字段长度超限直接拒绝（不再静默截断丢数据）——合并后文本变长时给出明确提示。"""
     eff = [r for r in (content or [])
            if any(str(r.get(k, '') or '').strip() for k in ('board', 'item', 'progress'))]
     if not eff:
@@ -11774,6 +11781,14 @@ def _wk_validate_content(content):
                 if not str(r.get(k, '') or '').strip()]
         if miss:
             raise HTTPException(400, '第 %d 行%s：%s 必填（备注选填）' % (i, r.get('category') or '', ' / '.join(miss)))
+        # T-267i84：长度校验（与前端 WK_MAX 同口径）——超限拒绝，避免存半截数据
+        for fld, label in (('board', '板块'), ('item', '事项'), ('progress', '每周进展'),
+                           ('src_card', '事项链接'), ('src_name', '来源')):
+            n = len(str(r.get(fld, '') or ''))
+            mx = WK_FIELD_MAX.get(fld, 0)
+            if mx and n > mx:
+                raise HTTPException(400, '第 %d 行%s：%s %d/%d 字，超出 %d 字——请精简后再保存'
+                                    % (i, r.get('category') or '', label, n, mx, n - mx))
     return eff
 
 
@@ -11972,10 +11987,10 @@ def _wk_replace_items(rid, content):
     for i, it in enumerate(content or []):
         dbe('''INSERT INTO weekly_report_items (report_id, seq, category, board, item, progress, src_card, src_name, src_grp)
                VALUES (?,?,?,?,?,?,?,?,?)''',
-            (rid, i, (it.get('category') or '')[:40], (it.get('board') or '')[:80],
-             (it.get('item') or '')[:200], (it.get('progress') or '')[:2000],
-             (it.get('src_card') or it.get('card_id') or '')[:500],   # T-250u：多链接「;」拼接
-             (it.get('src_name') or '')[:200],                        # T-250u：多来源人「;」拼接
+            (rid, i, (it.get('category') or '')[:40], (it.get('board') or '')[:WK_FIELD_MAX['board']],
+             (it.get('item') or '')[:WK_FIELD_MAX['item']], (it.get('progress') or '')[:WK_FIELD_MAX['progress']],
+             (it.get('src_card') or it.get('card_id') or '')[:WK_FIELD_MAX['src_card']],   # T-250u：多链接「;」拼接
+             (it.get('src_name') or '')[:WK_FIELD_MAX['src_name']],                        # T-250u：多来源人「;」拼接
              (it.get('src_grp') or it.get('_grp') or '')[:8]))        # T-250z：行来源组标记
 
 
