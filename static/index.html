@@ -1520,7 +1520,7 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 /* T-267i17：历史列表行栅格对齐——固定列轨（标题/状态/时间/备注/操作），徽标列定宽居中，
    备注与右侧操作按钮之间留距；本人行与下级行各一套列轨 */
 /* T-267i59：两组行统一栅格模板——下级提交与我的提交同列对齐（own 行角色列放占位 span） */
-.wk-child.wk-hrow{display:grid;grid-template-columns:112px 64px 72px 142px minmax(0,1fr) auto;gap:12px;align-items:center}   /* T-267i18：标题列缩到贴合最长标题,余量归备注列 */
+.wk-child.wk-hrow{display:grid;grid-template-columns:112px 64px 72px 90px 142px minmax(0,1fr) auto;gap:12px;align-items:center}   /* T-267i18/i67：标题列缩到贴合最长标题,余量归备注列；节点列插在状态与时间之间 */
 .wk-hrow .hk-t{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wk-hrow .hk-c{display:inline-flex;justify-content:center}
 .wk-hrow .hk-acts{display:flex;gap:8px;justify-content:flex-end}
@@ -17940,6 +17940,19 @@ function _hkPass(x){
   var srcs=WK_H.srcs[x.id]||[];
   return srcs.some(function(n){return WK_H.srcSel[n];});
 }
+/* T-267i67：当前节点——周报在提交流程中停留的环节（submitted=审核人环节；reviewed=已过审进入下一环节；
+   草稿/打回=撰写中；归档=归档） */
+function _hkFlowNode(x){
+  if(x.status==='archived')return '归档';
+  if(!x.status||x.status==='draft'||x.status==='rejected')return '撰写中';
+  var CH=['member','group_leader','dept_clerk','dept_head','center_clerk','gm','center_head'];
+  var NM=['组员','组长','部门文书','部门长','中心文书','总经理','中心负责人'];
+  var ri={member:1,group_leader:2,dept_clerk:3,dept_head:4,center_clerk:5,gm:6}[x.role_key];
+  if(ri===undefined)return '—';
+  var ni=x.status==='submitted'?ri:ri+1;
+  if(ni>=CH.length)return '归档前';
+  return '环节：'+NM[ni];
+}
 function wkHistRender(){
   var body=document.getElementById('histBody');if(!body)return;
   var selW=WK_H.cands.filter(function(w){return WK_H.sel[w];});
@@ -17977,6 +17990,7 @@ function wkHistRender(){
         +'<b class="hk-t" title="'+wkEsc(x.name||x.username)+'">'+wkEsc(x.name||x.username)+'</b>'
         +'<span class="hk-c"><span class="wk-badge">'+wkEsc(WK_ROLES[x.role_key]||'')+'</span></span>'
         +'<span class="hk-c">'+wkStBadge(x.status)+'</span>'
+        +'<span class="hk-c" style="font-size:12px;color:var(--text2)">'+wkEsc(_hkFlowNode(x))+'</span>'   /* T-267i67：当前节点 */
         +'<span class="wk-hint">提交：'+wkEsc((x.submitted_at||'—').slice(0,16))+'</span>'
         +_hkRemarkHtml(x)
         +'<span class="hk-acts">'
@@ -17995,6 +18009,7 @@ function wkHistRender(){
         +'<b class="hk-t" title="'+wkEsc(t)+'">'+wkEsc(t)+'</b>'
         +'<span></span>'   /* T-267i59：角色列占位——与下级提交行同列对齐 */
         +'<span class="hk-c">'+wkStBadge(x.status)+'</span>'
+        +'<span class="hk-c" style="font-size:12px;color:var(--text2)">'+wkEsc(_hkFlowNode(x))+'</span>'   /* T-267i67：当前节点 */
         +'<span class="wk-hint">更新：'+wkEsc((x.updated_at||'—').slice(0,16))+'</span>'
         +_hkRemarkHtml(x)
         +'<span class="hk-acts">'
