@@ -1478,6 +1478,10 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-tab{padding:6px 16px;border:1px solid var(--border);border-radius:var(--radius-sm);background:#fff;color:var(--text2);font-size:13px;cursor:pointer}
 .wk-tab.on{background:var(--primary,#2563eb);border-color:var(--primary,#2563eb);color:#fff}
 .wk-badge{display:inline-block;padding:1px 8px;border-radius:8px;font-size:11px;background:#eef3fb;color:#2563eb;border:1px solid #c9dbf5}
+/* T-267i94：【退出编辑】红色加粗高对比——醒目易辨（原为灰色 ghost 按钮，识别度低） */
+.wk-exit-edit{color:#cf1322 !important;border-color:#ffa39e !important;background:#fff1f0 !important;
+  font-weight:700;font-size:12.5px;padding:3px 12px;border-radius:var(--radius-sm)}
+.wk-exit-edit:hover{background:#ffe3e0 !important;border-color:#ff7875 !important;color:#a8071a !important}
 /* T-267i93：来源列多名字竖排——上下之间留 4px 空白，避免文字贴太近 */
 .wk-src-list{display:inline-flex;flex-direction:column;align-items:flex-start;gap:4px;vertical-align:top}
 .wk-src-list .wk-badge{white-space:nowrap}
@@ -2999,7 +3003,7 @@ function goLogin(){
      与事项工作台零耦合：wk* JS 命名空间 + wk-* CSS，切换走 switchPage（工作台 DOM 常驻零状态丢失）。 -->
 <div class="wrap" id="pageWeekly" hidden>
   <div id="weeklyView" style="display:flex;flex-direction:column;min-height:72vh">
-    <div class="wk-top" style="border:1px solid var(--border);border-radius:var(--radius);margin-bottom:12px">
+    <div class="wk-top" style="border:1px solid var(--border);border-radius:var(--radius);margin-bottom:12px;padding:9px 16px">
       <b style="font-size:15px;color:var(--text);white-space:nowrap;flex:none">周报工作台</b>
       <div class="wk-tabs" style="flex:none">
         <button class="wk-tab on" id="wktInt" onclick="wkShow('int')" title="按周填报 / 状态看板 / 待办（周数单选）" style="white-space:nowrap">周报撰写</button>
@@ -3009,8 +3013,9 @@ function goLogin(){
       <!-- T-267i92e：流程条紧跟年/周选择器（弹性空白移到其后）——避免流程条被推到卡片最右而顶边/溢出。
            历史视图用 order 把筛选 chips 排到流程条之前（两者互斥显示，各自位置稳定）。 -->
       <span id="wkTopHistChips" style="display:none;gap:6px;align-items:center;margin-left:14px;flex:none;flex-wrap:nowrap;white-space:nowrap;order:1"></span>
-      <span id="wkTopFlow" style="display:flex;align-items:center;flex:none;margin-left:14px;order:2"></span>
-      <span style="flex:1;min-width:8px;order:3"></span>
+      <!-- T-267i94：流程条靠右对齐（弹性空白在它之前），右侧留 16px 内边距避免贴边/溢出 -->
+      <span style="flex:1;min-width:8px;order:2"></span>
+      <span id="wkTopFlow" style="display:flex;align-items:center;flex:none;margin-left:14px;margin-right:16px;order:3"></span>
     </div>
     <div class="wk-body" id="wkBody" style="padding:0"></div>
     <div id="wkHisBody" style="display:none">
@@ -17316,7 +17321,7 @@ function clampAllPersonBoxes(root){
 
 // ==================== 周报集成（T-250） ====================
 // 全屏独立视图，与事项工作台零耦合：WK* 命名空间，不触碰看板/事项任何渲染逻辑。
-var WK={week:'',info:null,tab:'fill',rows:[],extras:'',viewAcc:'',seq:0,asmSel:{},fold:{},role:'',srcFilter:[],pickCat:'',pickSel:new Set(),
+var WK={week:'',info:null,tab:'fill',rows:[],extras:'',viewAcc:'',seq:0,asmSel:{},fold:{},role:'',srcFilter:[],pickCat:'',pickSel:[],pickAll:0,   /* T-267i93：数组保序；T-267i94：全局勾选态 */
         editRid:0,editTitle:'',editStatus:'',baseline:null,pendingBackfill:null};   // T-263：editRid=历史回填的草稿行 id；editStatus=该行状态(draft/rejected)；baseline=未保存脏检查基线；pendingBackfill=历史页回填暂存
 /* T-267i89：工作台输入框字数上限（描述/板块说明/每周进展）——与后端截断口径一致 */
 var WKLEN={desc:8000,colDesc:4000,wp:2000};
@@ -17779,7 +17784,10 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
     /* ── 第二部分：周报编辑（类别表格 + 附加说明 + 提交） ──
        T-267i46：流程条移至页面顶栏；T-267i47：按钮顺序=撤回/前进/保存/提交（用户指定）；
        T-267i51：编辑标识槽移入本行标题右侧（原周数条内容，随会话有无显隐） */
-    h+='<div class="wk-sec" id="wkFillSec"><div style="display:flex;align-items:center;gap:16px"><h4 style="margin:0">周报编辑</h4><span id="wkEditBadgeSlot" style="display:contents"></span><span style="flex:1"></span>'
+    h+='<div class="wk-sec" id="wkFillSec"><div style="display:flex;align-items:center;gap:16px"><h4 style="margin:0">周报编辑</h4><span id="wkEditBadgeSlot" style="display:contents"></span>'
+      /* T-267i94：勾选组件收束到编辑头（退出编辑之后）——统一入口：所有类别展开并进入勾选态 */
+      +'<span id="wkPickBar" style="display:contents"></span>'
+      +'<span style="flex:1"></span>'
       +wkUndoRedoHtml()
       +'<span style="display:flex;gap:8px;flex:none">'+wkActBtns(info)
       +(info.ctx.role_key==='center_clerk'?'<button class="wk-btn" onclick="wkArchiveWeek()" title="一键归档本周全部周报（归档后全链路只读）">一键归档</button>':'')
@@ -17787,6 +17795,8 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
     h+=wkEditBanner(info);
     /* T-267i78：补回上级分支的编辑表格容器（i48 改备注块时误删 → 上级视图只剩备注、无表格） */
     h+='<div id="wkRows">'+wkRowsHtml()+'</div>';
+    /* T-267i94：勾选按钮组填入编辑头（退出编辑之后） */
+    setTimeout(function(){wkPickBarRefresh();},0);
     /* T-267i48：备注块仅在表格有数据时显示（空态隐藏）——wkRefreshRows 随行数联动 */
     h+='<div id="wkExtrasWrap" style="margin-top:8px;display:'+(WK.rows.length?'':'none')+'"><b style="font-size:12.5px">备注</b><textarea id="wkExtras" class="wk-tbl" style="width:100%;min-height:56px;border:1px solid var(--border);margin-top:4px" placeholder="可填写补充说明 / 风险协调等（随周报上推，展示在上级的周报集成卡）"></textarea></div>';
   }else{
@@ -17821,7 +17831,7 @@ function wkRowsHtml(){
   if(WK.srcFilter.length&&!all.length)return '<div class="wk-hint" style="padding:16px">当前表格中没有匹配所选来源人的行——可点击周报集成卡中的姓名调整或取消。</div>';
   WK_CATS.forEach(function(cat){
     var folded=!!WK.fold[cat];            // T-250p：类别折叠态（重渲染保留）
-    var picking=(WK.pickCat===cat);       // T-267i84：该类别处于勾选态
+    var picking=!!WK.pickAll;              // T-267i94：全局勾选态（所有类别同时可勾选）
     h+='<div class="wk-catwrap'+(folded?' folded':'')+'">'
       +'<div class="wk-cat" onclick="wkToggleCat(\''+cat+'\')" title="点击折叠 / 展开该类别"><span class="wk-foldico">'+(folded?'▸':'▾')+'</span>'+wkEsc(cat)+(folded?'　·　'+(cats[cat]||[]).length+' 行（已折叠）':'')
       +wkPickBtns(cat,picking)+'</div>'
@@ -17859,29 +17869,39 @@ function wkRowsHtml(){
   });
   return h;
 }
-/* T-267i84：类别标题右侧的勾选/取消/合并按钮（勾选态替换，位置固定不跳动） */
+/* T-267i94：编辑头的勾选按钮组——【勾选】/【取消】/【删除】统一在此（退出编辑之后）。
+   类别标题只保留【合并】。 */
+function wkPickBarHtml(){
+  if(WK.pickAll){
+    return '<button class="wk-btn" onclick="wkPickCancel()" title="退出勾选状态">取消</button>'
+      +'<button class="wk-btn d" onclick="wkDelPicked()" title="删除所有类别中已勾选的事项">删除</button>';
+  }
+  return '<button class="wk-btn" onclick="wkPickEnter()" title="进入勾选状态：所有类别自动展开，可勾选各类别中已填好的事项">勾选</button>';
+}
+function wkPickBarRefresh(){
+  var slot=document.getElementById('wkPickBar');if(!slot)return;
+  slot.innerHTML=wkPickBarHtml();
+}
+/* T-267i94：类别标题右侧**只保留【合并】**按钮。
+   勾选/取消/删除已收束到**周报编辑标题行**（唯一入口，见 wkPickBar）。
+   T-267i94：合并**仅限同一类别内**（wkMergeRows 按类别过滤 + 跨类别勾选时提示）。 */
 function wkPickBtns(cat,picking){
   var stop='event.stopPropagation();';
-  if(picking){
-    /* T-267i85：勾选态三键齐备——【取消】（退出勾选）/【合并】（并成一条）/【删除】（仅删勾选项） */
-    return '<span class="wk-catbtns" onclick="'+stop+'">'
-      +'<button class="wk-btn wk-catbtn" onclick="'+stop+'wkPickCancel()">取消</button>'
-      +'<button class="wk-btn wk-catbtn p" onclick="'+stop+'wkMergeRows()">合并</button>'
-      +'<button class="wk-btn wk-catbtn d" onclick="'+stop+'wkDelPicked()">删除</button></span>';
-  }
   return '<span class="wk-catbtns" onclick="'+stop+'">'
-    +'<button class="wk-btn wk-catbtn" onclick="'+stop+'wkPickEnter(\''+wkEsc(cat)+'\')">勾选</button></span>';
+    +'<button class="wk-btn wk-catbtn p" onclick="'+stop+'wkMergeRows(\''+wkEsc(cat)+'\')"'
+    +' title="将本类别中勾选的多条事项合并为一条（仅限同一类别内）">合并</button></span>';
 }
-/* T-267i85：删除当前勾选项（仅限本类别勾选态）——可撤回 */
+/* T-267i94：删除**所有类别**中已勾选的事项（勾选组件已收束到编辑头，勾选态为全局）——可撤回 */
 function wkDelPicked(){
-  var cat=WK.pickCat;
-  if(!cat){toast('请先点击类别后的【勾选】');return}
-  var sel=WK.rows.filter(function(r){return r.category===cat&&_wkPickHas(r);});
+  if(!WK.pickAll){toast('请先点击【勾选】进入勾选状态');return}
+  var sel=WK.rows.filter(function(r){return _wkPickHas(r);});
   if(!sel.length){toast('请先勾选要删除的事项');return}
   wkPushHist();
   WK.rows=WK.rows.filter(function(r){return sel.indexOf(r)<0;});
   WK.pickCat='';WK.pickSel=[];        /* T-267i93：数组保序 */
+  WK.pickAll=0;                       /* T-267i94：退出全局勾选态 */
   wkRefreshRows();
+  wkPickBarRefresh();
   toast('已删除 '+sel.length+' 条事项');
 }
 /* T-267i84：勾选框——只有「已填好」的行可勾选（板块/事项/进展任一有内容） */
@@ -17899,14 +17919,20 @@ function _wkPickBox(r,i){
   if(!has)return '<span class="wk-pick-off" title="该行尚未填写内容">—</span>';
   return '<input type="checkbox" '+(_wkPickHas(r)?'checked':'')+' onchange="wkPickToggle('+i+',this.checked)" title="勾选此行参与合并">';
 }
-/* T-267i84：进入勾选态（同一时刻只有一个类别处于勾选态） */
+/* T-267i94：进入勾选态——**所有类别自动展开并全部进入勾选态**（勾选组件已收束为编辑头唯一入口）。
+   pickAll=1 表示全局勾选态（跨类别勾选）；合并时仍按类别过滤 → 禁止跨类别合并。 */
 function wkPickEnter(cat){
-  WK.pickCat=cat;WK.pickSel=[];        /* T-267i93：数组保序（合并按勾选先后排列） */
+  WK.pickCat=cat||'';WK.pickSel=[];   /* T-267i93：数组保序 */
+  WK.pickAll=1;                        /* T-267i94：全局勾选态 */
+  WK.fold={};                          /* T-267i94：所有类别自动展开 */
   wkRefreshRows();
+  wkPickBarRefresh();
 }
 function wkPickCancel(){
   WK.pickCat='';WK.pickSel=[];        /* T-267i93：数组保序 */
+  WK.pickAll=0;                       /* T-267i94：退出全局勾选态 */
   wkRefreshRows();
+  wkPickBarRefresh();
 }
 function wkPickToggle(i,on){
   /* T-267i93：pickSel 改为数组保序——勾选先后即合并后的上下顺序 */
@@ -17918,17 +17944,25 @@ function wkPickToggle(i,on){
 }
 /* T-267i84：把勾选的多条事项合并为一条——板块/事项/进展按文本换行拼接，
    链接与来源分别追加合并（去重保留顺序），删除按钮随行只保留一个；合并后退出勾选态 */
-function wkMergeRows(){
-  var cat=WK.pickCat;
-  if(!cat)return;
-  /* T-267i93：**按勾选先后顺序**取行（pickSel 为保序数组），不是按表格原始顺序 */
+function wkMergeRows(catArg){
+  /* T-267i94：合并**仅限同一类别内**——catArg 为该类别标题（类别标题上的【合并】按钮传入）。
+     勾选态已是全局（跨类别可勾选），但合并时按类别过滤 → 禁止跨类别合并。 */
+  var cat=catArg||WK.pickCat;
+  if(!cat){toast('请在要合并的类别标题上点击【合并】');return}
   var sel=[];
   _wkPickList().forEach(function(r){
     if(r&&r.category===cat&&sel.indexOf(r)<0)sel.push(r);
   });
   /* 兜底：pickSel 为空但有勾选标记时，按表格顺序取（不丢内容） */
   if(!sel.length)sel=WK.rows.filter(function(r){return r.category===cat&&_wkPickHas(r);});
-  if(sel.length<2){toast('请至少勾选两条事项再合并');return}
+  if(sel.length<2){
+    /* 跨类别勾选时给出明确提示：合并只在同一类别内进行 */
+    var other=WK.rows.filter(function(r){return _wkPickHas(r)&&r.category!==cat;});
+    toast(other.length
+      ? '合并仅限同一类别内——「'+cat+'」中只勾选了 '+sel.length+' 条（其他类别勾选的 '+other.length+' 条不参与）'
+      : '请至少勾选两条事项再合并');
+    return;
+  }
   wkPushHist();
   var uniq=function(arr){var o=[];arr.forEach(function(v){v=String(v||'').trim();if(v&&o.indexOf(v)<0)o.push(v);});return o;};
   var cards=[],names=[];
@@ -18629,7 +18663,7 @@ function _wkAutoGrow(){
     t.style.height=Math.min(Math.max(t.scrollHeight+4,48),400)+'px';
   });
 }
-function wkRefreshRows(){var el=document.getElementById('wkRows');if(el)el.innerHTML=wkRowsHtml();wkApplyColW();_wkAutoGrow();_wkSrcFilterLabel();if(typeof wkEditBadgeRefresh==='function')wkEditBadgeRefresh();var exw=document.getElementById('wkExtrasWrap');if(exw)exw.style.display=WK.rows.length?'':'none'}   // T-267i25/i48：行变更同步编辑标识与备注块显隐
+function wkRefreshRows(){var el=document.getElementById('wkRows');if(el)el.innerHTML=wkRowsHtml();wkApplyColW();_wkAutoGrow();_wkSrcFilterLabel();if(typeof wkEditBadgeRefresh==='function')wkEditBadgeRefresh();if(typeof wkPickBarRefresh==='function')wkPickBarRefresh();var exw=document.getElementById('wkExtrasWrap');if(exw)exw.style.display=WK.rows.length?'':'none'}   // T-267i25/i48：行变更同步编辑标识与备注块显隐
 /* ---------- 行级撤回/前进（T-250i）----------
    全量快照栈：每次行级变更（改单元格/加行/删行/拉取覆盖）前压入当前行集快照（上限 50 步），
    撤回/前进 = 弹栈整集恢复 —— 行序、跨类别行与索引天然一致；
@@ -18926,7 +18960,7 @@ function wkEditBadgeRefresh(){
   var eb=WK.pendingBackfill||null;
   if(!eb&&WK.rows.length)eb={week:WK.week,rid:WK.editRid||0,title:WK.editTitle||'',status:WK.editStatus||''};
   slot.innerHTML=eb?('<span class="wk-badge wk-edit-badge" title="当前编辑文本">'+wkEsc(_wkEditName(eb))+'</span>'   /* T-267i35：去掉「编辑中：」前缀，完整展示不截断 */
-    +'<button class="wx-ghost" onclick="wkExitEdit()" title="退出当前文本的编辑（未保存内容自动临时保存，重新进入时可恢复）" style="margin-left:14px">退出编辑</button>'):'';   /* T-267i88：删除末尾竖杠 + 放宽徽标与按钮间距 */
+    +'<button class="wx-ghost wk-exit-edit" onclick="wkExitEdit()" title="退出当前文本的编辑（未保存内容自动临时保存，重新进入时可恢复）" style="margin-left:14px">退出编辑</button>'):'';   /* T-267i88：删除末尾竖杠 + 放宽徽标与按钮间距 */
 }
 /* T-267i9b：进入默认**最低层级岗位**（用户 2026-12-02 口径：hym 组员、zwt 组长进组长的视角）
    ——在 wkLoadPage 首个响应里按 ctx.my_roles 的 level 选取最低岗位改锚重取；
