@@ -1497,11 +1497,15 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-addline{margin:-2px 0 10px}
 .wk-catwrap.folded .wk-tbl,.wk-catwrap.folded .wk-addline,.wk-catwrap.folded .wk-bgrp{display:none}
 /* T-267i84：类别标题右侧按钮组（勾选/取消/合并）——不撑开标题，占位固定 */
+/* T-267i96：【合并】按钮样式与【勾选】完全一致（.wk-btn 白底描边 12px）
+   —— 去掉 .wk-catbtn 的小号蓝底实心样式，避免特立独行 */
 .wk-catbtns{display:inline-flex;gap:6px;margin-left:12px;vertical-align:middle}
-.wk-catbtn{padding:1px 9px;font-size:11.5px;line-height:1.7;white-space:nowrap}
-.wk-catbtn.p{background:#2563eb;border-color:#2563eb;color:#fff}
-.wk-catbtn.d{color:var(--danger);border-color:#ffccc7;background:#fff}
-.wk-catbtn.d:hover{background:#fff1f0;border-color:#ffa39e}
+.wk-catbtns .wk-btn{padding:3px 12px;font-size:12px;line-height:1.5}
+/* T-267i96：② 勾选序号徽标（勾选框右侧的小圆号，显示勾选先后） */
+.wk-pick-wrap{display:inline-flex;align-items:center;gap:4px;justify-content:center}
+.wk-pick-no{display:inline-block;min-width:15px;height:15px;line-height:15px;padding:0 3px;
+  border-radius:8px;background:#2563eb;color:#fff;font-size:10px;text-align:center;
+  font-weight:600;box-sizing:border-box}
 /* T-267i84：勾选列 */
 .wk-tbl th.wk-pick-th{width:28px}
 .wk-tbl td.wk-pick-td{width:28px;text-align:center;padding:4px 2px;vertical-align:middle}
@@ -17884,11 +17888,15 @@ function wkPickBarRefresh(){
 }
 /* T-267i94：类别标题右侧**只保留【合并】**按钮。
    勾选/取消/删除已收束到**周报编辑标题行**（唯一入口，见 wkPickBar）。
-   T-267i94：合并**仅限同一类别内**（wkMergeRows 按类别过滤 + 跨类别勾选时提示）。 */
+   T-267i94：合并**仅限同一类别内**（wkMergeRows 按类别过滤 + 跨类别勾选时提示）。
+   T-267i96：①【合并】**默认不显示**，仅进入勾选态（picking=1）后出现；
+             ②样式与【勾选】按钮完全一致（统一 .wk-btn 白底描边，不再用 .wk-catbtn 小号蓝底）。 */
 function wkPickBtns(cat,picking){
+  /* T-267i96：非勾选态不渲染【合并】按钮（默认隐藏） */
+  if(!picking)return '';
   var stop='event.stopPropagation();';
   return '<span class="wk-catbtns" onclick="'+stop+'">'
-    +'<button class="wk-btn wk-catbtn p" onclick="'+stop+'wkMergeRows(\''+wkEsc(cat)+'\')"'
+    +'<button class="wk-btn" onclick="'+stop+'wkMergeRows(\''+wkEsc(cat)+'\')"'
     +' title="将本类别中勾选的多条事项合并为一条（仅限同一类别内）">合并</button></span>';
 }
 /* T-267i94：删除**所有类别**中已勾选的事项（勾选组件已收束到编辑头，勾选态为全局）——可撤回 */
@@ -17917,7 +17925,18 @@ function _wkPickList(){
 function _wkPickBox(r,i){
   var has=String(r.board||'').trim()||String(r.item||'').trim()||String(r.progress||'').trim();
   if(!has)return '<span class="wk-pick-off" title="该行尚未填写内容">—</span>';
-  return '<input type="checkbox" '+(_wkPickHas(r)?'checked':'')+' onchange="wkPickToggle('+i+',this.checked)" title="勾选此行参与合并">';
+  /* T-267i96：② 已勾选的行显示**按勾选先后**的序号徽标（1. 2. 3. …），便于区分先后 */
+  var ord=_wkPickOrder(r);
+  var badge=ord?'<span class="wk-pick-no" title="第 '+ord+' 个勾选（合并后按此顺序编号）">'+ord+'</span>':'';
+  return '<span class="wk-pick-wrap">'
+    +'<input type="checkbox" '+(_wkPickHas(r)?'checked':'')+' onchange="wkPickToggle('+i+',this.checked)" title="勾选此行参与合并">'
+    +badge+'</span>';
+}
+/* T-267i96：② 取某行在勾选序列中的序号（1 起）；未勾选返回 0 */
+function _wkPickOrder(r){
+  var lst=_wkPickList();
+  var k=lst.indexOf(r);
+  return k>=0?k+1:0;
 }
 /* T-267i94：进入勾选态——**所有类别自动展开并全部进入勾选态**（勾选组件已收束为编辑头唯一入口）。
    pickAll=1 表示全局勾选态（跨类别勾选）；合并时仍按类别过滤 → 禁止跨类别合并。 */
@@ -17939,8 +17958,82 @@ function wkPickToggle(i,on){
   var r=WK.rows[i];if(!r)return;
   if(!(typeof WK.pickSel.indexOf==='function'))WK.pickSel=[];   // 旧 Set 数据 → 转数组
   var k=WK.pickSel.indexOf(r);
-  if(on){if(k<0)WK.pickSel.push(r);}       // 追加到末尾（记录勾选先后）
-  else if(k>=0)WK.pickSel.splice(k,1);     // 取消勾选移除
+  if(on){
+    if(k<0)WK.pickSel.push(r);              // 追加到末尾（记录勾选先后）
+    /* T-267i96：③ 追加勾选时，若该行**已带序号**（此前合并过），
+       先清除原有序号，再统一重新编号（序号与合并按钮状态保持一致）。 */
+    _wkRenumberPicked();
+  }else if(k>=0){
+    WK.pickSel.splice(k,1);                 // 取消勾选移除
+    /* T-267i96：取消勾选同样需要重新编号（剩余项序号连续、不错位） */
+    _wkRenumberPicked();
+  }
+}
+/* ---------- T-267i96：序号剥离与统一重编号 ---------- */
+/* 合并行的正文是多行拼接（换行分隔），每行形如「N. 标题。进展」。
+   序号是纯文本前缀，剥离时**逐行**处理（不能整段当一行处理）。 */
+function _wkStripSeq(txt){
+  return String(txt==null?'':txt).split('\n').map(function(line){
+    return line.replace(/^\s*\d+\.\s*/, '');        // 去掉行首「N. 」序号
+  }).join('\n');
+}
+/* 去掉全部序号后的每行正文（合并行 → 拆成多行；普通行 → 单行） */
+function _wkBodyLines(r){
+  return String(r&&r.progress||'').split('\n').filter(function(x){return String(x).trim()!=='';})
+          .map(function(x){return _wkStripSeq(x).trim();})
+          .filter(function(x){return x!=='';});
+}
+/* T-267i96：合成某行的**纯正文**（不含序号）——用于合并/编号。
+   普通行：item + 句号 + progress（progress 里的旧序号先剥掉）；
+   合并行：progress 的多行，每行剥掉旧序号后原样保留（标题已在正文里，item 为空）。 */
+function _wkPlainBody(r){
+  var it=String(r&&r.item||'').trim();
+  var pg=String(r&&r.progress||'');
+  /* 普通行：标题 + 句号 + 进展（progress 里可能残留旧序号 → 一并剥掉，避免叠加） */
+  if(it)return (it+'。'+_wkStripSeq(pg)).trim();
+  /* 合并行：逐行剥离（item 已清空，标题在正文里） */
+  return _wkBodyLines(r).join('\n');
+}
+/* T-267i96：把**纯正文文本**拆成若干行（每行一条，序号已剥离） */
+function _wkTextLines(txt){
+  return String(txt==null?'':txt).split('\n')
+          .map(function(x){return _wkStripSeq(x).trim();})
+          .filter(function(x){return x!=='';});
+}
+/* T-267i96：该行在勾选序列中占几个序号 —— 普通行占 1 个，已合并体按其正文行数占多个 */
+function _wkMgLineCount(r){
+  if(r&&r._grp==='mg')return Math.max(1,_wkBodyLines(r).length);
+  return 1;
+}
+/* T-267i96：③ 按当前勾选顺序，**统一重新编号**所有被勾选的行。
+   · 普通行（单行正文）→ 前缀「N. 」
+   · 已合并行（多行正文）→ 每行分别按其在合并体内的序位编号
+   序号写回 progress（纯文本，用户可像编辑正文一样修改）。 */
+function _wkRenumberPicked(){
+  /* T-267i96：③ 追加/取消勾选后，**统一重新编号**。
+     关键区分（避免污染普通行正文）：
+       · 已合并行（_grp==='mg'）→ 正文本就含序号 → 必须先清除原序号再重编号；
+       · 普通行 → 正文不含序号 → **不动它的正文**，序号只在合并那一刻生成。
+     序号在整条勾选序列上连续（合并体的多行各自占一个序号），反映真实先后。 */
+  var lst=_wkPickList();
+  if(!lst.length)return;
+  /* 先算每行在序列中的起始序号（**用索引数组**，不能用行对象作属性键——
+     JS 会把对象转成 "[object Object]" → 所有行共用一个键 → 序号起点全错）。
+     计数规则：普通行占 1 个序号，合并体按其正文行数占多个。 */
+  var startOf=[],n=0;
+  lst.forEach(function(r,i){
+    startOf[i]=n;
+    n+=_wkMgLineCount(r);
+  });
+  lst.forEach(function(r,i){
+    if(r._grp!=='mg')return;                 // 普通行正文不动
+    var lines=_wkBodyLines(r);
+    if(!lines.length)return;
+    var st=startOf[i]+1;
+    r.progress=lines.map(function(ln,li){
+      return (st+li)+'. '+ln;                // 清除旧序号后按新顺序重编号
+    }).join('\n');
+  });
 }
 /* T-267i84：把勾选的多条事项合并为一条——板块/事项/进展按文本换行拼接，
    链接与来源分别追加合并（去重保留顺序），删除按钮随行只保留一个；合并后退出勾选态 */
@@ -17981,7 +18074,16 @@ function wkMergeRows(catArg){
     /* T-267i93：**仅「完成情况」列**追加序号【1. 】【2. 】…（按勾选先后），
        序号是**普通文本**——写入 progress，用户可像编辑正文一样修改；
        板块/链接/来源等其他字段不追加序号。 */
-    progress:sel.map(function(r,i){return (i+1)+'. '+_wkDoneText(r).trim();}).join('\n'),
+    /* T-267i96：③ 合并前先剥离各行原有序号（避免「1. 1. xxx」叠加），
+       再按勾选顺序统一编号【1. 】【2. 】…；序号是普通文本（可编辑）。
+       合并体（已合并过的行）内部的多行**各自**占一个连续序号。 */
+    progress:(function(){
+      var n=0,buf=[];
+      sel.forEach(function(r){
+        _wkTextLines(_wkPlainBody(r)).forEach(function(ln){ n++; buf.push(n+'. '+ln); });
+      });
+      return buf.join('\n');
+    })(),
     src_card:cards.join(';'),
     src_name:names.join(';'),
     _grp:'mg'                                   // 合并行：来源按存储展示，不随链接改写
