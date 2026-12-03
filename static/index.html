@@ -1574,6 +1574,28 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-view .wk-chip{white-space:normal;word-break:break-all;max-width:100%;vertical-align:top}   /* 长事项链接名换行收纳，不撑破列 */
 .wk-view .wk-chip .wk-lname{white-space:normal;word-break:break-all;display:inline}   /* chip 内文字同样可换行 */
 
+/* =======================================================================
+   组件：WkTable —— 零溢出表格（可拖拽列宽）· T-267i77
+   -----------------------------------------------------------------------
+   用途：只读数据表（周报查看内容、后续任何列表型只读表格）统一渲染。
+   能力：
+     ①列宽用百分比、table-layout:fixed → 表格总宽恒等于容器宽，**不溢出、无横向滚动条**；
+       单元格 overflow-wrap:anywhere → 长文本在格内换行，**完整展示不裁切**；
+     ②列头带拖拽把手：本列与相邻列同增同减、**总和恒 100%** → 拖完仍不溢出；
+     ③列宽按 key 记忆在本地（localStorage: wkt:<key>），跨会话保持；
+     ④不带 data-fld → 与全局列宽机制（像素列宽）完全隔离，互不污染。
+   用法：
+     WkTable.html({key:'weekly-items', cols:[{label:'类别',w:7,render:r=>esc(r.category)}, ...],
+                   rows:[...], emptyText:'…', footHtml:'…'})
+   ======================================================================= */
+.wkt-tbl{table-layout:fixed;width:100%;border-collapse:collapse}
+.wkt-tbl th{position:relative;overflow-wrap:anywhere}
+.wkt-tbl td{overflow-wrap:anywhere}
+.wkt-tbl .col-rs{position:absolute;top:0;right:-3px;width:9px;height:100%;cursor:col-resize;user-select:none;z-index:5}
+.wkt-tbl .col-rs::after{content:'';position:absolute;top:15%;right:3px;width:2px;height:70%;background:#c6d4ec;border-radius:2px}
+.wkt-tbl .col-rs:hover::after{background:#2563eb}
+.
+
 /* ---------- T-266 UI 改版：wx* 组件层（周报区统一视觉：色点徽章/Alert/幽灵按钮/菜单/对话框/步骤条） ---------- */
 .wx-badge{display:inline-flex;align-items:center;gap:6px;padding:1px 9px;border-radius:9px;font-size:11.5px;border:1px solid var(--border);background:#f4f6fa;color:var(--text3);white-space:nowrap}
 .wx-badge i{width:7px;height:7px;border-radius:50%;flex:none;background:var(--text3)}
@@ -1922,6 +1944,88 @@ word-break:break-all;-webkit-user-select:all;user-select:all;text-align:left}
 padding:10px 22px;border-radius:6px;font-size:14px;font-weight:600;text-decoration:none;cursor:pointer}
 #fileGuard .fg-btn:hover{background:#003d99}
 </style>
+<script>
+/* =======================================================================
+   组件：WkTable —— 零溢出表格（可拖拽列宽）· T-267i77
+   独立脚本块：先于主脚本加载，主脚本初始化异常也不影响组件可用。
+   ======================================================================= */
+window.WkTable=(function(){
+  var MIN=5;                                   // 单列最小占比(%)
+  function esc(s){return (typeof wkEsc==='function')?wkEsc(s):String(s==null?'':s);}
+  function readSaved(key,n){
+    if(!key)return null;
+    try{var v=JSON.parse(localStorage.getItem('wkt:'+key)||'null');return (v&&v.length===n)?v:null;}catch(e){return null;}
+  }
+  function writeSaved(key,pcts){
+    if(!key)return;
+    try{localStorage.setItem('wkt:'+key,JSON.stringify(pcts));}catch(e){}
+  }
+  function applyWidths(tbl,pcts){
+    var total=pcts.reduce(function(a,b){return a+(+b||0);},0)||1;
+    [].slice.call(tbl.querySelectorAll('tr:first-child th')).forEach(function(th,i){
+      th.style.width=((+pcts[i]||0)/total*100).toFixed(2)+'%';
+    });
+  }
+  function html(opts){
+    opts=opts||{};
+    var cols=opts.cols||[], rows=opts.rows||[];
+    var n=cols.length;
+    if(!n)return '';
+    var pcts=cols.map(function(c){return (+c.w)||10;});
+    var saved=readSaved(opts.key,n);
+    if(saved)pcts=saved;
+    var sum=pcts.reduce(function(a,b){return a+b;},0)||1;
+    pcts=pcts.map(function(p){return p/sum*100;});
+    var head=cols.map(function(c,i){
+      var st='width:'+pcts[i].toFixed(2)+'%';
+      if(c.align)st+=';text-align:'+c.align;
+      return '<th style="'+st+'">'+esc(c.label)+'<span class="col-rs" title="拖动调整列宽（本列与相邻列同步增减，总宽不变）"></span></th>';
+    }).join('');
+    var body=rows.map(function(r){
+      return '<tr>'+cols.map(function(c){
+        var inner=c.render?c.render(r):esc(r[c.key]);
+        return '<td'+(c.align?' style="text-align:'+c.align+'"':'')+'>'+(inner==null?'':inner)+'</td>';
+      }).join('')+'</tr>';
+    }).join('');
+    if(!rows.length)body='<tr><td colspan="'+n+'" style="color:var(--text3);text-align:center;padding:10px">'+esc(opts.emptyText||'暂无数据')+'</td></tr>';
+    return '<table class="wk-tbl wkt-tbl"'+(opts.key?' data-wkt-key="'+esc(opts.key)+'"':'')+'><tr>'+head+'</tr>'+body+'</table>'+(opts.footHtml||'');
+  }
+  /* 拖拽（事件委托，innerHTML 重绘后依然有效）——本列与相邻列同增同减，总和恒 100% */
+  function onDown(ev){
+    var h=ev.target&&ev.target.closest?ev.target.closest('.wkt-tbl .col-rs'):null;
+    if(!h)return;
+    var th=h.parentElement,tbl=th.closest?th.closest('table.wkt-tbl'):null;
+    if(!tbl)return;
+    ev.preventDefault();ev.stopPropagation();
+    var ths=[].slice.call(tbl.querySelectorAll('tr:first-child th'));
+    var i=ths.indexOf(th);
+    if(i<0||ths.length<2)return;
+    var pair=(i<ths.length-1)?[i,i+1]:[ths.length-2,ths.length-1];
+    var cur=ths.map(function(t){return parseFloat(t.style.width)||0;});
+    var pairSum=cur[pair[0]]+cur[pair[1]];
+    if(pairSum<MIN*2)return;
+    var W=tbl.getBoundingClientRect().width||1,x0=ev.clientX,cur2=cur.slice();
+    function mv(e2){
+      var d=(e2.clientX-x0)/W*100;
+      var a=Math.max(MIN,Math.min(cur[pair[0]]+d,pairSum-MIN));
+      cur2=cur.slice();cur2[pair[0]]=a;cur2[pair[1]]=pairSum-a;
+      applyWidths(tbl,cur2);
+    }
+    function up(){
+      document.removeEventListener('mousemove',mv);
+      document.removeEventListener('mouseup',up);
+      document.body.style.userSelect='';
+      var key=tbl.getAttribute('data-wkt-key');
+      if(key)writeSaved(key,[].slice.call(tbl.querySelectorAll('tr:first-child th')).map(function(t){return parseFloat(t.style.width)||0;}));
+    }
+    document.addEventListener('mousemove',mv);
+    document.addEventListener('mouseup',up);
+    document.body.style.userSelect='none';
+  }
+  if(typeof document!=='undefined')document.addEventListener('mousedown',onDown,true);
+  return {html:html,applyWidths:applyWidths,MIN:MIN};
+})();
+</script>
 <script>
 // ===== 协议判定与 API 基址 =====
 // file:// 直接打开时，相对路径 /api/xxx 会解析成 file:///api/xxx 必然失败；
@@ -17624,7 +17728,6 @@ function wkViewChild(acc){
       /* T-250m：上部展开区不放反审核按钮——该操作统一在下方「状态看板」已审核行进行；审核通过后内容仍在此展示 */
       +'</div>';
     /* T-267i2：预览表接入列宽拖拽（同历史页查看内容：拖动=本列+右邻列，同字段列全局恒等宽，localStorage 持久化） */
-    hkViewColSetup(el.querySelector('table'));   /* T-267i75：只读视图用百分比列宽（不溢出、不污染全局列宽） */
   }).catch(function(e){el.innerHTML='<div class="wk-view">'+wkEsc(e.message||'查看失败')+'</div>'});
 }
 /* T-265：必填校验——除备注外全部字段必填；全空行忽略，部分空行报错 */
@@ -18048,7 +18151,6 @@ function hkOwnView(gid,rid){
   el.innerHTML='<div style="padding:8px">'+wxSkel(3)+'</div>';
   api('/api/weekly/items?report_id='+rid).then(function(r){
     el.innerHTML='<div class="wk-view">'+_hkItemsTable(r.items,r.report,r.flows)+(r.report.extras?'<div style="margin-top:6px"><b>附加说明：</b>'+wkEsc(r.report.extras)+'</div>':'')+'</div>';
-    hkViewColSetup(el.querySelector('table'));   /* T-267i75：只读视图用百分比列宽（不溢出、不污染全局列宽） */
   }).catch(function(e){el.innerHTML='<div class="wk-view">'+wkEsc(e.message||'读取失败')+'</div>'});
 }
 /* T-263：展开下级周报（正式件）——submitted 行带 通过/打回 操作 */
@@ -18065,89 +18167,38 @@ function hkChildView(gid,rid){
         +'<button class="wk-btn p" onclick="hkReview('+rid+',\'approve\')">通过</button>'
         +'<button class="wk-btn d" onclick="hkReview('+rid+',\'reject\')">打回</button></div>':'')
       +'</div>';
-    hkViewColSetup(el.querySelector('table'));   /* T-267i75：只读视图用百分比列宽（不溢出、不污染全局列宽） */
   }).catch(function(e){el.innerHTML='<div class="wk-view">'+wkEsc(e.message||'查看失败')+'</div>'});
 }
-function hkViewColSetup(tbl){
-  /* T-267i75/76：只读查看表装配——不走 hkColSetup（那套按内容单行测宽写死像素、上限460px，会撑破面板，
-     且提议会写进全局 localStorage 污染编辑表）。这里：①列宽一律百分比（合计100%）+ table-layout:fixed
-     → 恒等于面板宽，完整展示不溢出 ②支持拖拽调整列宽：本列与相邻列同增同减（其余不变），
-     总宽恒 100% → 拖完也不会溢出；拖拽结果按列序记忆（本地） */
-  if(!tbl)return;
-  var ths=[].slice.call(tbl.querySelectorAll('tr:first-child th'));
-  if(!ths.length)return;
-  tbl.classList.add('colrs');                 // th 定位（拖拽把手锚点）
-  [].slice.call(tbl.querySelectorAll('.col-rs')).forEach(function(h){h.parentNode&&h.parentNode.removeChild(h);});
-  var PCT=[7,10,14,44,16,9];                     // 数值百分比（带%号会在归一化时算出NaN）
-  var saved=_wkViewColWRead(ths.length);
-  var arr=(saved&&saved.length===ths.length)?saved:PCT.slice(0,ths.length);
-  _wkViewColWApply(tbl,arr);
-  // 拖拽手柄：本列+右邻列（末列取左邻）同增同减，总和恒定 → 表格总宽不变
-  ths.forEach(function(th,i){
-    if(ths.length<2)return;
-    var h=document.createElement('span');h.className='col-rs';
-    h.title='拖动调整列宽（本列与相邻列同步增减，总宽不变）';
-    th.appendChild(h);
-    h.addEventListener('mousedown',function(ev){
-      ev.preventDefault();ev.stopPropagation();
-      var pair=(i<ths.length-1)?[i,i+1]:[ths.length-2,ths.length-1];
-      var cur=ths.map(function(t){return parseFloat(t.style.width)||0;});
-      var sum=cur[pair[0]]+cur[pair[1]];
-      if(sum<10)return;                        // 太窄无可调空间
-      var W=tbl.getBoundingClientRect().width||1;
-      var x0=ev.clientX;
-      function mv(e2){
-        var d=(e2.clientX-x0)/W*100;
-        var a=cur[pair[0]]+d;
-        a=Math.max(5,Math.min(a,sum-5));
-        var arr2=cur.slice();arr2[pair[0]]=a;arr2[pair[1]]=sum-a;
-        _wkViewColWApply(tbl,arr2);
-      }
-      function up(){
-        document.removeEventListener('mousemove',mv);
-        document.removeEventListener('mouseup',up);
-        document.body.style.userSelect='';
-        _wkViewColWWrite(ths.map(function(t){return parseFloat(t.style.width)||0;}));
-      }
-      document.addEventListener('mousemove',mv);
-      document.addEventListener('mouseup',up);
-      document.body.style.userSelect='none';
-    });
-  });
-}
-/* T-267i76：查看表列宽（百分比）应用/记忆——仅本表局部，不进全局列宽机制 */
-function _wkViewColWApply(tbl,arr){
-  var total=arr.reduce(function(a,b){return a+b;},0)||1;
-  [].slice.call(tbl.querySelectorAll('tr:first-child th')).forEach(function(th,i){
-    th.style.width=(arr[i]!=null)?(arr[i]/total*100).toFixed(2)+'%':'';
-  });
-}
-function _wkViewColWRead(n){
-  try{var v=JSON.parse(localStorage.getItem('wkViewColW')||'null');return (v&&v.length===n)?v:null;}catch(e){return null;}
-}
-function _wkViewColWWrite(arr){
-  try{localStorage.setItem('wkViewColW',JSON.stringify(arr));}catch(e){}
-}
+
 function _hkItemsTable(items,rep,flows){
+  /* T-267i77：改用 WkTable 组件渲染——零溢出（百分比列宽+固定布局+长文换行）、可拖拽列宽、宽度按 key 记忆；
+     组件表不带 data-fld → 与全局像素列宽机制完全隔离 */
   var its=(items||[]).map(function(row){
     var nms=String(row.src_name||'').split(';').filter(Boolean);
     var links=String(row.src_card||'').split(';').filter(Boolean).map(function(id){
       var nm=wkCardName(id)||row.item||'';   // T-267i2：下级专属板块的卡对上级不可见 → 用行内事项名快照兜底（T-250u 口径），不再显示「事项」占位
       return '<span class="wk-chip wk-linkchip" title="打开事项详情（工作台）"><span class="wk-lname wk-jump" style="font-size:11px" onclick="wkOpenCard(\''+wkEsc(id)+'\')">'+wkEsc(nm||'事项')+'</span></span>';
     }).join(' ');
-    return '<tr><td>'+wkEsc(row.category)+'</td><td>'+wkEsc(row.board)+'</td><td>'+wkEsc(row.item)+'</td><td>'+wkEsc(row.progress)+'</td>'
-      +'<td style="text-align:center">'+(links||'<span style="color:var(--text3)">—</span>')+'</td>'
-      +'<td style="text-align:center">'+(nms.length?nms.map(function(n){return '<span class="wk-badge">'+wkEsc(n)+'</span>';}).join(' '):'—')+'</td></tr>';
-  }).join('');
-  if(!(items||[]).length)its='<tr><td colspan="6" style="color:var(--text3);text-align:center;padding:10px">该周报未包含任何事项行</td></tr>';
+    return {row:row,nms:nms,links:links};
+  });
   var fl=(flows||[]).filter(function(f){return f.action!=='edit';})
     .map(function(f){return '<div class="wk-hint">'+wkEsc(f.created_at)+' · '+wkEsc(f.reviewer)+' · '
       +({approve:'审核通过',reject:'打回',unreview:'反审核打回'}[f.action]||f.action)
       +(f.comment?'（'+wkEsc(f.comment)+'）':'')+'</div>';}).join('');
-  /* T-267i75：只读查看表**不带 data-fld**——彻底断开全局列宽机制（hkColSetup/_colwCommit 会按内容测宽
-     写死像素列宽并写进 localStorage，既撑破面板又污染编辑表）。列宽用行内百分比 + 固定布局，恒等于面板宽 */
-  return '<table class="wk-tbl wk-vtbl"><tr><th style="width:7%">类别</th><th style="width:10%">板块</th><th style="width:14%">事项</th><th style="width:44%">每周进展</th><th style="width:16%">事项链接</th><th style="width:9%">来源</th></tr>'+its+'</table>'
-    +(fl?'<div style="margin-top:8px"><b>审核留痕：</b>'+fl+'</div>':'');
+  return WkTable.html({
+    key:'weekly-items',
+    cols:[
+      {label:'类别',w:7,render:function(x){return wkEsc(x.row.category);}},
+      {label:'板块',w:10,render:function(x){return wkEsc(x.row.board);}},
+      {label:'事项',w:14,render:function(x){return wkEsc(x.row.item);}},
+      {label:'每周进展',w:44,render:function(x){return wkEsc(x.row.progress);}},
+      {label:'事项链接',w:16,align:'center',render:function(x){return x.links||'<span style="color:var(--text3)">—</span>';}},
+      {label:'来源',w:9,align:'center',render:function(x){return x.nms.length?x.nms.map(function(n){return '<span class="wk-badge">'+wkEsc(n)+'</span>';}).join(' '):'—';}}
+    ],
+    rows:its,
+    emptyText:'该周报未包含任何事项行',
+    footHtml:(fl?'<div style="margin-top:8px"><b>审核留痕：</b>'+fl+'</div>':'')
+  });
 }
 /* T-263：从周报历史回填草稿到撰写页（未保存内容先确认）；周数筛选同步切到草稿所属周，
    保证「保存/提交」的 week 与草稿一致（否则被后端「周数不匹配」拦截） */
