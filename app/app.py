@@ -11765,7 +11765,7 @@ def _wk_report_row(rid):
 # T-267i84：周报字段长度上限（与前端 WK_MAX 同口径）——合并后文本可能变长，
 #   放宽此处截断（原 board 80 / item 200 / progress 2000 / src_card 500 / src_name 200），
 #   由前端在保存/提交前拦截超限内容（弹窗提示），避免服务端静默截断丢数据。
-WK_FIELD_MAX = {'board': 500, 'item': 1000, 'progress': 8000, 'src_card': 2000, 'src_name': 500}
+WK_FIELD_MAX = {'board': 500, 'item': 1000, 'progress': 9000, 'src_card': 2000, 'src_name': 500}
 
 
 def _wk_validate_content(content):

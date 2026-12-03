@@ -16790,7 +16790,7 @@ var WK={week:'',info:null,tab:'fill',rows:[],extras:'',viewAcc:'',seq:0,asmSel:{
 var WKLEN={desc:8000,colDesc:4000,wp:2000};
 var WK_CATS=['年度重点工作','业财融合工作','财务数智化工作','其他重点工作','文化及团队建设'];
 /* T-267i84：字段长度上限（与后端 WK_FIELD_MAX 同口径）——合并后文本变长，超限在保存/提交前拦截 */
-var WK_MAX={board:500,item:1000,progress:8000,src_card:2000,src_name:500};
+var WK_MAX={board:500,item:1000,progress:9000,src_card:2000,src_name:500};
 var WK_ST={draft:['未提交',0],rejected:['打回',1],submitted:['已提交',2],reviewed:['已审核',3],archived:['已归档',4]};   // T-265：草稿态显示=未提交   // T-263：+打回；已提交=提交后待审核
 function wkEsc(s){return esc(String(s==null?'':s));}
 function _wkWeekLabels(n){
@@ -17206,7 +17206,7 @@ function wkRowsHtml(){
       var srcShow=_wkRowSrcNames(r);
       var srcCell=srcShow.length?srcShow.map(function(nm){return '<span class="wk-badge">'+wkEsc(nm)+'</span>';}).join(' '):'<span style="color:var(--text3)">—</span>';
       var linkCell=ids.map(function(id,ii){
-          var nm=wkCardName(id)||String(r.item||'').split('\n')[0]||'';   // T-267i2：卡不可见时用行内事项名兜底；合并行取首行（T-267i87 事项仍为标题）
+          var nm=wkCardName(id)||_wkDoneFirstTitle(r)||'';   // T-267i2：卡不可见时用行内事项名兜底；T-267i90：item 已清空 → 改从完成情况正文首句取
           return '<span class="wk-chip wk-linkchip" title="打开事项详情（工作台）"><span class="wk-lname wk-jump" style="font-size:11px" onclick="wkOpenCard(\''+wkEsc(id)+'\')">'+wkEsc(nm||'事项')+'</span><span class="wk-chipx" title="移除该链接" onclick="wkDelLinkAt('+e.i+','+ii+')">✕</span></span>';
         }).join(' ')
         +'<span class="wk-chipadd" title="勾选事项链接（可多选）" onclick="wkPickLink('+e.i+')">＋</span>';
@@ -17287,8 +17287,10 @@ function wkMergeRows(){
   var merged={
     category:cat,
     board:sel.map(function(r){return String(r.board||'');}).join('\n'),
-    item:sel.map(function(r){return String(r.item||'').trim();}).join('\n'),
-    progress:sel.map(function(r){return String(r.progress||'');}).join('\n'),
+    /* T-267i90：合并行的完成情况 = 各行**完整正文**（含标题）逐行换行拼接；
+       item 清空（原标题已在正文里）→ 显示不再出现「所有标题在前、所有进展在后」 */
+    item:'',
+    progress:sel.map(function(r){return _wkDoneText(r).trim();}).join('\n'),
     src_card:cards.join(';'),
     src_name:names.join(';'),
     _grp:'mg'                                   // 合并行：来源按存储展示，不随链接改写
@@ -17333,9 +17335,12 @@ function _wkDoneText(r){
 function wkSetDone(i,v){
   var r=WK.rows[i];if(!r)return;
   var val=String(v==null?'':v);
-  if(r.progress===val)return;
+  if(r.progress===val&&!r.item)return;
   wkPushHist();
+  /* T-267i90：整段文本已含原标题（用户看到的即 item+句号+progress）→ item 清空，
+     否则 _wkDoneText 再拼一次标题会出现「标题。标题。进展」 */
   r.progress=val;
+  r.item='';
   if(typeof wkEditBadgeRefresh==='function')wkEditBadgeRefresh();
 }
 /* ---------- T-267i89：工作台字数提示（n/N，右下角）+ 保存前校验 ---------- */
@@ -17392,7 +17397,14 @@ function wklGuard(checks){
   return true;
 }
 /* T-267i87：字数统计（n/N）——完成情况列右下角；口径 = 拼接后文本长度 vs 合并后的上限 */
-function _wkDoneLimit(){return WK_MAX.progress+WK_MAX.item;}
+/* T-267i90：完成情况正文首句（到第一个句号为止）——用作品事项名兜底（item 已清空） */
+function _wkDoneFirstTitle(r){
+  var s=String(r&&r.progress||'').trim();
+  if(!s)return '';
+  var m=s.match(/^[^。\uff0c\u3002.!?！？；;\n]+/);
+  return (m?m[0]:s.split('\n')[0]).trim();
+}
+function _wkDoneLimit(){return WK_MAX.progress;}   /* T-267i90：item 不再参与拼接（编辑完成情况后整段存 progress、item 清空）→ 上限=progress 上限，与后端 WK_FIELD_MAX['progress'] 同口径 */
 function _wkCntTxt(v){return String(v||'').length+'/'+_wkDoneLimit();}
 function wkUpdCnt(ta){
   var td=ta.parentNode;if(!td)return;
