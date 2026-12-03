@@ -11805,10 +11805,12 @@ def _wk_field_max():
         cfg = text_limit_stored_map()
     except Exception:
         return m
+    # T-267i101：max=0 表示**无限制**，不能 `or 默认值` 回退——
+    #   否则用户在【字数限制】页设为「无限制」后，后端反而继续按默认上限拦截。
     if 'wk_board' in cfg:
-        m['board'] = cfg['wk_board'].get('max', 0) or WK_FIELD_DEFAULTS['board']
+        m['board'] = cfg['wk_board'].get('max', 0)
     if 'wk_done' in cfg:
-        m['progress'] = cfg['wk_done'].get('max', 0) or WK_FIELD_DEFAULTS['progress']
+        m['progress'] = cfg['wk_done'].get('max', 0)
     return m
 
 

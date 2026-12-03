@@ -2511,7 +2511,18 @@ window.tlSave=function(){
   api('/api/settings/text_limits',{method:'POST', body:JSON.stringify({items:items})})
     .then(function(){
       toast('已保存 '+items.length+' 个字段的字数限制');
-      tlLoadConfig(function(){ tlRender(); });
+      /* T-267i101：保存成功后必须把新限制**重新下发到各模块内存**——
+         否则 WKLEN / WK_MAX 仍是页面初始化时读的旧值：
+         用户把「板块说明」改成 2000，板块弹窗提示仍显示 4000（用户 2026-12-03 报障）。 */
+      tlLoadConfig(function(){
+        tlRender();
+        if(typeof window.tlLoadPublicLimits==='function'){
+          window.tlLoadPublicLimits(function(){
+            if(typeof window._wkApplyLimits==='function')window._wkApplyLimits();
+            if(typeof window._wkApplyWorkbenchLimits==='function')window._wkApplyWorkbenchLimits();
+          });
+        }
+      });
     })
     .catch(function(e){ toast('保存失败：'+(e.message||e)); });
 };
@@ -17377,9 +17388,11 @@ var WKLEN={desc:8000,colDesc:4000,wp:2000};
 function _wkApplyWorkbenchLimits(){
   if(typeof window.tlLimit!=='function')return;
   var d=window.tlLimit('card_desc'), c=window.tlLimit('column_desc'), w=window.tlLimit('wk_progress_desc');
-  if(d&&d.max)WKLEN.desc=d.max;
-  if(c&&c.max)WKLEN.colDesc=c.max;
-  if(w&&w.max)WKLEN.wp=w.max;
+  /* T-267i101：必须**无条件赋值**（含 0=无限制）——原 if(x&&x.max) 在「设为无限制」时
+     不更新 → 仍沿用旧上限，用户配了不生效。 */
+  if(d)WKLEN.desc=d.max||0;
+  if(c)WKLEN.colDesc=c.max||0;
+  if(w)WKLEN.wp=w.max||0;
 }
 var WK_CATS=['年度重点工作','业财融合工作','财务数智化工作','其他重点工作','文化及团队建设'];
 /* T-267i84：字段长度上限（与后端 WK_FIELD_MAX 同口径）——合并后文本变长，超限在保存/提交前拦截 */
@@ -17389,8 +17402,9 @@ var WK_MAX={board:500,item:1000,progress:9000,src_card:2000,src_name:500};
 function _wkApplyLimits(){
   if(typeof window.tlLimit!=='function')return;
   var b=window.tlLimit('wk_board'), d=window.tlLimit('wk_done');
-  if(b&&b.max)WK_MAX.board=b.max;
-  if(d&&d.max)WK_MAX.progress=d.max;
+  /* T-267i101：无条件赋值（含 0=无限制），理由同 _wkApplyWorkbenchLimits */
+  if(b)WK_MAX.board=b.max||0;
+  if(d)WK_MAX.progress=d.max||0;
 }
 var WK_ST={draft:['未提交',0],rejected:['打回',1],submitted:['已提交',2],reviewed:['已审核',3],archived:['已归档',4]};   // T-265：草稿态显示=未提交   // T-263：+打回；已提交=提交后待审核
 function wkEsc(s){return esc(String(s==null?'':s));}
@@ -18200,6 +18214,8 @@ function wklCounter(ta,max,label){
     ta.parentNode.appendChild(c);
   }
   c.dataset.max=max;c.dataset.label=label||'';
+  /* T-267i101：0=无限制 → 隐藏计数徽标（否则显示「26/0」） */
+  c.style.display=(parseInt(max,10)>0)?'':'none';
   wklCntUpdate(ta);
 }
 /* 更新计数：n/N（超限标红） */
@@ -18270,6 +18286,7 @@ function _wkCheckLen(){
      ['src_card','事项链接',r.src_card,WK_MAX.src_card],
      ['src_name','来源',r.src_name,WK_MAX.src_name]].forEach(function(f){
       var n=String(f[2]||'').length,max=f[3];
+      if(!max)return;                              /* T-267i101：0=无限制 → 不校验 */
       if(n>max)bad.push('第 '+(i+1)+' 行（'+(r.category||'未分类')+'）'+f[1]+' '+n+'/'+max+' 字，超出 '+(n-max)+' 字');
     });
   });
