@@ -1567,7 +1567,10 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-btn{padding:3px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:#fff;color:var(--text);font-size:12px;cursor:pointer}
 .wk-btn.p{background:#2563eb;border-color:#2563eb;color:#fff}
 .wk-btn.d{color:var(--danger);border-color:var(--danger)}
-.wk-view{background:#f8fafc;border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 12px;margin:8px 0;font-size:12.5px;overflow-x:auto}   /* T-267i58：内容表超宽时面板内横滚，不再溢出页面 */
+.wk-view{background:#f8fafc;border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 12px;margin:8px 0;font-size:12.5px;min-width:0}   /* T-267i74：不加滚轮（用户口径）——表格固定布局自适应面板宽，内容换行收纳 */
+/* T-267i74：查看内容表格固定布局——列宽严格按设定分配，总宽恒等于面板宽，不产生横向滚动 */
+.wk-view .wk-tbl{table-layout:fixed}
+.wk-view .wk-chip{white-space:normal;word-break:break-all;max-width:100%}   /* 长事项链接名换行收纳，不撑破列 */
 
 /* ---------- T-266 UI 改版：wx* 组件层（周报区统一视觉：色点徽章/Alert/幽灵按钮/菜单/对话框/步骤条） ---------- */
 .wx-badge{display:inline-flex;align-items:center;gap:6px;padding:1px 9px;border-radius:9px;font-size:11.5px;border:1px solid var(--border);background:#f4f6fa;color:var(--text3);white-space:nowrap}
