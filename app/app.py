@@ -12043,8 +12043,8 @@ def weekly_pull(week: str = '', scope: str = '', username: str = Depends(require
     nm = _wk_member_name(username)
     rows = dbq('''SELECT cd.card_id AS card_id, cd.card_name AS item, cd.owner AS owner,
                          bc.owner AS col_owner,
-                         b.board_name AS board, b.archived AS archived, bc.category AS category,
-                         bc.column_name AS column_name
+                         bc.column_name AS board, b.archived AS archived, bc.category AS category,
+                         bc.column_name AS column_name, b.board_name AS board_name
                   FROM cards cd JOIN boards b ON b.board_id=cd.board_id
                   JOIN board_columns bc ON bc.column_id=cd.column_id
                   WHERE cd.deleted=0 AND IFNULL(cd.parent_id,'')='' AND cd.week_no LIKE ?''',
@@ -12060,7 +12060,7 @@ def weekly_pull(week: str = '', scope: str = '', username: str = Depends(require
         seen.add(r['card_id'])
         pr = dbq('SELECT content FROM card_week_progress WHERE card_id=? AND week=?', (r['card_id'], week))
         out.append({'category': r['category'] or '其他重点工作', 'board': r['board'],
-                    'column_name': r['column_name'], 'item': r['item'],
+                    'column_name': r['column_name'], 'board_name': r['board_name'], 'item': r['item'],
                     'progress': pr[0]['content'] if pr else '',
                     'src_card': r['card_id'],          # T-250d：来源 id 仅作跳转导航（快照仍零回写）
                     'src_name': nm})                   # T-250t：拉取行来源=本人姓名
