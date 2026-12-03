@@ -1464,8 +1464,9 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-name.wk-nc{cursor:default}
 .wk-name.wk-nc:hover{background:none}
 /* T-267i47：周报集成卡栅格化——复选框/姓名/角色/状态/备注/操作 六列严格对齐不拥挤 */
-.wk-child.wk-grid{display:grid;grid-template-columns:22px 64px 68px auto minmax(0,1fr) auto;gap:10px;align-items:center}
+.wk-child.wk-grid{display:grid;grid-template-columns:22px 64px 78px auto minmax(0,1fr) auto;gap:10px;align-items:center}
 .wk-child.wk-grid>.wk-badge{white-space:nowrap}
+.wk-child.wk-grid>.hk-c{margin-left:12px}   /* T-267i70：职位与状态徽标间距放宽（备注列弹性吸收） */
 /* T-267i62：姓名紧贴勾选框（左对齐），与职位徽标之间留宽松间距 */
 .wk-child.wk-grid>.wk-name{justify-self:start;text-align:left}
 .wk-child.wk-grid>.wk-badge{justify-self:start;margin-left:14px}
