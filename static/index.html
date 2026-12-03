@@ -17838,7 +17838,7 @@ function wkRowsHtml(){
       +'<table class="wk-tbl" data-wkcat="'+wkEsc(cat)+'"><tr>'
       +(picking?'<th class="wk-pick-th"></th>':'')
       /* T-267i87：【板块】→【主要事项（板块）】；【事项】+【每周进展】合并为【完成情况】（data-fld=done） */
-      +'<th data-fld="board" style="width:18%">主要事项（板块）</th><th data-fld="done">完成情况</th><th data-fld="link" style="width:150px">事项链接</th><th data-fld="src" style="width:110px">来源</th><th data-fld="del" style="width:44px">删除</th></tr>';
+      +'<th data-fld="board">主要事项（板块）</th><th data-fld="done">完成情况</th><th data-fld="link" style="width:150px">事项链接</th><th data-fld="src" style="width:110px">来源</th><th data-fld="del" style="width:44px">删除</th></tr>';
     (cats[cat]||[]).forEach(function(e){
       var r=e.r;
       /* T-267i6：列序对调（事项链接在前、来源在后）；来源改**只读回填**——
@@ -18606,10 +18606,17 @@ function _wkColWSqueeze(t,over){
   }
 }
 /* ② 自适应：压缩后按新预算再测一次内容宽度（复用 hkColSetup 测量口径）——
-   内容放得下的列收窄到内容宽度，多出的空间自动还给弹性列（每周进展）；
+   内容放得下的列收窄到内容宽度，多出的空间自动还给弹性列（完成情况）；
    收窄后若仍超出，则再压弹性列一次，保证总宽=容器宽。
-   注：只收窄不放大——放大会再次超出预算，且会覆盖用户手动拖拽的宽度。 */
-function _wkColWRefit(t){
+   注：只收窄不放大——放大会再次超出预算，且会覆盖用户手动拖拽的宽度。
+
+   T-267i95：**跨表统一口径**（关键修复）
+     旧实现按**每张表各自的内容**独立收窄（need 由本表内容测得），
+     与 _colwCommit 建立的「同字段跨表等宽」冲突 →
+     内容短的表被收窄、内容长的表保持原宽 → 同名列宽/列边界各表不一致。
+     现改为：needMap[fld] = 该字段在**所有表**中的需求宽度**最大值**，
+     所有表按同一个值收窄 → 同字段跨表等宽、列边界一致。 */
+function _wkColWRefit(t,needMap){
   var avail=_wkTableAvail(t);
   if(!avail)return;
   var ths=[].slice.call(t.querySelectorAll('tr:first-child th'));
@@ -18623,18 +18630,26 @@ function _wkColWRefit(t){
     var cur=parseFloat(th.style.width)||0;
     if(!cur)return;
     if(th.classList.contains('wk-pick-th')){sum+=cur;return;}       // 勾选列固定 28px
-    /* 内容所需宽度（与 hkColSetup 同口径：取单元格内容最大值 + 表头宽 + 24 内边距） */
-    var mx=0;
-    rows.forEach(function(tr){
-      var td=tr.children[i];
-      if(!td||td.colSpan>1)return;
-      var inp=td.querySelector('input,textarea');
-      var txt=inp?String(inp.value):(td.textContent||'').replace(/\s+/g,' ').trim();
-      var w=_hkMeasure(txt);
-      if(w>mx)mx=w;
-    });
-    var hw=_hkMeasure((th.textContent||'').trim(),'bold 12.5px "Microsoft YaHei",system-ui,sans-serif');
-    var need=Math.min(Math.max(Math.ceil(Math.max(mx,hw))+24,56),460);
+    /* 内容所需宽度（与 hkColSetup 同口径：取单元格内容最大值 + 表头宽 + 24 内边距）
+       T-267i95：优先取跨表统一口径 needMap[fld]（各表需求的最大值），
+                 缺该字段时退回本表测量（兜底）。 */
+    var fld=th.getAttribute('data-fld')||'';
+    var need;
+    if(fld&&needMap&&needMap[fld]){
+      need=needMap[fld];
+    }else{
+      var mx=0;
+      rows.forEach(function(tr){
+        var td=tr.children[i];
+        if(!td||td.colSpan>1)return;
+        var inp=td.querySelector('input,textarea');
+        var txt=inp?String(inp.value):(td.textContent||'').replace(/\s+/g,' ').trim();
+        var w=_hkMeasure(txt);
+        if(w>mx)mx=w;
+      });
+      var hw=_hkMeasure((th.textContent||'').trim(),'bold 12.5px "Microsoft YaHei",system-ui,sans-serif');
+      need=Math.min(Math.max(Math.ceil(Math.max(mx,hw))+24,56),460);
+    }
     var want=Math.min(cur,need);                                    // 只收窄不放大
     th.style.width=want+'px';
     sum+=want;
@@ -18646,7 +18661,39 @@ function _wkColWRefit(t){
     if(fw)ths[flexIdx].style.width=Math.max(46,fw-rest)+'px';
   }
 }
-/* 收敛总入口：先压缩（保持总宽=容器宽）→ 再执行一次自适应 */
+/* T-267i95：测算**跨表统一**的列宽需求表 —— {fld: 需求宽度最大值}
+   同一字段在所有类别表中取最大需求 → 所有表按同一宽度收窄 → 列边界一致。 */
+function _wkColWNeedMap(tbls){
+  var map={};
+  tbls.forEach(function(t){
+    var ths=[].slice.call(t.querySelectorAll('tr:first-child th'));
+    var flexIdx=-1;
+    for(var i=0;i<ths.length;i++){if(ths[i].getAttribute('data-fld')==='done'){flexIdx=i;break;}}
+    if(flexIdx<0)return;
+    var rows=[].slice.call(t.querySelectorAll('tr')).filter(function(tr){return !tr.querySelector('th');});
+    ths.forEach(function(th,i){
+      if(i===flexIdx)return;
+      if(th.classList.contains('wk-pick-th'))return;
+      var fld=th.getAttribute('data-fld')||'';
+      if(!fld)return;
+      var mx=0;
+      rows.forEach(function(tr){
+        var td=tr.children[i];
+        if(!td||td.colSpan>1)return;
+        var inp=td.querySelector('input,textarea');
+        var txt=inp?String(inp.value):(td.textContent||'').replace(/\s+/g,' ').trim();
+        var w=_hkMeasure(txt);
+        if(w>mx)mx=w;
+      });
+      var hw=_hkMeasure((th.textContent||'').trim(),'bold 12.5px "Microsoft YaHei",system-ui,sans-serif');
+      var need=Math.min(Math.max(Math.ceil(Math.max(mx,hw))+24,56),460);
+      if(!map[fld]||need>map[fld])map[fld]=need;
+    });
+  });
+  return map;
+}
+/* 收敛总入口：先压缩（保持总宽=容器宽）→ 再执行一次自适应
+   T-267i95：自适应阶段先算跨表统一需求表 needMap，再让各表按同一值收窄 → 跨表列对齐。 */
 function _wkColWFit(tbls){
   tbls.forEach(function(t){
     var avail=_wkTableAvail(t);
@@ -18654,7 +18701,8 @@ function _wkColWFit(tbls){
     var over=_wkFixedSum(t)-avail;
     if(over>0)_wkColWSqueeze(t,over);
   });
-  tbls.forEach(function(t){_wkColWRefit(t);});
+  var needMap=_wkColWNeedMap(tbls);       // T-267i95：跨表统一需求
+  tbls.forEach(function(t){_wkColWRefit(t,needMap);});
 }
 /* T-265k：textarea 按内容自动增高（渲染后与输入时），上限 400px 防极端炸高 */
 function _wkAutoGrow(){
