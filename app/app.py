@@ -11867,29 +11867,38 @@ def _wk_field_max():
 
 
 def _wk_validate_content(content):
-    """T-265：除备注外全部字段必填——至少一行有效内容，行内 板块/事项/每周进展 不得为空。
+    """T-265：除备注外全部字段必填——至少一行有效内容，行内 板块/完成情况 不得为空。
     完全空行忽略；校验通过返回有效行集（空行已剔除）。
-    T-267i84：字段长度超限直接拒绝（不再静默截断丢数据）——合并后文本变长时给出明确提示。"""
+    T-267i84：字段长度超限直接拒绝（不再静默截断丢数据）。
+    T-267i105（用户 2026-12-03）：①行号改为**类别内序号**（与前端表格显示一致，
+      原 enumerate(eff,1) 是跨类别全局序号、且跳过空行 → 报「第 9 行」而用户看到的是第 3 行）；
+      ②**一次性收集全部问题**（原遇到第一个就抛，改完一个又报一个）；
+      ③明确列出未填的列名。"""
     eff = [r for r in (content or [])
            if any(str(r.get(k, '') or '').strip() for k in ('board', 'item', 'progress'))]
-    # T-267i87：合并列后【完成情况】(progress) 才是正文；item 仅标题。
     if not eff:
-        raise HTTPException(400, '请至少填写一行周报内容（板块 / 事项 / 每周进展）')
-    for i, r in enumerate(eff, 1):
-        # T-267i87：【事项】与【每周进展】合并为【完成情况】列 —— 事项标题仅作标题用（可为空），
-        #   完成情况（progress）承载正文，board（主要事项（板块））仍必填。
-        miss = [n for k, n in (('board', '主要事项（板块）'), ('progress', '完成情况'))
-                if not str(r.get(k, '') or '').strip()]
+        raise HTTPException(400, '请至少填写一行周报内容（主要事项（板块） / 完成情况）')
+    errs = []
+    cat_seq = {}          # 类别 → 该类已计到的行号（与前端表格「类别内第 N 行」一致）
+    for r in eff:
+        cat = (str(r.get('category') or '').strip()) or '未分类'
+        cat_seq[cat] = cat_seq.get(cat, 0) + 1
+        pos = cat_seq[cat]
+        miss = [n for kk, n in (('board', '主要事项（板块）'), ('progress', '完成情况'))
+                if not str(r.get(kk, '') or '').strip()]
         if miss:
-            raise HTTPException(400, '第 %d 行%s：%s 必填（备注选填）' % (i, r.get('category') or '', ' / '.join(miss)))
-        # T-267i84：长度校验（与前端 WK_MAX 同口径）——超限拒绝，避免存半截数据
+            errs.append('「%s」第 %d 行：%s 未填' % (cat, pos, '、'.join(miss)))
+            continue          # 必填未过 → 该行不再做长度校验（避免重复报）
         for fld, label in (('board', '主要事项（板块）'), ('item', '事项'), ('progress', '完成情况'),
                            ('src_card', '事项链接'), ('src_name', '来源')):
             n = len(str(r.get(fld, '') or ''))
             mx = _wk_field_max().get(fld, 0)
             if mx and n > mx:
-                raise HTTPException(400, '第 %d 行%s：%s %d/%d 字，超出 %d 字——请精简后再保存'
-                                    % (i, r.get('category') or '', label, n, mx, n - mx))
+                errs.append('「%s」第 %d 行：%s %d/%d 字，超出 %d 字' % (cat, pos, label, n, mx, n - mx))
+    if errs:
+        head = '必填项 / 字数校验未通过（共 %d 处）：' % len(errs) if len(errs) > 1 else '校验未通过：'
+        raise HTTPException(400, head + '\n' + '\n'.join(errs[:12])
+                            + ('\n… 还有 %d 处，请先修正以上内容' % (len(errs) - 12) if len(errs) > 12 else ''))
     return eff
 
 

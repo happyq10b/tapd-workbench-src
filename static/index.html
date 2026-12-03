@@ -18285,18 +18285,20 @@ function wkUpdCnt(ta){
 /* T-267i84：保存/提交前字数校验——超限即拦截（弹窗提示），避免服务端静默截断丢数据 */
 function _wkCheckLen(){
   var bad=[];
+  var _poses=_wkRowCatPos();   /* T-267i105：类别内行号（与表格一致） */
   WK.rows.forEach(function(r,i){
     var b=String(r.board||'').trim(),pg=String(r.progress||'').trim();
     if(!b&&!pg)return;                            // 空行忽略
     /* T-267i87：完成情况按**拼接后文本**口径校验（事项标题 + 进展），其余字段按自身上限 */
     var done=_wkDoneText(r);
+    var _pos=_poses[i]||{cat:'未分类',pos:i+1};
     [['board','主要事项（板块）',r.board,WK_MAX.board],
      ['done','完成情况',done,_wkDoneLimit()],
      ['src_card','事项链接',r.src_card,WK_MAX.src_card],
      ['src_name','来源',r.src_name,WK_MAX.src_name]].forEach(function(f){
       var n=String(f[2]||'').length,max=f[3];
       if(!max)return;                              /* T-267i101：0=无限制 → 不校验 */
-      if(n>max)bad.push('第 '+(i+1)+' 行（'+(r.category||'未分类')+'）'+f[1]+' '+n+'/'+max+' 字，超出 '+(n-max)+' 字');
+      if(n>max)bad.push('「'+_pos.cat+'」第 '+_pos.pos+' 行：'+f[1]+' '+n+'/'+max+' 字，超出 '+(n-max)+' 字');
     });
   });
   return bad;
@@ -19033,24 +19035,38 @@ function wkViewChild(acc){
 }
 /* T-265：必填校验——除备注外全部字段必填；全空行忽略，部分空行报错 */
 function _wkValidateRows(){
-  var eff=[];
+  /* T-267i105：行号改为**类别内物理行号**（与表格显示一致）——
+     原用 WK.rows 全局索引 i+1 → 跨类别累加：用户看到「年度重点工作 第 3 行」，
+     却提示「第 9 行」（用户 2026-12-03 报障）。空行也占行号，但不参与必填校验。
+     并**汇总全部问题**（原遇到第一条就返回，改完一个又报一个）。 */
+  var poses=_wkRowCatPos();
+  var errs=[], eff=0;
   for(var i=0;i<WK.rows.length;i++){
     var r=WK.rows[i];
     var b=String(r.board||'').trim(),pg=String(r.progress||'').trim();
-    /* T-267i87：事项列并入完成情况 → 事项不再单独必填；完成情况与主要事项（板块）必填 */
     if(!b&&!pg)continue;
+    eff++;
     var miss=[];
     if(!b)miss.push('主要事项（板块）');
     if(!pg)miss.push('完成情况');
-    if(miss.length)return '第 '+(i+1)+' 行（'+(r.category||'')+'）：'+miss.join(' / ')+' 必填（备注选填）';
-    eff.push(r);
+    if(miss.length)errs.push('「'+poses[i].cat+'」第 '+poses[i].pos+' 行：'+miss.join('、')+' 未填');
   }
-  if(!eff.length)return '请至少填写一行周报内容（主要事项（板块） / 完成情况）';
-  return '';
+  if(!eff)return '请至少填写一行周报内容（主要事项（板块） / 完成情况）';
+  return errs.join('\n');
+}
+/* T-267i105：给每行分配「类别内行号」（按 WK.rows 顺序、含空行）——与表格渲染顺序一致 */
+function _wkRowCatPos(){
+  var m={},out=[];
+  WK.rows.forEach(function(r){
+    var cat=String((r&&r.category)||'').trim()||'未分类';
+    m[cat]=(m[cat]||0)+1;
+    out.push({cat:cat,pos:m[cat]});
+  });
+  return out;
 }
 function wkSave(){
   _wkSyncEditing();                                            // T-267i84：先同步未失焦的编辑值
-  var verr=_wkValidateRows();if(verr){toast(verr);return}
+  var verr=_wkValidateRows();if(verr){wxAlert('必填项未填写',verr);return}
   var lerr=_wkCheckLen();if(lerr.length){wxAlert('内容超出长度上限，无法保存',lerr.join('\n'));return}   // T-267i84
   sgBegin();                                         // T-265e：保存/提交全流程转圈遮罩（防重复交互）
   var ex=document.getElementById('wkExtras');
@@ -19072,7 +19088,7 @@ function wkSave(){
    已留存在草稿中，可从周报历史继续编辑 */
 function wkSubmit(){
   _wkSyncEditing();                                            // T-267i84：先同步未失焦的编辑值
-  var verr=_wkValidateRows();if(verr){toast(verr);return}
+  var verr=_wkValidateRows();if(verr){wxAlert('必填项未填写',verr);return}
   var lerr=_wkCheckLen();if(lerr.length){wxAlert('内容超出长度上限，无法提交',lerr.join('\n'));return}   // T-267i84
   sgBegin();                                         // T-265e：两段式全程遮罩（保存+提交完成才释放）
   var ex=document.getElementById('wkExtras');
