@@ -18069,16 +18069,64 @@ function hkChildView(gid,rid){
   }).catch(function(e){el.innerHTML='<div class="wk-view">'+wkEsc(e.message||'查看失败')+'</div>'});
 }
 function hkViewColSetup(tbl){
-  /* T-267i75：只读查看表装配——不走 hkColSetup（那套按内容单行测宽写死像素、上限460px，会撑破面板，
-     且提议会写进全局 localStorage 污染编辑表）。这里：①移除拖拽把手（只读视图不需要）②去掉 colrs 标记
-     ③**按列序复位百分比列宽**（合计100%）——即使此前被任何机制写入像素宽也一律拉回，保证恒等于面板宽 */
+  /* T-267i75/76：只读查看表装配——不走 hkColSetup（那套按内容单行测宽写死像素、上限460px，会撑破面板，
+     且提议会写进全局 localStorage 污染编辑表）。这里：①列宽一律百分比（合计100%）+ table-layout:fixed
+     → 恒等于面板宽，完整展示不溢出 ②支持拖拽调整列宽：本列与相邻列同增同减（其余不变），
+     总宽恒 100% → 拖完也不会溢出；拖拽结果按列序记忆（本地） */
   if(!tbl)return;
-  tbl.classList.remove('colrs');
+  var ths=[].slice.call(tbl.querySelectorAll('tr:first-child th'));
+  if(!ths.length)return;
+  tbl.classList.add('colrs');                 // th 定位（拖拽把手锚点）
   [].slice.call(tbl.querySelectorAll('.col-rs')).forEach(function(h){h.parentNode&&h.parentNode.removeChild(h);});
-  var PCT=['7%','10%','14%','44%','16%','9%'];
-  [].slice.call(tbl.querySelectorAll('tr:first-child th')).forEach(function(th,i){
-    th.style.width=(PCT[i]!=null)?PCT[i]:'';
+  var PCT=[7,10,14,44,16,9];                     // 数值百分比（带%号会在归一化时算出NaN）
+  var saved=_wkViewColWRead(ths.length);
+  var arr=(saved&&saved.length===ths.length)?saved:PCT.slice(0,ths.length);
+  _wkViewColWApply(tbl,arr);
+  // 拖拽手柄：本列+右邻列（末列取左邻）同增同减，总和恒定 → 表格总宽不变
+  ths.forEach(function(th,i){
+    if(ths.length<2)return;
+    var h=document.createElement('span');h.className='col-rs';
+    h.title='拖动调整列宽（本列与相邻列同步增减，总宽不变）';
+    th.appendChild(h);
+    h.addEventListener('mousedown',function(ev){
+      ev.preventDefault();ev.stopPropagation();
+      var pair=(i<ths.length-1)?[i,i+1]:[ths.length-2,ths.length-1];
+      var cur=ths.map(function(t){return parseFloat(t.style.width)||0;});
+      var sum=cur[pair[0]]+cur[pair[1]];
+      if(sum<10)return;                        // 太窄无可调空间
+      var W=tbl.getBoundingClientRect().width||1;
+      var x0=ev.clientX;
+      function mv(e2){
+        var d=(e2.clientX-x0)/W*100;
+        var a=cur[pair[0]]+d;
+        a=Math.max(5,Math.min(a,sum-5));
+        var arr2=cur.slice();arr2[pair[0]]=a;arr2[pair[1]]=sum-a;
+        _wkViewColWApply(tbl,arr2);
+      }
+      function up(){
+        document.removeEventListener('mousemove',mv);
+        document.removeEventListener('mouseup',up);
+        document.body.style.userSelect='';
+        _wkViewColWWrite(ths.map(function(t){return parseFloat(t.style.width)||0;}));
+      }
+      document.addEventListener('mousemove',mv);
+      document.addEventListener('mouseup',up);
+      document.body.style.userSelect='none';
+    });
   });
+}
+/* T-267i76：查看表列宽（百分比）应用/记忆——仅本表局部，不进全局列宽机制 */
+function _wkViewColWApply(tbl,arr){
+  var total=arr.reduce(function(a,b){return a+b;},0)||1;
+  [].slice.call(tbl.querySelectorAll('tr:first-child th')).forEach(function(th,i){
+    th.style.width=(arr[i]!=null)?(arr[i]/total*100).toFixed(2)+'%':'';
+  });
+}
+function _wkViewColWRead(n){
+  try{var v=JSON.parse(localStorage.getItem('wkViewColW')||'null');return (v&&v.length===n)?v:null;}catch(e){return null;}
+}
+function _wkViewColWWrite(arr){
+  try{localStorage.setItem('wkViewColW',JSON.stringify(arr));}catch(e){}
 }
 function _hkItemsTable(items,rep,flows){
   var its=(items||[]).map(function(row){
