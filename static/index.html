@@ -1453,7 +1453,10 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 /* T-267i47：顶栏布局规整——页签/年周/流程条统一高度与间距，流程条超宽横向滚动不挤压 */
 #wkTopSel{margin-left:4px}
 #wkTopSel .wk-week{height:32px}
-#wkTopFlow{align-items:center}   /* T-267i64：流程条与撰写页同款——自然宽度，不设滚轮不设伸展 */
+#wkTopFlow{align-items:center;gap:0}   /* T-267i64：流程条与撰写页同款——自然宽度，不设滚轮不设伸展 */
+/* T-267i92b：审核链段与后续流程段并排（容器 flex，段内自不换行） */
+#wkTopFlow>.wx-steps{flex:none}
+#wkTopFlow>.wkfgroup{flex:none}
 /* T-267i56：仅调筛选 chips 自身——紧凑窄形（不挤压流程条，极端窄由顶栏整体横滚兜底） */
 #wkTopHistChips .wk-btn{height:32px;box-sizing:border-box;padding:3px 10px;font-size:12px}
 /* T-267i47/49：周报集成卡姓名=筛选切换——选中态只用底色区分（无字色切换无下划线）；
@@ -1654,14 +1657,37 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wx-dialog p{margin:0 0 16px;font-size:13px;color:var(--text2);line-height:1.6;white-space:pre-wrap}
 .wx-dialog-foot{display:flex;justify-content:flex-end;gap:10px}
 .wx-steps{display:flex;align-items:center;flex-wrap:wrap;row-gap:4px}
-/* T-267i92：周级流程环节（发布/整合/归档）——与审核链视觉区分 */
-.wx-step.wkf{color:var(--text3);border:1px dashed var(--border);border-radius:12px;padding:1px 10px 1px 4px}
-.wx-step.wkf .n{border-style:dashed;background:#fff}
-.wx-step.wkf.done{color:#389e0d;border-color:#b7eb8f;border-style:solid;background:#f6ffed}
-.wx-step.wkf.done .n{background:#52c41a;border-color:#52c41a;color:#fff}
-.wx-step.wkf.doing{color:#0958d9;border-color:#91caff;border-style:solid;background:#e6f4ff}
-.wx-step.wkf.can{cursor:pointer}
-.wx-step.wkf.can:hover{border-color:var(--primary);color:var(--primary);background:#f0f7ff}
+/* T-267i92b：周级流程分组（发布/整合/归档）——独立容器 + 胶囊步骤条，与审核链层级圆点明确区分 */
+.wkfgroup{display:inline-flex;align-items:center;gap:10px;margin-left:14px;padding-left:14px;
+  border-left:1px solid var(--border);flex:none}
+.wkfgroup-lab{font-size:11px;color:var(--text3);font-weight:600;letter-spacing:.5px;
+  white-space:nowrap;flex:none}
+.wkfgroup-steps{display:inline-flex;align-items:center;gap:0;flex:none}
+.wkfstep{display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  height:28px;min-width:76px;padding:0 12px;box-sizing:border-box;
+  font-size:12px;line-height:1;color:var(--text2);background:#f7f9fc;
+  border:1px solid #e3e8f0;border-radius:14px;white-space:nowrap;flex:none;
+  font-family:inherit;transition:all .15s}
+.wkfstep .ic{font-style:normal;display:inline-flex;align-items:center;justify-content:center;
+  width:12px;height:12px;flex:none;opacity:.8}
+.wkfstep .ic svg{display:block}
+.wkfstep .tx{font-weight:600}
+.wkfstep .ck{font-style:normal;display:inline-flex;align-items:center;justify-content:center;
+  width:10px;height:10px;flex:none;color:#52c41a}
+.wkfstep .ck svg{display:block}
+.wkfstep.done{background:#f6ffed;border-color:#b7eb8f;color:#389e0d}
+.wkfstep.done .ic{opacity:1}
+.wkfstep.doing{background:#e6f4ff;border-color:#91caff;color:#0958d9}
+.wkfstep.can{cursor:pointer}
+.wkfstep.can:hover{background:#e6f4ff;border-color:#4096ff;color:#0958d9;
+  box-shadow:0 1px 4px rgba(22,119,255,.18)}
+.wkfarrow{width:16px;height:1.5px;background:#d4dae4;margin:0 4px;flex:none;position:relative}
+.wkfarrow::after{content:'';position:absolute;right:-1px;top:-3px;
+  border-left:5px solid #d4dae4;border-top:3.5px solid transparent;border-bottom:3.5px solid transparent}
+@media (max-width:1200px){
+  .wkfgroup{margin-left:10px;padding-left:10px}
+  .wkfgroup-lab{display:none}
+}
 .wx-step{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text2);white-space:nowrap}
 .wx-step .n{width:18px;height:18px;border-radius:50%;border:1.5px solid #c3cede;display:inline-flex;align-items:center;justify-content:center;font-size:10.5px;color:var(--text3);background:#fff;flex:none;font-style:normal}
 .wx-step.now{color:#0958d9;font-weight:600}.wx-step.now .n{background:#2563eb;border-color:#2563eb;color:#fff}
@@ -17611,30 +17637,56 @@ function wkFlowBar(info){
     if(idx>1)h+='<span class="wx-step-sep"></span>';
     h+='<span class="'+cls+'"'+attr+'><i class="n">'+idx+'</i>'+wkEsc(label)+'</span>';
   });
-  /* T-267i92：审核链之后是三个**独立能力**环节——发布 → 整合 → 归档。
-     状态来自 GET /api/weekly/flow；仅中心文书可推进（can_edit）。
-     骨架期：发布/整合仅登记留痕，归档沿用「一键归档」整周封存。 */
+  h+='</div>';
+
+  /* T-267i92b：【发布 / 整合 / 归档】与审核链**视觉分离**——
+     审核链 = 层级圆点（表示"走到第几层"）；三环节 = 独立分组的胶囊步骤条（表示"要做的动作"）。
+     两组之间用竖分隔线 + 分组小标签区分，避免与审核链的序号混淆（原来两处都从 1 开始）。 */
   var fl=WK.flow||{steps:[],can_edit:false};
   var flMap={}; (fl.steps||[]).forEach(function(s){flMap[s.step]=s;});
-  var flName={'publish':'发布','integrate':'整合','archive':'归档'};
-  var flKeys=['publish','integrate','archive'];
-  flKeys.forEach(function(k,ki){
-    var st=flMap[k]||{status:'pending'};
-    var cls='wx-step wkf';
-    if(st.status==='done'){cls+=' done';}
-    else if(st.status==='doing'){cls+=' doing';}
-    if(fl.can_edit&&st.status!=='done')cls+=' can';
-    var lab=flName[k];
-    var tip=(st.status==='done'?'已完成'+(st.done_by?'（'+st.done_by+'）':''):'待办');
-    if(fl.can_edit&&st.status!=='done'){
-      tip+=' · 点击推进';
-      h+='<span class="'+cls+'" onclick="wkFlowAct(&quot;'+k+'&quot;)" title="'+wkEsc(tip)+'"><i class="n">'+(ki+1)+'</i>'+wkEsc(lab)+'</span>';
-    }else{
-      h+='<span class="'+cls+'" title="'+wkEsc(tip)+'"><i class="n">'+(st.status==='done'?'✓':(ki+1))+'</i>'+wkEsc(lab)+'</span>';
-    }
-    if(ki<flKeys.length-1)h+='<span class="wx-step-sep"></span>';
-  });
-  h+='</div>';
+  /* 统一 SVG 图标（避免 emoji 字符渲染差异导致胶囊高度不齐） */
+  var ICON_SVG={
+    publish:   '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M8 13V3.5M8 3.5 4 7.5M8 3.5l4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    integrate: '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M2.5 5.5h9l-2.5-2.5M13.5 10.5h-9l2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    archive:   '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><rect x="3" y="7" width="10" height="6.5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5.4 7V4.9A1 1 0 0 1 6.4 4h3.2a1 1 0 0 1 1 .9V7M6.4 9.6v1.7M9.6 9.6v1.7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>'
+  };
+  var FL_DEF=[
+    {k:'publish',   nm:'发布'},
+    {k:'integrate', nm:'整合'},
+    {k:'archive',   nm:'归档'}
+  ];
+  if(fl.steps&&fl.steps.length){
+    h+='<div class="wkfgroup">'
+      +'<span class="wkfgroup-lab">后续流程</span>'
+      +'<span class="wkfgroup-steps">';
+    FL_DEF.forEach(function(d,ki){
+      var st=flMap[d.k]||{status:'pending'};
+      var cls='wkfstep';
+      if(st.status==='done')cls+=' done';
+      else if(st.status==='doing')cls+=' doing';
+      var actionable=fl.can_edit&&st.status!=='done';
+      if(actionable)cls+=' can';
+      var tip;
+      if(st.status==='done'){
+        tip='已完成'+(st.done_by?('（'+st.done_by+' '+(st.done_at||'').slice(5,16)+'）'):'')+(st.remark?('：'+st.remark):'');
+      }else if(st.status==='doing'){
+        tip='进行中'+(actionable?' · 点击推进':'');
+      }else{
+        tip='待办'+(actionable?' · 点击推进':'');
+      }
+      var body='<i class="ic">'+ICON_SVG[d.k]+'</i><span class="tx">'+wkEsc(d.nm)+'</span>';
+      if(st.status==='done')body+='<i class="ck"><svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true">'
+        +'<path d="M3 8.4l3.2 3.2L13 5" fill="none" stroke="currentColor" stroke-width="2.2" '
+        +'stroke-linecap="round" stroke-linejoin="round"/></svg></i>';
+      if(actionable){
+        h+='<button type="button" class="'+cls+'" onclick="wkFlowAct(\''+d.k+'\')" title="'+wkEsc(tip)+'">'+body+'</button>';
+      }else{
+        h+='<span class="'+cls+'" title="'+wkEsc(tip)+'">'+body+'</span>';
+      }
+      if(ki<FL_DEF.length-1)h+='<span class="wkfarrow"></span>';
+    });
+    h+='</span></div>';
+  }
   return h;
 }
 /* T-267i92：推进周级流程环节（仅中心文书） */
