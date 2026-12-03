@@ -1568,7 +1568,7 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-btn.p{background:#2563eb;border-color:#2563eb;color:#fff}
 .wk-btn.d{color:var(--danger);border-color:var(--danger)}
 .wk-view{background:#f8fafc;border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 12px;margin:8px 0;font-size:12.5px;min-width:0;max-width:100%;overflow:hidden}   /* T-267i74：不加滚轮也不许溢出（用户口径）——面板硬钳制，内容只能换行收纳 */
-/* T-267i74：查看内容表格固定布局——列宽按百分比分配（窄面板同比收缩），总宽恒等于面板宽，不产生横向滚动 */
+/* T-267i75：只读「查看内容」表——行内百分比列宽（合计100%）+ 固定布局 → 恒等于面板宽，不溢出、无需滚动条 */
 .wk-view .wk-tbl{table-layout:fixed}
 .wk-view .wk-tbl td,.wk-view .wk-tbl th{overflow-wrap:anywhere}   /* 任意长串（含无空格英文）格内断行 */
 .wk-view .wk-chip{white-space:normal;word-break:break-all;max-width:100%;vertical-align:top}   /* 长事项链接名换行收纳，不撑破列 */
@@ -17624,7 +17624,7 @@ function wkViewChild(acc){
       /* T-250m：上部展开区不放反审核按钮——该操作统一在下方「状态看板」已审核行进行；审核通过后内容仍在此展示 */
       +'</div>';
     /* T-267i2：预览表接入列宽拖拽（同历史页查看内容：拖动=本列+右邻列，同字段列全局恒等宽，localStorage 持久化） */
-    hkColSetup(el.querySelector('table'),3,true);_colwCommit();
+    hkViewColSetup(el.querySelector('table'));   /* T-267i75：只读视图用百分比列宽（不溢出、不污染全局列宽） */
   }).catch(function(e){el.innerHTML='<div class="wk-view">'+wkEsc(e.message||'查看失败')+'</div>'});
 }
 /* T-265：必填校验——除备注外全部字段必填；全空行忽略，部分空行报错 */
@@ -18048,7 +18048,7 @@ function hkOwnView(gid,rid){
   el.innerHTML='<div style="padding:8px">'+wxSkel(3)+'</div>';
   api('/api/weekly/items?report_id='+rid).then(function(r){
     el.innerHTML='<div class="wk-view">'+_hkItemsTable(r.items,r.report,r.flows)+(r.report.extras?'<div style="margin-top:6px"><b>附加说明：</b>'+wkEsc(r.report.extras)+'</div>':'')+'</div>';
-    hkColSetup(el.querySelector('table'),3,true);_colwCommit();
+    hkViewColSetup(el.querySelector('table'));   /* T-267i75：只读视图用百分比列宽（不溢出、不污染全局列宽） */
   }).catch(function(e){el.innerHTML='<div class="wk-view">'+wkEsc(e.message||'读取失败')+'</div>'});
 }
 /* T-263：展开下级周报（正式件）——submitted 行带 通过/打回 操作 */
@@ -18065,8 +18065,20 @@ function hkChildView(gid,rid){
         +'<button class="wk-btn p" onclick="hkReview('+rid+',\'approve\')">通过</button>'
         +'<button class="wk-btn d" onclick="hkReview('+rid+',\'reject\')">打回</button></div>':'')
       +'</div>';
-    hkColSetup(el.querySelector('table'),3,true);_colwCommit();
+    hkViewColSetup(el.querySelector('table'));   /* T-267i75：只读视图用百分比列宽（不溢出、不污染全局列宽） */
   }).catch(function(e){el.innerHTML='<div class="wk-view">'+wkEsc(e.message||'查看失败')+'</div>'});
+}
+function hkViewColSetup(tbl){
+  /* T-267i75：只读查看表装配——不走 hkColSetup（那套按内容单行测宽写死像素、上限460px，会撑破面板，
+     且提议会写进全局 localStorage 污染编辑表）。这里：①移除拖拽把手（只读视图不需要）②去掉 colrs 标记
+     ③**按列序复位百分比列宽**（合计100%）——即使此前被任何机制写入像素宽也一律拉回，保证恒等于面板宽 */
+  if(!tbl)return;
+  tbl.classList.remove('colrs');
+  [].slice.call(tbl.querySelectorAll('.col-rs')).forEach(function(h){h.parentNode&&h.parentNode.removeChild(h);});
+  var PCT=['7%','10%','14%','44%','16%','9%'];
+  [].slice.call(tbl.querySelectorAll('tr:first-child th')).forEach(function(th,i){
+    th.style.width=(PCT[i]!=null)?PCT[i]:'';
+  });
 }
 function _hkItemsTable(items,rep,flows){
   var its=(items||[]).map(function(row){
@@ -18084,7 +18096,9 @@ function _hkItemsTable(items,rep,flows){
     .map(function(f){return '<div class="wk-hint">'+wkEsc(f.created_at)+' · '+wkEsc(f.reviewer)+' · '
       +({approve:'审核通过',reject:'打回',unreview:'反审核打回'}[f.action]||f.action)
       +(f.comment?'（'+wkEsc(f.comment)+'）':'')+'</div>';}).join('');
-  return '<table class="wk-tbl"><tr><th data-fld="cat" style="width:7%">类别</th><th data-fld="board" style="width:10%">板块</th><th data-fld="item" style="width:14%">事项</th><th data-fld="progress">每周进展</th><th data-fld="link" style="width:16%">事项链接</th><th data-fld="src" style="width:9%">来源</th></tr>'+its+'</table>'
+  /* T-267i75：只读查看表**不带 data-fld**——彻底断开全局列宽机制（hkColSetup/_colwCommit 会按内容测宽
+     写死像素列宽并写进 localStorage，既撑破面板又污染编辑表）。列宽用行内百分比 + 固定布局，恒等于面板宽 */
+  return '<table class="wk-tbl wk-vtbl"><tr><th style="width:7%">类别</th><th style="width:10%">板块</th><th style="width:14%">事项</th><th style="width:44%">每周进展</th><th style="width:16%">事项链接</th><th style="width:9%">来源</th></tr>'+its+'</table>'
     +(fl?'<div style="margin-top:8px"><b>审核留痕：</b>'+fl+'</div>':'');
 }
 /* T-263：从周报历史回填草稿到撰写页（未保存内容先确认）；周数筛选同步切到草稿所属周，
