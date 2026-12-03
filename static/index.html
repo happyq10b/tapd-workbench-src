@@ -17951,7 +17951,7 @@ function _hkFlowNode(x){
   if(ri===undefined)return '—';
   var ni=x.status==='submitted'?ri:ri+1;
   if(ni>=CH.length)return '归档前';
-  return '环节：'+NM[ni];
+  return NM[ni];
 }
 function wkHistRender(){
   var body=document.getElementById('histBody');if(!body)return;
