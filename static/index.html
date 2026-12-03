@@ -17107,7 +17107,7 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
     /* ── 第二部分：周报编辑（类别表格 + 附加说明 + 提交） ──
        T-267i46：流程条移至页面顶栏；T-267i47：按钮顺序=撤回/前进/保存/提交（用户指定）；
        T-267i51：编辑标识槽移入本行标题右侧（原周数条内容，随会话有无显隐） */
-    h+='<div class="wk-sec" id="wkFillSec"><div style="display:flex;align-items:center;gap:10px"><h4 style="margin:0">周报编辑</h4><span id="wkEditBadgeSlot" style="display:contents"></span><span style="flex:1"></span>'
+    h+='<div class="wk-sec" id="wkFillSec"><div style="display:flex;align-items:center;gap:16px"><h4 style="margin:0">周报编辑</h4><span id="wkEditBadgeSlot" style="display:contents"></span><span style="flex:1"></span>'
       +wkUndoRedoHtml()
       +'<span style="display:flex;gap:8px;flex:none">'+wkActBtns(info)
       +(info.ctx.role_key==='center_clerk'?'<button class="wk-btn" onclick="wkArchiveWeek()" title="一键归档本周全部周报（归档后全链路只读）">一键归档</button>':'')
@@ -17119,7 +17119,7 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
     h+='<div id="wkExtrasWrap" style="margin-top:8px;display:'+(WK.rows.length?'':'none')+'"><b style="font-size:12.5px">备注</b><textarea id="wkExtras" class="wk-tbl" style="width:100%;min-height:56px;border:1px solid var(--border);margin-top:4px" placeholder="可填写补充说明 / 风险协调等（随周报上推，展示在上级的周报集成卡）"></textarea></div>';
   }else{
     /* T-267i51：周数条已删除（组员视图） */
-    h+='<div class="wk-sec" id="wkFillSec"><div style="display:flex;align-items:center;gap:10px"><h4 style="margin:0">周报编辑</h4><span id="wkEditBadgeSlot" style="display:contents"></span><span style="flex:1"></span>'+wkUndoRedoHtml()+'</div>';
+    h+='<div class="wk-sec" id="wkFillSec"><div style="display:flex;align-items:center;gap:16px"><h4 style="margin:0">周报编辑</h4><span id="wkEditBadgeSlot" style="display:contents"></span><span style="flex:1"></span>'+wkUndoRedoHtml()+'</div>';
     if(!info.ctx){h+='<div class="wk-hint">您暂未列入周报链（无架构任命）——如为管理员请用「状态看板」全景查看。</div>';}
     else{
       h+=wkEditBanner(info);   // T-267i46：流程条移至页面顶栏
@@ -18156,8 +18156,7 @@ function wkEditBadgeRefresh(){
   var eb=WK.pendingBackfill||null;
   if(!eb&&WK.rows.length)eb={week:WK.week,rid:WK.editRid||0,title:WK.editTitle||'',status:WK.editStatus||''};
   slot.innerHTML=eb?('<span class="wk-badge wk-edit-badge" title="当前编辑文本">'+wkEsc(_wkEditName(eb))+'</span>'   /* T-267i35：去掉「编辑中：」前缀，完整展示不截断 */
-    +'<button class="wx-ghost" onclick="wkExitEdit()" title="退出当前文本的编辑（未保存内容自动临时保存，重新进入时可恢复）">退出编辑</button>'
-    +'<span class="wk-bar-sep"></span>'):'';
+    +'<button class="wx-ghost" onclick="wkExitEdit()" title="退出当前文本的编辑（未保存内容自动临时保存，重新进入时可恢复）" style="margin-left:14px">退出编辑</button>'):'';   /* T-267i88：删除末尾竖杠 + 放宽徽标与按钮间距 */
 }
 /* T-267i9b：进入默认**最低层级岗位**（用户 2026-12-02 口径：hym 组员、zwt 组长进组长的视角）
    ——在 wkLoadPage 首个响应里按 ctx.my_roles 的 level 选取最低岗位改锚重取；
