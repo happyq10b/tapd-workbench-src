@@ -2314,6 +2314,13 @@ function tlLoadConfig(cb){
 function tlRender(){
   var host=document.getElementById('tlPage');
   if(!host) return;
+  /* T-267i99：本函数**整页重渲染**（innerHTML 重建）→ 滚动位置与输入焦点都会丢失，
+     表现为「每改一格就跳回页面顶部，难以连续修改」（用户 2026-12-03 报障）。
+     故渲染前记住 .tl-body 的 scrollTop 与待恢复焦点，渲染后原位还原。 */
+  var _pb=host.querySelector('.tl-body');
+  var _pt=_pb?_pb.scrollTop:0;
+  var _fk='', _ff='';
+  if(TL._focus && TL._focus.indexOf('|')>0){ _fk=TL._focus.split('|')[0]; _ff=TL._focus.split('|')[1]; }
   var fields=TL.data.fields||[];
   /* 按模块分组 */
   var mods={}, order=[];
@@ -2411,6 +2418,20 @@ function tlRender(){
     +'</div>';
 
   host.innerHTML=h;
+  /* T-267i99：渲染后还原滚动位置；若刚才在输入框改值，把焦点放回同一输入框
+     （focus 用 preventScroll 避免二次抖动）。 */
+  var _nb=host.querySelector('.tl-body');
+  if(_nb) _nb.scrollTop=_pt;
+  /* 布局未完成时首次赋值可能被忽略 → 下一帧再补一次（幂等） */
+  if(_pt) requestAnimationFrame(function(){
+    var b=host.querySelector('.tl-body');
+    if(b && Math.abs(b.scrollTop-_pt)>2) b.scrollTop=_pt;
+  });
+  if(_fk){
+    var _ni=host.querySelector('input[data-tlk="'+_fk+'"][data-tlf="'+_ff+'"]');
+    if(_ni){ try{ _ni.focus({preventScroll:true}); if(_ni.select)_ni.select(); }catch(e){} }
+    TL._focus='';
+  }
 }
 
 function tlRowHtml(f){
@@ -2427,12 +2448,12 @@ function tlRowHtml(f){
     +'<td class="c-page">'+tlEsc(f.page||'—')+'</td>'
     +'<td class="c-loc">'+tlEsc(f.loc||'—')+'</td>'
     +'<td class="c-max">'
-      +'<label class="tl-num"><input type="number" min="0" max="'+(TL.data.ceiling||200000)+'" value="'+(d.max||'')+'" placeholder="无限制"'
+      +'<label class="tl-num"><input type="number" data-tlk="'+tlEsc(f.key)+'" data-tlf="max" min="0" max="'+(TL.data.ceiling||200000)+'" value="'+(d.max||'')+'" placeholder="无限制"'
         +' onchange="tlSet(\''+tlEsc(f.key)+'\',\'max\',this.value)"></label>'
       +'<label class="tl-ck"><input type="checkbox"'+(d.max?'':' checked')+' onchange="tlToggleUnlimited(\''+tlEsc(f.key)+'\',this.checked)">无限制</label>'
     +'</td>'
     +'<td class="c-min">'
-      +'<label class="tl-num"><input type="number" min="0" max="'+(TL.data.ceiling||200000)+'" value="'+(d.min||'')+'" placeholder="无下限"'
+      +'<label class="tl-num"><input type="number" data-tlk="'+tlEsc(f.key)+'" data-tlf="min" min="0" max="'+(TL.data.ceiling||200000)+'" value="'+(d.min||'')+'" placeholder="无下限"'
         +' onchange="tlSet(\''+tlEsc(f.key)+'\',\'min\',this.value)"></label>'
       +'<label class="tl-ck"><input type="checkbox"'+(d.min?'':' checked')+' onchange="tlToggleNoMin(\''+tlEsc(f.key)+'\',this.checked)">无下限</label>'
     +'</td>'
@@ -2458,6 +2479,7 @@ window.tlSet=function(key,f,v){
   if(isNaN(n)||n<0) n=0;
   if(n>(TL.data.ceiling||200000)){ toast('上限不能超过 '+(TL.data.ceiling||200000)); tlRender(); return; }
   TL.draft[key][f]=n;
+  TL._focus=key+'|'+f;   /* T-267i99：渲染后把焦点放回该输入框，便于连续修改 */
   tlRender();
 };
 window.tlToggleUnlimited=function(key,checked){
