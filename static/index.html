@@ -10258,7 +10258,7 @@ async function openEdit(id,preloaded){
   }
   document.getElementById('e_desc').value=c.description||'';
   /* T-267i89：描述字数提示（n/N） */
-  wklMount([{id:'e_desc',max:WKLEN.desc,label:'描述'}]);
+  wklMount([{id:'e_desc',max:WKLEN.desc,label:'描述'},{id:'e_name',max:WKLEN.name,label:'标题'}]);
   // #205p：周数多选——存量单值拆进勾选集，输入框显示「、」连接串；自动回填勾选复位
   E_WEEK_SEL=new Set(String(c.week_no||'').split(';').filter(Boolean));
   WEEK_COMBO_TYPED.e=false;WEEK_AUTO.e=null;
@@ -10422,7 +10422,7 @@ async function openNewModal(boardId,colKey){
   document.getElementById('n_board').innerHTML=boards.map(b=>`<option value="${b.board_id}">${esc(b.board_name)}</option>`).join('');
   document.getElementById('n_name').value='';document.getElementById('n_desc').value='';
   /* T-267i89：描述字数提示（n/N） */
-  wklMount([{id:'n_desc',max:WKLEN.desc,label:'描述'}]);
+  wklMount([{id:'n_desc',max:WKLEN.desc,label:'描述'},{id:'n_name',max:WKLEN.name,label:'标题'}]);
   document.getElementById('n_begin').value='';document.getElementById('n_due').value='';
   // #205p：周数多选——默认勾选当前自然周；自动回填勾选复位
   N_WEEK_SEL=new Set([cpWeekOf()]);
@@ -10897,7 +10897,7 @@ function openColumnModal(){
   // 板块描述（2026-11-09 #93）：新建时清空
   document.getElementById('c_desc').value='';
   /* T-267i89：板块说明字数提示（n/N） */
-  wklMount([{id:'c_desc',max:WKLEN.colDesc,label:'板块说明'}]);
+  wklMount([{id:'c_desc',max:WKLEN.colDesc,label:'板块说明'},{id:'c_name',max:WKLEN.colName,label:'板块名称'}]);
   // 板块完成情况（2026-11-04 需求3）→ T-191j：新建时默认「未完成」，头部按钮承载
   COL_COMPLETION='progressing';
   const cnOps=document.getElementById('c_status_ops');
@@ -10946,7 +10946,7 @@ async function openColumnEdit(d,fromDetail){
   // 板块描述回填（2026-11-09 #93）
   document.getElementById('c_desc').value=d.desc||'';
   /* T-267i89：板块说明字数提示（n/N） */
-  wklMount([{id:'c_desc',max:WKLEN.colDesc,label:'板块说明'}]);
+  wklMount([{id:'c_desc',max:WKLEN.colDesc,label:'板块说明'},{id:'c_name',max:WKLEN.colName,label:'板块名称'}]);
   // 板块负责人回填（账号）；映射（账号 → 姓名）可能尚未加载 → 先拉再初始化 picker
   COL_OWNER=d.owner||'';
   // 板块参与人回填（账号数组）
@@ -11459,6 +11459,8 @@ async function submitCopy(){
 // ---------- 新建看板（#205ad-cis 部门负责人及以上；#206 归属部门必选） ----------
 async function openBoardModal(){
   document.getElementById('b_name').value='';
+  /* T-267i102：看板名称字数提示（配置了上限才显示） */
+  wklMount([{id:'b_name',max:WKLEN.boardName,label:'看板名称'}]);
   // #206：归属部门必选下拉 —— 选项 = 可设置的部门（后端 can_assign 同口径下发）
   if(!BC_DEPTS.length){
     try{ const res=await api('/api/boards?include_archived=1'); BC_DEPTS=(res.depts||[]).slice(); }catch(e){}
@@ -17382,7 +17384,7 @@ function clampAllPersonBoxes(root){
 var WK={week:'',info:null,tab:'fill',rows:[],extras:'',viewAcc:'',seq:0,asmSel:{},fold:{},role:'',srcFilter:[],pickCat:'',pickSel:[],pickAll:0,   /* T-267i93：数组保序；T-267i94：全局勾选态 */
         editRid:0,editTitle:'',editStatus:'',baseline:null,pendingBackfill:null};   // T-263：editRid=历史回填的草稿行 id；editStatus=该行状态(draft/rejected)；baseline=未保存脏检查基线；pendingBackfill=历史页回填暂存
 /* T-267i89：工作台输入框字数上限（描述/板块说明/每周进展）——与后端截断口径一致 */
-var WKLEN={desc:8000,colDesc:4000,wp:2000};
+var WKLEN={desc:8000,colDesc:4000,wp:2000, name:0, colName:0, boardName:0};   /* T-267i102：名称类（默认 0=无限制，配了才提示） */
 /* T-267i91：工作台字数上限改为**读配置**（超管在【字数限制】页可改）。
    映射：card_desc=事项描述 / column_desc=板块说明 / card_week_progress=每周进展。 */
 function _wkApplyWorkbenchLimits(){
@@ -17393,6 +17395,11 @@ function _wkApplyWorkbenchLimits(){
   if(d)WKLEN.desc=d.max||0;
   if(c)WKLEN.colDesc=c.max||0;
   if(w)WKLEN.wp=w.max||0;
+  /* T-267i102：名称类字段（默认 0=无限制 → 徽标自动隐藏） */
+  var nm=window.tlLimit('card_name'), cn=window.tlLimit('column_name'), bn=window.tlLimit('board_name');
+  if(nm)WKLEN.name=nm.max||0;
+  if(cn)WKLEN.colName=cn.max||0;
+  if(bn)WKLEN.boardName=bn.max||0;
 }
 var WK_CATS=['年度重点工作','业财融合工作','财务数智化工作','其他重点工作','文化及团队建设'];
 /* T-267i84：字段长度上限（与后端 WK_FIELD_MAX 同口径）——合并后文本变长，超限在保存/提交前拦截 */

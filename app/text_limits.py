@@ -6,6 +6,9 @@
 （text_field_limits 表），运行时由 GET /api/settings/text_limits 下发。
 """
 
+# T-267i102：本模块校验函数要抛 400 —— 此前未导入 HTTPException，真被调用即 NameError→500
+from fastapi import HTTPException
+
 # 字段注册表：key -> (name, module, max_default, min_default, storage)
 # storage=1 落库字段（超限由后端拒绝/截断）；0 查询类（仅前端提示）
 TEXT_FIELD_DEFS = {
@@ -22,7 +25,7 @@ TEXT_FIELD_DEFS = {
         'column_copy_name': ('复制板块名称',    '板块编辑/新增', 0,    1, 1, '事项工作台', '复制板块弹窗 · 名称', ''),
         'column_year':      ('归属年份',        '板块编辑/新增', 4,    4, 1, '事项工作台', '编辑板块弹窗 · 归属年份', '固定 4 位年份'),
     # ── 看板管理 ──
-        'board_name':       ('看板名称',        '看板管理',      0,    1, 1, '事项工作台', '新建/编辑看板弹窗 · 名称', ''),
+        'board_name':       ('看板名称',        '看板管理',      100,    1, 1, '事项工作台', '新建/编辑看板弹窗 · 名称', ''),
         'board_remark':     ('看板备注',        '看板管理',      0,    0, 1, '事项工作台', '新建看板弹窗 · 备注', '多行文本'),
         'board_col_name':   ('看板名称（表内）','看板管理',      100,  0, 1, '事项工作台', '看板表格 · 行内编辑', ''),
     # ── 周报撰写 ──
@@ -36,8 +39,8 @@ TEXT_FIELD_DEFS = {
     # ── 部门管理 ──
         'dept_slogan':      ('部门口号',        '部门管理',      200,  0, 1, '人员管理', '部门编辑弹窗 · 口号', ''),
         'dept_intro':       ('部门介绍',        '部门管理',      4000, 0, 1, '人员管理', '部门编辑弹窗 · 介绍', '多行文本'),
-        'dept_honor_name':  ('荣誉名称',        '部门管理',      0,    0, 1, '人员管理', '部门荣誉列表 · 名称', ''),
-    'dept_honor_remark':('荣誉备注',        '部门管理',      0,    0, 1),
+        'dept_honor_name':  ('荣誉名称',        '部门管理',      60,    0, 1, '人员管理', '部门荣誉列表 · 名称', ''),
+    'dept_honor_remark':('荣誉备注',        '部门管理',      200,    0, 1),
     # ── 人员管理 ──
         'staff_empno':      ('工号',            '人员管理',      0,    0, 1, '人员管理', '人员信息表 · 行内编辑', ''),
         'staff_name':       ('姓名',            '人员管理',      0,    1, 1, '人员管理', '人员信息表 · 行内编辑', ''),
@@ -63,7 +66,7 @@ TEXT_FIELD_DEFS = {
     # ── 评论 ──
         'column_comment':   ('板块评论',        '评论',          2000, 1, 1, '事项工作台', '板块详情 · 评论框', '后端原限 2000'),
     # ── 导入导出模板 ──
-        'export_tpl_name':  ('导入模板名',      '导入导出模板',  0,    1, 1, '导入导出', '导出模板弹窗 · 名称', ''),
+        'export_tpl_name':  ('导入模板名',      '导入导出模板',  50,    1, 1, '导入导出', '导出模板弹窗 · 名称', ''),
     # ── 查询/筛选类（storage=0，仅前端提示） ──
         'q_search':         ('全局搜索',        '查询筛选',      0, 0, 0, '事项工作台', '顶部工具栏 · 搜索框', '查询用，不落库'),
         'q_col_status':     ('状态筛选',        '查询筛选',      0, 0, 0, '事项工作台', '顶部筛选栏 · 状态', '查询用，不落库'),
@@ -142,6 +145,31 @@ def text_limit_of(field_key):
     """取单字段限制 {max, min}；未注册字段返回 None（不限制）。"""
     m = text_limit_stored_map()
     return m.get(field_key)
+
+
+def text_check_field(field_key, value, label=None):
+    """T-267i102：按【字数限制】配置校验**用户写入的业务字段**（前后端同源）。
+
+    与 text_check 的区别（专门为"保存接口"设计，避免破坏既有必填/部分更新语义）：
+      · 只校验**上限**与**非空时的下限**；
+      · 空值不判 min —— 由各接口既有的必填校验负责，避免"只改其他字段"被误拒；
+      · value 为 None 表示本次不更新该字段 → 直接放过。
+    """
+    if value is None:
+        return value
+    lim = text_limit_of(field_key)
+    if not lim:
+        return value
+    s = value if isinstance(value, str) else (value or '')
+    mx, mn = lim.get('max', 0), lim.get('min', 0)
+    name = label or TEXT_FIELD_DEFS.get(field_key, (field_key,))[0]
+    if mx and len(s) > mx:
+        raise HTTPException(400, '%s %d/%d 字，超出 %d 字——请精简后再保存'
+                            % (name, len(s), mx, len(s) - mx))
+    if mn and s.strip() and len(s.strip()) < mn:
+        raise HTTPException(400, '%s 至少 %d 字（当前 %d 字）'
+                            % (name, mn, len(s.strip())))
+    return s
 
 
 def text_check(field_key, value, label=None, required=False):

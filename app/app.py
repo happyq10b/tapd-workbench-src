@@ -58,16 +58,17 @@ SUPER_ADMIN = 'admin'   # 内置超级管理员（不可删/改密码/改角色/
 try:
     from .text_limits import (TEXT_FIELD_DEFS, TEXT_LIMIT_CEILING, text_limit_defaults,
                               text_limit_stored_map, text_limit_of, text_check,
-                              text_field_meta, _set_dbq as _tl_set_dbq)
+                              text_check_field, text_field_meta, _set_dbq as _tl_set_dbq)
 except ImportError:                      # pragma: no cover —— 直接以脚本方式运行时
     try:
         from text_limits import (TEXT_FIELD_DEFS, TEXT_LIMIT_CEILING, text_limit_defaults,
                                  text_limit_stored_map, text_limit_of, text_check,
-                                 text_field_meta, _set_dbq as _tl_set_dbq)
+                                 text_check_field, text_field_meta, _set_dbq as _tl_set_dbq)
     except ImportError:
         TEXT_FIELD_DEFS, TEXT_LIMIT_CEILING = {}, 200000
         text_limit_defaults = text_limit_stored_map = text_limit_of = lambda *a, **k: None
         text_field_meta = lambda *a, **k: {}
+        text_check_field = lambda *a, **k: (a[1] if len(a) > 1 else '')
         _tl_set_dbq = None
         def text_check(*a, **k):
             return a[1] if len(a) > 1 else ''
@@ -3394,6 +3395,10 @@ async def create_column(req: ColumnCreate, username: str = Depends(require_write
     ⚠️ **归属年份在板块层绑定，且是单值必填**（年份已从看板层下沉到这里）：
     每个板块绑定唯一归属年份；未填时默认取创建年份。
     """
+    # T-267i102：字数限制（前后端同源）
+    text_check_field('column_name', req.column_name)
+    text_check_field('column_desc', req.description)
+    text_check_field('column_year', req.year)
     name = (req.column_name or '').strip()
     if not name:
         raise HTTPException(400, '板块名称不能为空')
@@ -3481,6 +3486,10 @@ async def update_column(req: ColumnUpdate, username: str = Depends(require_write
     改名会同步该看板下该板块所有事项的 column_name —— col_key = board_id::column_name，
     改名等于换 key，事项的 column_name 不跟着改就会掉出板块。
     """
+    # T-267i102：字数限制（前后端同源；放在认锁之前，避免校验失败还占着锁）
+    text_check_field('column_name', req.column_name)
+    text_check_field('column_desc', req.description)
+    text_check_field('column_year', req.year)
     # 编辑锁（2026-11-12）：板块编辑弹窗开锁，key = column:<col_key>
     # ⚠️ 认锁后所有校验/写库都在 try 内，finally 统一释放 —— 此前校验抛异常
     #    （400/403/404/409）会跳过末尾释放，锁泄漏到超时（T-0188 测试暴露）。
@@ -3737,7 +3746,9 @@ async def add_column_comment(req: ColumnCommentReq, username: str = Depends(requ
     @ 提及（2026-11-13）：与事项评论同款 —— 候选池校验（防绕过前端直调 API）
     + 为被提及成员投递消息。"""
     _column_for_access(req.col_key, username)
-    content = (req.content or '').strip()[:2000]
+    content = (req.content or '').strip()
+    # T-267i102：原为硬编码 [:2000] 静默截断（用户配了上限也不听）→ 改为按配置校验
+    text_check_field('column_comment', content)
     if not content:
         raise HTTPException(400, '评论内容不能为空')
     # @ 提及：mentions 是被提及的成员姓名列表（与 owner 字段同口径），去重且保序
@@ -3909,6 +3920,9 @@ async def update_card(card_id: str, req: CardUpdate, username: str = Depends(req
     if 'version' in fields: fields.pop('version')
     if not fields:
         raise HTTPException(400, '没有可更新的字段')
+    # T-267i102：字数限制（前后端同源）——【字数限制】页配置的上/下限在保存时生效
+    text_check_field('card_name', fields.get('card_name'))
+    text_check_field('card_desc', fields.get('description'))
     # 乐观锁：先取当前 version + board_id
     cur = dbq('SELECT version, parent_id, begin, due, board_id, column_id, column_name, owner, cc, status, completed '
               'FROM cards WHERE card_id=? AND deleted=0', (card_id,))
@@ -4084,6 +4098,9 @@ async def update_card(card_id: str, req: CardUpdate, username: str = Depends(req
 
 @app.post('/api/cards')
 async def create_card(req: CardCreate, username: str = Depends(require_writer), request: Request = None):
+    # T-267i102：字数限制（前后端同源）
+    text_check_field('card_name', req.card_name)
+    text_check_field('card_desc', (req.fields or {}).get('description'))
     import uuid
     new_id = 'NC' + str(int(time.time() * 1000))
     # 子事项：board 继承父卡片（防跨看板权限漏洞），并校验父存在且可见
@@ -4269,6 +4286,8 @@ def _can_assign_board_dept(username: str, target_node_id) -> bool:
 def create_board(req: BoardCreateReq, username: str = Depends(require_writer), request: Request = None):
     """新建看板（部门负责人及以上，2026-11-02 分级；#206 归属部门改为必选）。
     创建时同步写入 board_config（归属部门），不再需要二次配置。"""
+    # T-267i102：字数限制（前后端同源）
+    text_check_field('board_name', req.board_name)
     import time
     name = (req.board_name or '').strip()
     if not name:
@@ -4718,6 +4737,7 @@ async def copy_column(req: CopyColumnReq, username: str = Depends(require_writer
       ② 目标看板必须可见且当前账号有编辑权；
       ③ 目标板块（若指定）必须对该账号可见 —— 越权板块既不可见也不可选。
     """
+    text_check_field('column_copy_name', req.column_name)   # T-267i102：字数限制（前后端同源）
     if not req.col_key:
         raise HTTPException(400, '缺少源板块')
     src = dbq('SELECT * FROM board_columns WHERE col_key=?', (req.col_key,))
@@ -5480,6 +5500,8 @@ def get_comments(card_id: str, username: str = Depends(require_auth)):
 @app.post('/api/cards/{card_id}/comments')
 async def add_comment(card_id: str, req: CommentReq, username: str = Depends(require_auth), request: Request = None):
     check_card_access(card_id, username)
+    # T-267i102：字数限制（前后端同源）
+    text_check_field('card_comment', req.content)
     if not req.content or not req.content.strip():
         raise HTTPException(400, '评论不能为空')
     # @ 提及：mentions 是被提及的成员姓名列表（与 owner 字段同口径）
@@ -5548,7 +5570,7 @@ async def save_week_progress(card_id: str, req: WeekProgressReq,
     crow = dbq('SELECT card_name, week_no FROM cards WHERE card_id=? AND deleted=0', (card_id,))
     if not crow:
         raise HTTPException(404, '事项不存在或已删除')
-    # 清洗：周数键去空白；内容截断 2000；非法周数键（不在 WEEK_RE 口径）拒绝 ——
+    # 清洗：周数键去空白；内容按【字数限制】配置校验；非法周数键（不在 WEEK_RE 口径）拒绝 ——
     # 防止前端异常把垃圾键写进表
     items = {}
     for k, v in (req.items or {}).items():
@@ -5557,7 +5579,9 @@ async def save_week_progress(card_id: str, req: WeekProgressReq,
             continue
         if not WEEK_RE.match(wk):
             raise HTTPException(400, '周数格式不正确：%s' % wk[:20])
-        items[wk] = (v or '').strip()[:2000]
+        _v = (v or '').strip()
+        text_check_field('wk_progress_desc', _v)   # T-267i102：原硬编码截断 2000 → 按配置校验
+        items[wk] = _v
     for wk, content in items.items():
         if content:
             dbe('''INSERT INTO card_week_progress (card_id, week, content, updated_by, updated_at)
@@ -5768,6 +5792,8 @@ async def add_subtask(card_id: str, req: SubtaskReq, username: str = Depends(req
     # 编辑锁（2026-11-12 check→acquire）：父事项被他人编辑中 → 409；新认领写完即释放
     _fresh = _lock_oneshot(card_id, username, '卡片', '新增子事项')
     title = (req.title or '').strip()
+    # T-267i102：字数限制（前后端同源）
+    text_check_field('subtask_title', title)
     if not title:
         raise HTTPException(400, '子事项标题不能为空')
     card_row = dbq('SELECT board_id FROM cards WHERE card_id=? AND deleted=0', (card_id,))
@@ -5985,6 +6011,9 @@ def _open_account(mid: int, acc_name: str, pwd: Optional[str] = None, role: Opti
 @app.post('/api/team')
 def add_team(req: TeamReq, username: str = Depends(require_admin), request: Request = None):
     name = req.name.strip()
+    # T-267i102：字数限制（前后端同源）
+    text_check_field('team_name', name)
+    text_check_field('team_account', (req.account or '').strip())
     if not name:
         raise HTTPException(400, '成员名不能为空')
     if req.account and req.account.strip() == SUPER_ADMIN:
@@ -6040,6 +6069,9 @@ def add_team(req: TeamReq, username: str = Depends(require_admin), request: Requ
 @app.put('/api/team/{mid}')
 def update_team(mid: int, req: TeamUpdateReq, username: str = Depends(require_admin), request: Request = None):
     name = req.name.strip()
+    # T-267i102：字数限制（前后端同源）
+    text_check_field('team_name', name)
+    text_check_field('team_account', (req.account or '').strip())
     if not name:
         raise HTTPException(400, '成员名不能为空')
     cur = dbq('SELECT 1 FROM team_members WHERE id=?', (mid,))
@@ -6488,6 +6520,8 @@ def add_org_alias(req: WgNodeReq, username: str = Depends(require_admin), reques
 @app.put('/api/workgroups/{gid}')
 def update_wg_node(gid: int, req: WgNodeReq, username: str = Depends(require_admin), request: Request = None):
     name = req.name.strip()
+    # T-267i102：字数限制（前后端同源）
+    text_check_field('org_group_name', name)
     if not name:
         raise HTTPException(400, '工作组名称不能为空')
     if not dbq('SELECT 1 FROM workgroups WHERE id=?', (gid,)):
@@ -9160,12 +9194,13 @@ async def rename_board(board_id: str, req: BoardRenameReq, username: str = Depen
     权限：与修改看板基本信息同口径 —— 看板负责人及以上（OP_UPDATE / LV_BOARD_OWNER）。
     同步 cards 冗余字段 board_name（导出/展示口径），并广播刷新其他客户端目录。
     """
+    # T-267i102：字数限制（前后端同源）
+    text_check_field('board_name', req.board_name)
     bid = (board_id or '').strip()
     name = (req.board_name or '').strip()
     if not name:
         raise HTTPException(400, '看板名称不能为空')
-    if len(name) > 100:
-        raise HTTPException(400, '看板名称过长（≤100 字）')
+    # T-267i102：原硬编码 ≤100 已由 text_check_field('board_name') 接管（注册表默认同为 100）
     if not dbq('SELECT 1 FROM boards WHERE board_id=? LIMIT 1', (bid,)):
         raise HTTPException(404, '看板不存在')
     # 编辑锁（2026-11-12 补缺）：看板改名纳入看板锁
@@ -9508,17 +9543,22 @@ def update_profile(req: ProfileReq, username: str = Depends(require_auth), reque
     avatar = _check_image_data_url(req.avatar) if (req.avatar or '').strip() else ''
     # 个人照片用独立上限（2MB）；照片与头像分开校验，互不影响
     photo = _check_image_data_url(req.photo, MAX_PHOTO_BYTES) if (req.photo or '').strip() else ''
-    status_text = (req.status_text or '').strip()[:120]
+    status_text = (req.status_text or '').strip()   # T-267i102：上限已在上面按配置校验
     # #152 基本信息字段：逐个清洗 + 轻校验
     gender = req.gender if req.gender in ('', '男', '女') else ''
     hire_date = _profile_date(req.hire_date, '入司时间')
     birth_date = _profile_date(req.birth_date, '出生日期')
-    native_province = (req.native_province or '').strip()[:20]
-    native_city = (req.native_city or '').strip()[:20]
+    # T-267i102：原为硬编码截断 → 按【字数限制】配置校验（手机号仍是固定 11 位格式校验）
+    text_check_field('pf_native_province', req.native_province)
+    text_check_field('pf_native_city', req.native_city)
+    text_check_field('pf_political', req.political_status)
+    text_check_field('pf_status', req.status_text)
+    native_province = (req.native_province or '').strip()
+    native_city = (req.native_city or '').strip()
     phone = (req.phone or '').strip()[:11]
     if phone and not _PHONE_RE.match(phone):
         raise HTTPException(400, '手机号码格式不正确（应为 11 位手机号）')
-    political_status = (req.political_status or '').strip()[:20]
+    political_status = (req.political_status or '').strip()
     # #165 部门：写 team_members.departments（成员维度单一来源）+ 强映射架构参与人。
     #   未绑定成员的账号无处落（列在 team_members 上）→ 明确报错而非假装成功。
     member_depts_out = None
@@ -10107,8 +10147,11 @@ def update_dept_profile(dept: str, req: DeptProfileReq, username: str = Depends(
     _lk = 'dept:' + dept
     _fresh = _lock_oneshot(_lk, username, '部门主页', '保存文化资料')
     photo = _check_image_data_url(req.photo)
-    slogan = (req.slogan or '').strip()[:200]
-    intro = (req.intro or '').strip()[:4000]
+    # T-267i102：原为硬编码截断 → 改为按【字数限制】配置校验（超限明确报错，不静默丢内容）
+    text_check_field('dept_slogan', req.slogan)
+    text_check_field('dept_intro', req.intro)
+    slogan = (req.slogan or '').strip()
+    intro = (req.intro or '').strip()
     dbe('''INSERT INTO dept_profile (dept, slogan, intro, photo, updated_at)
            VALUES (?,?,?,?,datetime('now','localtime'))
            ON CONFLICT(dept) DO UPDATE SET
@@ -10128,13 +10171,16 @@ def create_dept_honor(dept: str, req: DeptHonorReq, username: str = Depends(requ
         raise HTTPException(404, '部门不存在')
     if req.kind not in ('dept', 'person'):
         raise HTTPException(400, '类型必须是标杆部门(dept)或模范个人(person)')
-    name = (req.target_name or '').strip()[:60]
+    # T-267i102：硬编码截断 → 按配置校验
+    text_check_field('dept_honor_name', req.target_name)
+    text_check_field('dept_honor_remark', req.remark)
+    name = (req.target_name or '').strip()
     if not name:
         raise HTTPException(400, '名称不能为空')
     photo = _check_image_data_url(req.photo)
     dbe('''INSERT INTO dept_honors (dept, kind, target_name, photo, remark, sort)
            VALUES (?,?,?,?,?,?)''',
-        (dept, req.kind, name, photo, (req.remark or '').strip()[:200], req.sort))
+        (dept, req.kind, name, photo, (req.remark or '').strip(), req.sort))
     audit_log(username, client_ip(request), 'dept_honor_create', dept,
               f'新增{"标杆部门" if req.kind=="dept" else "模范个人"} {name}', 'success')
     return {'ok': True}
@@ -10152,7 +10198,7 @@ def update_dept_honor(hid: int, req: DeptHonorReq, username: str = Depends(requi
     photo = _check_image_data_url(req.photo)
     dbe('''UPDATE dept_honors SET kind=?, target_name=?, photo=?, remark=?, sort=? WHERE id=?''',
         (req.kind, (req.target_name or '').strip()[:60], photo,
-         (req.remark or '').strip()[:200], req.sort, hid))
+         (req.remark or '').strip(), req.sort, hid))
     audit_log(username, client_ip(request), 'dept_honor_update', cur[0]['dept'],
               f'更新 id={hid}', 'success')
     if _fresh:
@@ -10239,6 +10285,9 @@ def get_notices(username: str = Depends(require_auth)):
 @app.post('/api/notices')
 def create_notice(req: NoticeReq, username: str = Depends(require_admin), request: Request = None):
     """新增公告（仅管理员）"""
+    # T-267i102：字数限制（前后端同源）
+    text_check_field('notice_title', req.title)
+    text_check_field('notice_content', req.content)
     scope = (req.scope or 'all').strip() or 'all'
     if scope != 'all' and scope not in _dept_names():
         raise HTTPException(400, '公告范围必须是 all 或 ' + '/'.join(sorted(_dept_names())))
@@ -10253,6 +10302,9 @@ def create_notice(req: NoticeReq, username: str = Depends(require_admin), reques
 
 @app.put('/api/notices/{nid}')
 def update_notice(nid: int, req: NoticeReq, username: str = Depends(require_admin), request: Request = None):
+    # T-267i102：字数限制（前后端同源）
+    text_check_field('notice_title', req.title)
+    text_check_field('notice_content', req.content)
     cur = dbq('SELECT id, scope FROM notices WHERE id=?', (nid,))
     if not cur:
         raise HTTPException(404, '公告不存在')
@@ -10543,8 +10595,8 @@ def create_export_template(req: dict, username: str = Depends(require_auth), req
     name = (req.get('name') or '').strip()
     if not name:
         raise HTTPException(400, '模板名称不能为空')
-    if len(name) > 50:
-        raise HTTPException(400, '模板名称不能超过 50 字')
+    # T-267i102：原为硬编码 50 → 改为按配置校验（注册表默认同步为 50，行为不变）
+    text_check_field('export_tpl_name', name)
     keys = _validate_template_fields(req.get('fields'))
     if dbq('SELECT id FROM export_templates WHERE username=? AND name=?', (username, name)):
         raise HTTPException(409, '已存在同名模板「%s」' % name)
@@ -10562,8 +10614,8 @@ def update_export_template(tid: int, req: dict, username: str = Depends(require_
     name = (req.get('name') or '').strip()
     if not name:
         raise HTTPException(400, '模板名称不能为空')
-    if len(name) > 50:
-        raise HTTPException(400, '模板名称不能超过 50 字')
+    # T-267i102：原为硬编码 50 → 改为按配置校验（注册表默认同步为 50，行为不变）
+    text_check_field('export_tpl_name', name)
     keys = _validate_template_fields(req.get('fields'))
     dup = dbq('SELECT id FROM export_templates WHERE username=? AND name=? AND id<>?', (username, name, tid))
     if dup:
@@ -12774,7 +12826,9 @@ def set_text_limits(req: TextLimitsReq, username: str = Depends(require_super)):
         if mx > TEXT_LIMIT_CEILING:
             raise HTTPException(400, '%s：上限 %d 超过系统允许的最大值 %d'
                                 % (TEXT_FIELD_DEFS[it.key][0], mx, TEXT_LIMIT_CEILING))
-        if mn > mx:
+        # T-267i102：mx=0 表示**无上限**，此时不应拿下限去比 ——
+        #   否则 max=0/min=1 这类**合法默认组合**无法保存（用户设「无限制」必失败）。
+        if mx and mn > mx:
             raise HTTPException(400, '%s：下限 %d 不能大于上限 %d'
                                 % (TEXT_FIELD_DEFS[it.key][0], mn, mx))
         dbe("INSERT INTO text_field_limits (field_key, max_len, min_len, updated_by, updated_at) "
