@@ -2282,8 +2282,16 @@ window.openTextLimitsPage = function(){
   if(!(_me&&_me.is_super)){ toast('仅超级管理员可配置字数限制'); return; }
   var host=document.getElementById('tlPage');
   if(!host) return;
-  host.style.display='block';
+  /* T-267i98：必须用 **flex** —— #tlPage 的 CSS 是 flex-direction:column，
+     .tl-body 靠 flex:1 + overflow-y:auto 形成内部滚动区。
+     原写法 display='block' 会让 flex 失效 → 内容按自然高度撑出视口、
+     超出 fixed inset:0 的部分被裁剪 → 滚轮无效、页面显示不全（用户 2026-12-03 报障）。 */
+  host.style.display='flex';
   document.body.style.overflow='hidden';
+  if(!window.__tlEscBound){
+    document.addEventListener('keydown', window.tlEscClose);
+    window.__tlEscBound=1;
+  }
   tlLoadConfig(function(){ tlRender(); });
 };
 
@@ -2332,6 +2340,8 @@ function tlRender(){
         +'落库字段的限制会同步到后端做校验与截断（前后端同源）；查询类字段仅作用于前端输入提示。</div>'
     +'</div>'
     +'<div class="tl-head-r">'
+      /* T-267i98：原来没有返回入口（用户报「没办法返回」）→ 补【返回】+ Esc 关闭 */
+      +'<button class="btn-default tl-back" onclick="closeTextLimitsPage()" title="返回（Esc）">← 返回</button>'
       +'<button class="btn-default" onclick="tlRestoreDefaults()">恢复默认</button>'
       +'<button class="btn-primary" onclick="tlSave()"'+(TL.dirty?'':' disabled')+'>保存配置</button>'
     +'</div>'
@@ -2502,6 +2512,19 @@ window.closeTextLimitsPage=function(){
   var host=document.getElementById('tlPage');
   if(host) host.style.display='none';
   document.body.style.overflow='';
+};
+
+/* T-267i98：Esc 关闭（有未保存改动时先确认，避免误关丢配置） */
+window.tlEscClose=function(ev){
+  var host=document.getElementById('tlPage');
+  if(!host||getComputedStyle(host).display==='none')return;
+  ev=ev||window.event;
+  var k=ev.key||ev.keyCode;
+  if(k!=='Escape'&&k!==27)return;
+  if(typeof TL!=='undefined'&&TL.dirty){
+    if(!window.confirm('有未保存的改动，确定返回吗？'))return;
+  }
+  window.closeTextLimitsPage();
 };
 
 /* 内部渲染函数对外暴露（供自动化探针驱动页面验证） */
