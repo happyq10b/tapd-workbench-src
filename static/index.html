@@ -1522,7 +1522,8 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 /* T-267i17：历史列表行栅格对齐——固定列轨（标题/状态/时间/备注/操作），徽标列定宽居中，
    备注与右侧操作按钮之间留距；本人行与下级行各一套列轨 */
 /* T-267i59：两组行统一栅格模板——下级提交与我的提交同列对齐（own 行角色列放占位 span） */
-.wk-child.wk-hrow{display:grid;grid-template-columns:112px 64px 72px 90px 142px minmax(0,1fr) auto;gap:12px;align-items:center}   /* T-267i18/i67：标题列缩到贴合最长标题,余量归备注列；节点列插在状态与时间之间 */
+.wk-child.wk-hrow{display:grid;grid-template-columns:112px 64px 78px 90px 142px minmax(0,1fr) auto;gap:12px;align-items:center}   /* T-267i18/i67/i70：标题列缩到贴合最长标题；职位列78px容五字徽标，与【我】行同口径 */
+.wk-child.wk-hrow>.hk-c{margin-left:12px}   /* T-267i70：下级行职位与状态徽标间距同步放宽 */
 .wk-hrow .hk-t{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wk-hrow .hk-c{display:inline-flex;justify-content:center}
 .wk-hrow .hk-acts{display:flex;gap:8px;justify-content:flex-end}
