@@ -12152,6 +12152,24 @@ def weekly_pull(week: str = '', scope: str = '', username: str = Depends(require
                     'progress': pr[0]['content'] if pr else '',
                     'src_card': r['card_id'],          # T-250d：来源 id 仅作跳转导航（快照仍零回写）
                     'src_name': nm})                   # T-250t：拉取行来源=本人姓名
+    # T-267i104：**追加拉取（scope=board）按已保存的事项 ID 过滤**
+    #   合并行会把被合并的多个事项 ID 存在同一行 src_card（';' 分隔）→ 必须拆开比对，
+    #   否则同一事项会被再次追加（用户 2026-12-03 需求）。
+    #   · scope='owner'（拉取事项，覆盖语义）不过滤 —— 用户剔除后要能重新拉全量；
+    #   · 覆盖单个 ID / 多个 ID 合并 / 合并后新增事项三种场景：新增的卡不在集合内 → 正常拉取。
+    if scope == 'board' and out:
+        _used = set()
+        for _r in dbq('SELECT wri.src_card AS src_card FROM weekly_report_items wri'
+                      ' JOIN weekly_reports wr ON wr.id=wri.report_id'
+                      ' WHERE wr.username=? AND wr.week=?', (username, week)):
+            for _cid in (_r['src_card'] or '').replace('；', ';').split(';'):
+                _cid = _cid.strip()
+                if _cid:
+                    _used.add(_cid)
+        if _used:
+            _before = len(out)
+            out = [x for x in out if (x.get('src_card') or '') not in _used]
+            _skipped = _before - len(out)
     out.sort(key=lambda x: (x['category'], x['board'], x['item']))
     return {'week': week, 'rows': out, 'snapshot': True,
             'note': '仅拉取您作为事项负责人的事项（参与人不拉取）；快照副本的修改不会同步回事项工作台'}
