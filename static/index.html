@@ -1658,13 +1658,13 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wx-dialog-foot{display:flex;justify-content:flex-end;gap:10px}
 .wx-steps{display:flex;align-items:center;flex-wrap:wrap;row-gap:4px}
 /* T-267i92b：周级流程分组（发布/整合/归档）——独立容器 + 胶囊步骤条，与审核链层级圆点明确区分 */
-.wkfgroup{display:inline-flex;align-items:center;gap:10px;margin-left:14px;padding-left:14px;
-  border-left:1px solid var(--border);flex:none}
+.wkfgroup{display:inline-flex;align-items:center;gap:6px;margin-left:8px;padding-left:8px;
+  border-left:1px solid var(--border);flex:none}   /* T-267i92e：压缩间距防溢出 */
 .wkfgroup-lab{font-size:11px;color:var(--text3);font-weight:600;letter-spacing:.5px;
   white-space:nowrap;flex:none}
 .wkfgroup-steps{display:inline-flex;align-items:center;gap:0;flex:none}
-.wkfstep{display:inline-flex;align-items:center;justify-content:center;gap:6px;
-  height:28px;min-width:76px;padding:0 12px;box-sizing:border-box;
+.wkfstep{display:inline-flex;align-items:center;justify-content:center;gap:5px;
+  height:28px;min-width:68px;padding:0 10px;box-sizing:border-box;
   font-size:12px;line-height:1;color:var(--text2);background:#f7f9fc;
   border:1px solid #e3e8f0;border-radius:14px;white-space:nowrap;flex:none;
   font-family:inherit;transition:all .15s}
@@ -1681,11 +1681,11 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wkfstep.can{cursor:pointer}
 .wkfstep.can:hover{background:#e6f4ff;border-color:#4096ff;color:#0958d9;
   box-shadow:0 1px 4px rgba(22,119,255,.18)}
-.wkfarrow{width:16px;height:1.5px;background:#d4dae4;margin:0 4px;flex:none;position:relative}
+.wkfarrow{width:11px;height:1.5px;background:#d4dae4;margin:0 3px;flex:none;position:relative}
 .wkfarrow::after{content:'';position:absolute;right:-1px;top:-3px;
   border-left:5px solid #d4dae4;border-top:3.5px solid transparent;border-bottom:3.5px solid transparent}
-@media (max-width:1200px){
-  .wkfgroup{margin-left:10px;padding-left:10px}
+@media (max-width:1400px){
+  .wkfgroup{margin-left:6px;padding-left:6px}
   .wkfgroup-lab{display:none}
 }
 .wx-step{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text2);white-space:nowrap}
@@ -1695,7 +1695,7 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wx-step.mine:hover{text-decoration:underline}
 .wx-step.next{color:#ad6800}.wx-step.next .n{border-color:#efa026;color:#ad6800}
 .wx-step.end{color:var(--text3)}
-.wx-step-sep{width:20px;height:1.5px;background:#c3cede;margin:0 5px;flex:none}
+.wx-step-sep{width:12px;height:1.5px;background:#c3cede;margin:0 3px;flex:none}   /* T-267i92e：压缩间距防溢出 */
 .wx-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 12px;background:#fff;border:1px solid var(--border);border-radius:var(--radius);margin-bottom:14px}
 .wx-filterbar{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;margin:0 0 10px;background:#fff;border:1px solid var(--border);border-radius:var(--radius-sm)}
 .wx-empty{text-align:center;padding:34px 16px;color:var(--text3);font-size:12.5px}
@@ -3003,9 +3003,11 @@ function goLogin(){
         <button class="wk-tab" id="wktHis" onclick="wkShow('his')" title="跨周多选回看您提交的周报" style="white-space:nowrap">周报历史</button>
       </div>
       <span id="wkTopSel" style="display:flex;gap:8px;align-items:center;margin-left:10px;flex:none"></span>
-      <span id="wkTopHistChips" style="display:none;gap:6px;align-items:center;margin-left:10px;flex:none;flex-wrap:nowrap;white-space:nowrap"></span>
-      <span style="flex:1;min-width:8px"></span>
-      <span id="wkTopFlow" style="display:flex;align-items:center;flex:none"></span>
+      <!-- T-267i92e：流程条紧跟年/周选择器（弹性空白移到其后）——避免流程条被推到卡片最右而顶边/溢出。
+           历史视图用 order 把筛选 chips 排到流程条之前（两者互斥显示，各自位置稳定）。 -->
+      <span id="wkTopHistChips" style="display:none;gap:6px;align-items:center;margin-left:14px;flex:none;flex-wrap:nowrap;white-space:nowrap;order:1"></span>
+      <span id="wkTopFlow" style="display:flex;align-items:center;flex:none;margin-left:14px;order:2"></span>
+      <span style="flex:1;min-width:8px;order:3"></span>
     </div>
     <div class="wk-body" id="wkBody" style="padding:0"></div>
     <div id="wkHisBody" style="display:none">
