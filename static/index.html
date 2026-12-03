@@ -1497,6 +1497,13 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-tbl td.wk-pick-td{width:28px;text-align:center;padding:4px 2px;vertical-align:middle}
 .wk-tbl td.wk-pick-td input{cursor:pointer;vertical-align:middle}
 .wk-pick-off{color:var(--text3);font-size:11px}
+/* T-267i89：每周进展单元格（承载右下角字数徽标） */
+.wp-cell{position:relative;flex:1;min-width:0}
+.wp-cell>textarea{width:100%}
+/* T-267i89：工作台输入框字数提示（右下角 n/N，超限标红） */
+.wkl-cnt{position:absolute;right:10px;bottom:6px;font-size:11px;color:var(--text3);
+  background:rgba(255,255,255,.9);padding:0 4px;border-radius:3px;pointer-events:none;line-height:1.5}
+.wkl-cnt.over{color:#cf1322;font-weight:600}
 /* T-267i84：每周进展字数统计（单元格右下角 n/N） */
 .wk-tbl td.wk-pg-td{position:relative}
 .wk-pgcnt{position:absolute;right:6px;bottom:2px;font-size:10.5px;color:var(--text3);background:rgba(255,255,255,.88);padding:0 4px;border-radius:3px;pointer-events:none;line-height:1.5}
@@ -2575,7 +2582,7 @@ function goLogin(){
             <div class="cf-drop" id="e_week_drop" hidden></div>
           </div>
         </div>
-        <div class="form-group"><label>描述</label><textarea class="form-textarea" id="e_desc" style="min-height:147px"></textarea></div>
+        <div class="form-group"><label>描述</label><textarea class="form-textarea" id="e_desc" style="min-height:147px" oninput="wklCntUpdate(this)" placeholder="请输入工作内容简述…"></textarea></div>
       </div>
       <aside class="eg-side">
         <div class="form-row" id="e_owner_row" style="grid-template-columns:1fr">
@@ -2648,7 +2655,7 @@ function goLogin(){
           <div class="form-group"><label>开始日期</label><input type="date" class="form-input" id="n_begin"></div>
           <div class="form-group"><label>截止日期</label><input type="date" class="form-input" id="n_due" oninput="weekAutoRefresh('n')" onchange="weekAutoRefresh('n')"></div>
         </div>
-        <div class="form-group"><label>描述</label><textarea class="form-textarea" id="n_desc" placeholder="请输入工作内容简述…"></textarea></div>
+        <div class="form-group"><label>描述</label><textarea class="form-textarea" id="n_desc" placeholder="请输入工作内容简述…" oninput="wklCntUpdate(this)"></textarea></div>
       </div>
       <aside class="eg-side">
         <div class="form-row" id="n_people_row" style="grid-template-columns:1fr">
@@ -2702,7 +2709,7 @@ function goLogin(){
           <div class="form-group"><label>创建日期 <span style="color:var(--danger)">*</span></label><input type="date" class="form-input" id="c_created" title="创建日期（必填）" onchange="syncYearFromDate()"></div>
           <div class="form-group"><label>截止日期</label><input type="date" class="form-input" id="c_due" title="板块截止日期（选填）；目录【倒计时】列按此日期与今天自动计算"></div>
         </div>
-        <div class="form-group"><label>板块说明</label><textarea class="form-textarea" id="c_desc" style="min-height:147px" placeholder="板块说明（选填），鼠标悬停板块标题即可查看"></textarea></div>
+        <div class="form-group"><label>板块说明</label><textarea class="form-textarea" id="c_desc" style="min-height:147px" placeholder="板块说明（选填），鼠标悬停板块标题即可查看" oninput="wklCntUpdate(this)"></textarea></div>
         <div id="c_tip" style="font-size:12px;color:var(--text3)">创建后该板块会出现在当前看板的板块列表中，可立即向其添加事项。</div>
       </div>
       <aside class="eg-side">
@@ -9655,6 +9662,8 @@ async function openEdit(id,preloaded){
     _inp.title=_can?'留空 = 清除完成时间；切为「已完成」时后端自动填充（已有值保留）':'仅事项负责人可修改完成时间';
   }
   document.getElementById('e_desc').value=c.description||'';
+  /* T-267i89：描述字数提示（n/N） */
+  wklMount([{id:'e_desc',max:WKLEN.desc,label:'描述'}]);
   // #205p：周数多选——存量单值拆进勾选集，输入框显示「、」连接串；自动回填勾选复位
   E_WEEK_SEL=new Set(String(c.week_no||'').split(';').filter(Boolean));
   WEEK_COMBO_TYPED.e=false;WEEK_AUTO.e=null;
@@ -9744,6 +9753,8 @@ async function saveEdit(){
   const id=editing;
   // 状态不在这里提交 —— 状态由弹窗头部的状态按钮单独设置。
   // 后端 PUT 只更新传入的字段（fields 里没有 status 就不会动状态），避免两处入口互相覆盖。
+  /* T-267i89：保存前字数校验（描述超限 → 阻止保存） */
+  if(wklGuard([{id:'e_desc',max:WKLEN.desc,label:'描述'}]))return;
   const fields={
     card_name:document.getElementById('e_name').value,
     owner:(window._editOwner||[]).join(';'),
@@ -9815,6 +9826,8 @@ async function openNewModal(boardId,colKey){
   document.getElementById('n_week_group').style.flex='';
   document.getElementById('n_board').innerHTML=boards.map(b=>`<option value="${b.board_id}">${esc(b.board_name)}</option>`).join('');
   document.getElementById('n_name').value='';document.getElementById('n_desc').value='';
+  /* T-267i89：描述字数提示（n/N） */
+  wklMount([{id:'n_desc',max:WKLEN.desc,label:'描述'}]);
   document.getElementById('n_begin').value='';document.getElementById('n_due').value='';
   // #205p：周数多选——默认勾选当前自然周；自动回填勾选复位
   N_WEEK_SEL=new Set([cpWeekOf()]);
@@ -9934,6 +9947,8 @@ async function openNewSubModal(parentId){
 async function createCard(){
   const card_name=document.getElementById('n_name').value.trim();
   if(!card_name){toast('标题不能为空');return}
+  /* T-267i89：保存前字数校验（描述超限 → 阻止保存） */
+  if(wklGuard([{id:'n_desc',max:WKLEN.desc,label:'描述'}]))return;
   // 起止颠倒的校验：主事项与子事项共用同一段，两个模式口径一致
   const nb=document.getElementById('n_begin').value,nd=document.getElementById('n_due').value;
   if(nb&&nd&&nb>nd){toast('开始日期不能晚于截止日期');return}
@@ -10286,6 +10301,8 @@ function openColumnModal(){
   Promise.all([bcLoadAclMembers(), ensureOrgTree(false)]).then(colInitPickers);   // T-191l：member-picker 初始化（池加载后）
   // 板块描述（2026-11-09 #93）：新建时清空
   document.getElementById('c_desc').value='';
+  /* T-267i89：板块说明字数提示（n/N） */
+  wklMount([{id:'c_desc',max:WKLEN.colDesc,label:'板块说明'}]);
   // 板块完成情况（2026-11-04 需求3）→ T-191j：新建时默认「未完成」，头部按钮承载
   COL_COMPLETION='progressing';
   const cnOps=document.getElementById('c_status_ops');
@@ -10333,6 +10350,8 @@ async function openColumnEdit(d,fromDetail){
   if(csOps)csOps.innerHTML=statusPickerHtml(COL_COMPLETION,'ce');
   // 板块描述回填（2026-11-09 #93）
   document.getElementById('c_desc').value=d.desc||'';
+  /* T-267i89：板块说明字数提示（n/N） */
+  wklMount([{id:'c_desc',max:WKLEN.colDesc,label:'板块说明'}]);
   // 板块负责人回填（账号）；映射（账号 → 姓名）可能尚未加载 → 先拉再初始化 picker
   COL_OWNER=d.owner||'';
   // 板块参与人回填（账号数组）
@@ -10577,6 +10596,8 @@ function backToColumnDetail(d){
   openModal('columnDetailModal');
 }
 async function saveColumn(){
+  /* T-267i89：保存前字数校验（板块说明超限 → 阻止保存） */
+  if(wklGuard([{id:'c_desc',max:WKLEN.colDesc,label:'板块说明'}]))return;
   const board_id=COLUMN_MODE==='edit'?COLUMN_EDIT_BOARD:document.getElementById('c_board').value;
   const column_name=document.getElementById('c_name').value.trim();
   const created_at=document.getElementById('c_created').value;
@@ -11917,18 +11938,26 @@ function renderWeekProgress(c){
     html+='<div class="wp-item">'
       +'<div class="wp-item-top">'
       +'<span class="wp-week" title="事项周数">'+esc(wk)+'</span>'
+      /* T-267i89：每周进展输入框右下角字数提示（n/N）——外层 wp-cell 承载徽标定位 */
+      +'<div class="wp-cell">'
       +'<textarea data-wp-week="'+esc(wk)+'" placeholder="登记'+esc(wk)+'的进展内容…" '
       +'oninput="onWpInput(this)" rows="2">'+esc(val)+'</textarea>'
+      +'<span class="wkl-cnt" data-max="'+WKLEN.wp+'" data-label="'+esc(wk)+' 进展">'+String(val||'').length+'/'+WKLEN.wp+'</span>'
+      +'</div>'
       +'</div>'
       +(meta?'<div class="wp-item-meta">'+meta+'</div>':'')
       +'</div>';
   });
   list.innerHTML=html;
+  /* T-267i89：渲染后统一刷新字数徽标（存量内容可能已超限 → 标红） */
+  list.querySelectorAll('textarea[data-wp-week]').forEach(function(ta){wklCntUpdate(ta);});
   syncWpSaveBtn();
   wpApplyEditState();   // T-250b：渲染后按编辑态/锁状态套用只读与按钮显隐
 }
 function onWpInput(ta){
   const wk=ta.getAttribute('data-wp-week');
+  /* T-267i89：实时更新字数提示 */
+  wklCntUpdate(ta);
   if(!WP_STATE.card)return;
   // T-250b：锁在「进入编辑态」时已认领（wpEnterEdit），输入阶段不再发起认领 ——
   // 触发时机/提示展示/释放状态与外部目录编辑锁一致
@@ -12011,6 +12040,15 @@ function syncWpSaveBtn(){
 }
 async function saveWeekProgress(){
   if(!WP_STATE.card)return;
+  /* T-267i89：保存前字数校验——任一周的进展超限即阻止保存并明确提示（哪一周、超出多少） */
+  {
+    var bad=[];
+    document.querySelectorAll('#d_wp_list textarea[data-wp-week]').forEach(function(ta){
+      var n=String(ta.value||'').length;
+      if(n>WKLEN.wp)bad.push(ta.getAttribute('data-wp-week')+' 进展 '+n+'/'+WKLEN.wp+' 字，超出 '+(n-WKLEN.wp)+' 字');
+    });
+    if(bad.length){wxAlert('内容超出字数上限，无法保存',bad.join('\n'));return}
+  }
   // 全量提交 = 服务端已有值 + 本地草稿覆盖：
   // · 未勾选周的已存内容原样带回 → 按「周数变更后内容保留」口径不删除
   // · 已勾选周清空 → 空串 = 删除该周记录（用户主动清空的意图明确）
@@ -16748,6 +16786,8 @@ function clampAllPersonBoxes(root){
 // 全屏独立视图，与事项工作台零耦合：WK* 命名空间，不触碰看板/事项任何渲染逻辑。
 var WK={week:'',info:null,tab:'fill',rows:[],extras:'',viewAcc:'',seq:0,asmSel:{},fold:{},role:'',srcFilter:[],pickCat:'',pickSel:new Set(),
         editRid:0,editTitle:'',editStatus:'',baseline:null,pendingBackfill:null};   // T-263：editRid=历史回填的草稿行 id；editStatus=该行状态(draft/rejected)；baseline=未保存脏检查基线；pendingBackfill=历史页回填暂存
+/* T-267i89：工作台输入框字数上限（描述/板块说明/每周进展）——与后端截断口径一致 */
+var WKLEN={desc:8000,colDesc:4000,wp:2000};
 var WK_CATS=['年度重点工作','业财融合工作','财务数智化工作','其他重点工作','文化及团队建设'];
 /* T-267i84：字段长度上限（与后端 WK_FIELD_MAX 同口径）——合并后文本变长，超限在保存/提交前拦截 */
 var WK_MAX={board:500,item:1000,progress:8000,src_card:2000,src_name:500};
@@ -17297,6 +17337,59 @@ function wkSetDone(i,v){
   wkPushHist();
   r.progress=val;
   if(typeof wkEditBadgeRefresh==='function')wkEditBadgeRefresh();
+}
+/* ---------- T-267i89：工作台字数提示（n/N，右下角）+ 保存前校验 ---------- */
+/* 给输入框挂上右下角计数徽标（textarea 需 relative 定位） */
+function wklCounter(ta,max,label){
+  /* 徽标必须紧邻**自己的**输入框（同一容器可能有多个输入框 → 不能用容器内 querySelector 找） */
+  var box=ta.closest('.form-group')||ta.parentNode;
+  if(!box)return;
+  if(getComputedStyle(box).position==='static')box.style.position='relative';
+  var c=ta.parentNode.querySelector(':scope > .wkl-cnt');
+  if(!c){
+    c=document.createElement('span');
+    c.className='wkl-cnt';
+    ta.parentNode.appendChild(c);
+  }
+  c.dataset.max=max;c.dataset.label=label||'';
+  wklCntUpdate(ta);
+}
+/* 更新计数：n/N（超限标红） */
+function wklCntUpdate(ta){
+  /* 同上：只找自己父节点下的徽标 */
+  var box=ta.parentNode;
+  if(!box)return;
+  var c=box.querySelector(':scope > .wkl-cnt');
+  if(!c)return;
+  var max=parseInt(c.dataset.max||'0',10);
+  var n=String(ta.value||'').length;
+  c.textContent=n+'/'+max;
+  c.className='wkl-cnt'+(max&&n>max?' over':'');
+}
+/* 保存前校验：返回错误信息数组（空数组 = 通过） */
+function wklCheck(ta,max,label){
+  var n=String(ta.value||'').length;
+  if(max&&n>max)return [label+' '+n+'/'+max+' 字，超出 '+(n-max)+' 字，请精简后再保存'];
+  return [];
+}
+/* 挂载一组输入框的计数徽标 */
+function wklMount(list){
+  (list||[]).forEach(function(it){
+    var ta=it.ta||document.getElementById(it.id);
+    if(ta)wklCounter(ta,it.max,it.label);
+  });
+}
+/* 统一拦截：收集所有超限项 → 弹窗提示并阻止保存（返回 true=已拦截） */
+function wklGuard(checks){
+  var bad=[];
+  (checks||[]).forEach(function(c){
+    var ta=c.ta||document.getElementById(c.id);
+    if(!ta)return;
+    bad=bad.concat(wklCheck(ta,c.max,c.label));
+  });
+  if(!bad.length)return false;
+  wxAlert('内容超出字数上限，无法保存',bad.join('\n'));
+  return true;
 }
 /* T-267i87：字数统计（n/N）——完成情况列右下角；口径 = 拼接后文本长度 vs 合并后的上限 */
 function _wkDoneLimit(){return WK_MAX.progress+WK_MAX.item;}
