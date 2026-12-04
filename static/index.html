@@ -15752,6 +15752,17 @@ function renderOrgDeleted(box){
     +'<div style="margin-top:10px;font-size:11.5px;color:var(--text3);padding:0 10px;line-height:1.8">'
     +'共 '+list.length+' 个已删除节点 · 本页只做架构的恢复与彻底删除；看板请在【看板管理】中启用或删除</div>';
 }
+async function purgeOrgNode(nid,name){
+  if(!confirm('彻底删除架构「'+name+'」？该操作不可恢复：节点及其已删除的下级将被物理删除，任职记录一并清除。（其下看板不会被删除，可在【看板管理】中删除）'))return;
+  try{
+    const r=await api('/api/org/nodes/'+nid+'/purge',{method:'POST'});
+    toast('已彻底删除「'+name+'」'+(r&&r.purged_nodes?('（共 '+r.purged_nodes+' 个节点）'):''));
+    if(typeof ORG_DEL_OPEN!=='undefined')ORG_DEL_OPEN.delete(nid);
+    await ensureOrgTree(true);
+    ME=await api('/api/me');
+    renderWgList(); renderTabs();
+  }catch(e){toast(e.message)}
+}
 async function restoreOrgNode(nid,name){
   if(!confirm('恢复架构节点「'+name+'」？\n\n该节点及其同批删除的下级将重新可见；\n因删除而封存的看板会一并启用（看板归属不变）。'))return;
   try{
