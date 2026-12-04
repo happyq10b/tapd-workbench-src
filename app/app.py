@@ -8283,6 +8283,26 @@ def _single_group_scope_error(member_id: int, node: dict, role_key: str,
     return ''
 
 
+def _excl_same_node_appoint(node_id: int, member_id: int, role_key: str,
+                            exclude_appt_id: int = 0) -> bool:
+    """T-267i166：同一小组「组长 ⇄ 组员」互斥（与 负责人/参与人 同一套组件口径）。
+
+    · 设组长：**自动删除**该成员在同组的组员任命（静默，无提示）；
+    · 设组员：若该成员已是本组组长 → 不新增（返回 False，调用方按 noop 处理，组长优先）。
+    返回 True = 可以继续新增；False = 已是组长，跳过。
+    """
+    if role_key == 'group_leader':
+        dbe('DELETE FROM org_appointments WHERE node_id=? AND member_id=? AND role_key=? AND id!=?',
+            (node_id, member_id, 'member', exclude_appt_id or 0))
+        return True
+    if role_key == 'member':
+        rows = dbq('SELECT 1 AS hit FROM org_appointments WHERE node_id=? AND member_id=?'
+                   ' AND role_key=? AND id!=? LIMIT 1',
+                   (node_id, member_id, 'group_leader', exclude_appt_id or 0))
+        return not rows
+    return True
+
+
 def _role_scope_nodes(username: str, role_keys) -> set:
     """担任指定岗位的节点**及其全部后代**（任命管辖范围的通用闭包）。
 
@@ -9428,16 +9448,13 @@ def create_org_appointment(req: OrgAppointmentReq, username: str = Depends(requi
     _grp_err = _single_group_scope_error(req.member_id, node, role_key)
     if _grp_err:
         raise HTTPException(400, _grp_err)
-    # T-0172 同一小组内组长与组员不可由同一人兼任（与前端提交拦截同口径兜底）
-    if role_key in ('group_leader', 'member'):
-        other = 'member' if role_key == 'group_leader' else 'group_leader'
-        other_name = '组员' if role_key == 'group_leader' else '组长'
-        clash = dbq('SELECT m.name FROM org_appointments a JOIN team_members m ON m.id=a.member_id'
-                    ' WHERE a.node_id=? AND a.role_key=? AND a.member_id=?',
-                    (req.node_id, other, req.member_id))
-        if clash:
-            raise HTTPException(409, f'「{clash[0]["name"]}」已是本组的{other_name}，组长与组员不可兼任；'
-                                    f'请先移除其{other_name}身份')
+    # T-267i166（2026-12-05 用户口径）：组长 ⇄ 组员 互斥，套用负责人/参与人同一套逻辑 ——
+    # 当选组长时**自动从该小组组员除名**（静默、无提示）；已是组长时再加组员 → 静默忽略。
+    if role_key in ('group_leader', 'member') and node['node_type'] in ('group', 'special'):
+        if not _excl_same_node_appoint(req.node_id, req.member_id, role_key):
+            if _fresh:
+                _lock_release(_lk, username)
+            return {'ok': True, 'noop': True}
     try:
         dbe('INSERT INTO org_appointments (node_id, member_id, role_key, is_primary) VALUES (?,?,?,?)',
             (req.node_id, req.member_id, role_key, 1 if req.is_primary else 0))
@@ -9530,6 +9547,11 @@ def move_org_appointment(req: OrgMoveApptReq, username: str = Depends(require_ad
                                          exclude_appt_id=req.appt_id)
     if _grp_err:
         raise HTTPException(400, _grp_err)
+    # T-267i166：调整任命同样遵循组长/组员互斥（当选组长 → 删同组组员）
+    if new_role in ('group_leader', 'member') and node['node_type'] in ('group', 'special'):
+        if not _excl_same_node_appoint(new_node, row[0]['member_id'], new_role,
+                                       exclude_appt_id=req.appt_id):
+            raise HTTPException(409, '该成员已是本组组长，不能再设为组员')
     try:
         dbe('UPDATE org_appointments SET node_id=?, role_key=? WHERE id=?',
             (new_node, new_role, req.appt_id))
