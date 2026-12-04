@@ -1363,17 +1363,21 @@ def init_db(force_import=False):
     conn.execute("""
         INSERT OR IGNORE INTO board_columns
             (col_key, column_id, board_id, column_name, created_at, creator, nature, pinned)
-        SELECT board_id || '::' || column_name,
-               COALESCE(MIN(NULLIF(column_id,'')), ''),
-               board_id,
-               column_name,
-               MIN(NULLIF(created,'')),
-               COALESCE(MIN(NULLIF(creator,'')), ''),
+        SELECT cd.board_id || '::' || cd.column_name,
+               COALESCE(MIN(NULLIF(cd.column_id,'')), ''),
+               cd.board_id,
+               cd.column_name,
+               MIN(NULLIF(cd.created,'')),
+               COALESCE(MIN(NULLIF(cd.creator,'')), ''),
                '日常',
                0
-        FROM cards
-        WHERE deleted=0 AND column_name IS NOT NULL AND column_name!=''
-        GROUP BY board_id, column_name
+        FROM cards cd
+        WHERE cd.deleted=0 AND cd.column_name IS NOT NULL AND cd.column_name!=''
+          -- T-267i143：已存在同名板块就不要再插（旧逻辑只靠 col_key 唯一约束，
+          -- 板块改名后 col_key=旧名、name=新名 → 约束不触发 → 每次启动插一行重复板块）
+          AND NOT EXISTS (SELECT 1 FROM board_columns bc
+                          WHERE bc.board_id=cd.board_id AND bc.column_name=cd.column_name)
+        GROUP BY cd.board_id, cd.column_name
     """)
     # 架构管理（工作组树）：初始化部门层级（最顶层：财务中心）
     gcnt = conn.execute('SELECT COUNT(*) FROM workgroups').fetchone()[0]

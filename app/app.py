@@ -1790,6 +1790,14 @@ def ensure_column(board_id, column_name, column_id='', creator='', created_at=''
                   (board_id, column_id))
         if row:
             return row[0]['col_key']
+    # T-267i143（2026-12-04 修重复板块）：**先按名称直接查**（不看 col_key）。
+    # 板块改名后 col_key 仍是旧名（col_key 是稳定业务主键、不随改名迁移），
+    # 只用 col_key 判断会认为「不存在」→ 每保存一次就 INSERT 一行重复板块
+    # （当日已累积 207 行重复，表现为板块数虚高、统计错乱）。
+    _row = dbq('SELECT col_key FROM board_columns WHERE board_id=? AND column_name=? LIMIT 1',
+               (board_id, column_name))
+    if _row:
+        return _row[0]['col_key']
     key = col_key(board_id, column_name)
     if dbq('SELECT col_key FROM board_columns WHERE col_key=?', (key,)):
         return key
@@ -3149,15 +3157,25 @@ def _filter_cards_for_user(username, boards, columns, *, board_id=None, board_id
     if years:
         yset = {y.strip() for y in years.split(',') if y.strip()}
         if yset:
-            if board_id:
-                _yrows = dbq('SELECT column_name, year FROM board_columns WHERE board_id=?',
-                             (board_id,))
-                _ymap = {(board_id, r['column_name']): (r['year'] or '') for r in _yrows}
-            else:
-                _yrows = dbq('SELECT board_id, column_name, year FROM board_columns')
-                _ymap = {(r['board_id'], r['column_name']): (r['year'] or '') for r in _yrows}
-            mine = [r for r in mine
-                    if _ymap.get((r['board_id'], r.get('column_name') or ''), '') in yset]
+            # T-267i143（2026-12-04 修「事项全部消失」）：**优先按 column_id 映射**。
+            # 原实现只用 (board_id, column_name) 作键 —— 板块改名后 cards.column_name
+            # 仍是旧名，一条都匹配不上，years 过滤把整块列表清空
+            # （前端默认带 curYears=当前年，表现为「选看板后什么都没有」）。
+            # column_id 是稳定标识，名称仅作 column_id 缺失时的兜底。
+            _yrows = dbq('SELECT column_id, board_id, column_name, year FROM board_columns')
+            _ymap_id = {}
+            for _r in _yrows:
+                if _r['column_id']:
+                    _ymap_id[_r['column_id']] = _r['year'] or ''
+            _ymap_nm = {(r['board_id'], r['column_name']): (r['year'] or '') for r in _yrows}
+
+            def _year_of(_r):
+                _y = _ymap_id.get(_r.get('column_id') or '')
+                if _y:
+                    return _y
+                return _ymap_nm.get((_r['board_id'], _r.get('column_name') or ''), '')
+
+            mine = [r for r in mine if _year_of(r) in yset]
     # 状态多选（逗号分隔 = 任一命中）；open = 未完成（非 done 且非 progressing）
     if status:
         _sset = {x.strip() for x in status.split(',') if x.strip()}
