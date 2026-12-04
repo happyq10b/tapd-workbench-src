@@ -17122,7 +17122,10 @@ function renderBoardList(){
   // ⚠️ 不再在前端用 managed_boards 推断 —— 那是另一套口径，会与后端漂移。
   const onlyMine=!(ME&&ME.is_admin);
   const list=BC_BOARDS.filter(function(b){
-    if(onlyMine&&!b.can_edit)return false;
+    // T-267i149（2026-12-04 用户要求）：**有启停权（can_archive）也要在列表可见** ——
+    // 部门长只有 can_archive、没有 can_edit，只按 can_edit 过滤会把封存看板整批滤掉，
+    // 导致「看得到数字、进不去列表、无法启用」。可见性 = 可编辑 ∪ 可启停。
+    if(onlyMine&&!(b.can_edit||b.can_archive))return false;
     if(BC_FILTER.dept && b.dept!==BC_FILTER.dept)return false;
     if(BC_FILTER.attr && b.attr!==BC_FILTER.attr)return false;
     if(BC_FILTER.status){

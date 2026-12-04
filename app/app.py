@@ -8877,18 +8877,33 @@ def delete_org_node(nid: int, username: str = Depends(require_auth), request: Re
         if _n:
             archived.append(_bid)
 
+    # T-267i149（2026-12-04 用户要求）：封存的看板**解除与架构的绑定关系** ——
+    # 从所有 workgroups.boards 中移除（含其他存活节点），启用后由管理员/部门长
+    # 在【架构管理】里重新选择绑定。不做解绑的话，看板会一直挂在一个已删架构上。
+    _unbound = 0
+    _bidset = set(board_ids)
+    for _wg in dbq('SELECT id, boards FROM workgroups'):
+        raw = (_wg['boards'] or '').strip()
+        if not raw or raw == '*':
+            continue
+        _items = [x.strip() for x in raw.split(',') if x.strip()]
+        _keep = [x for x in _items if x not in _bidset]
+        if len(_keep) != len(_items):
+            dbe('UPDATE workgroups SET boards=? WHERE id=?', (','.join(_keep), _wg['id']))
+            _unbound += len(_items) - len(_keep)
+
     # ④ 软删除节点（不动物理行/任职/workgroups，便于恢复）
     for _dn in sorted(scope, reverse=True):
         dbe("UPDATE org_nodes SET deleted=1, deleted_at=datetime('now','localtime') WHERE id=?", (_dn,))
 
     audit_log(username, client_ip(request), "org_node_delete",
               '节点 %s (id=%s)' % (node["name"], nid),
-              "软删除：%d 个节点、封存 %d 个看板、保留 %d 个共享看板"
-              % (len(scope), len(archived), len(kept)), "success")
+              "软删除：%d 个节点、封存 %d 个看板、解绑 %d 条架构绑定"
+              % (len(scope), len(archived), _unbound), "success")
     if _fresh:
         _lock_release(_lk, username)
     return {"ok": True, "soft": True, "removed_children": len(desc),
-            "archived_boards": archived, "kept_boards": kept}
+            "archived_boards": archived, "kept_boards": kept, "unbound": _unbound}
 
 @app.post('/api/org/nodes/{nid}/restore')
 def restore_org_node(nid: int, username: str = Depends(require_auth), request: Request = None):
