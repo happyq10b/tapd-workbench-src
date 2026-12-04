@@ -1957,7 +1957,7 @@ body{
 .combo-opt:hover{background:rgba(0,45,116,.07);color:var(--primary)}
 .combo-empty{padding:8px 10px;color:var(--text3);font-size:12px}
 /* 组织架构：节点行（可点击选中查看岗位）+ 任职人员 chip */
-.org-node-row{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--border);cursor:pointer;transition:background .12s;background:#fff}
+.org-node-row{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border);cursor:pointer;transition:background .12s;background:#fff}
 .org-brd{font-size:12px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;padding-left:8px}
 .org-brd.open{white-space:normal;overflow:visible;text-overflow:clip}
 .org-brd-more{color:var(--primary);cursor:pointer;font-size:11.5px;white-space:nowrap}
@@ -1965,14 +1965,16 @@ body{
 /* T-267i117：架构树行分列对齐 —— 除名称列（左）外全部右对齐且列宽固定，
    避免「有无删除按钮」「人数位数」把右边界顶得参差不齐。 */
 .orgc-indent{flex-shrink:0;display:block}
-.orgc-title{flex-shrink:0;width:330px;min-width:0;box-sizing:border-box;display:flex;align-items:center;gap:8px;overflow:hidden}
+.orgc-title{flex-shrink:0;width:268px;min-width:0;box-sizing:border-box;display:flex;align-items:center;gap:8px;overflow:hidden}
 .orgc-name{flex:0 1 auto;min-width:0;overflow:hidden;
   text-overflow:ellipsis;white-space:nowrap}
 .orgc-type{font-size:10.5px;border-radius:3px;padding:0 5px;flex-shrink:0;white-space:nowrap}
 .orgc-leader{color:var(--text2);font-size:11.5px;width:66px;flex-shrink:0;text-align:right;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .orgc-cnt{font-size:11.5px;color:var(--text3);width:48px;flex-shrink:0;text-align:right}
-.orgc-ops{flex-shrink:0;width:206px;display:flex;align-items:center;justify-content:flex-end;gap:2px}
+.orgc-ops{flex-shrink:0;width:240px;display:flex;align-items:center;justify-content:flex-end;gap:2px}
+.org-edit-btn{white-space:nowrap}
+.org-edit-btn:active{background:var(--primary);color:#fff}
 .org-node-row.root{background:#fafafa}
 .org-node-row:hover{background:#f5f8fc}
 .org-node-row.sel{background:#f0f7ff!important;box-shadow:inset 2px 0 0 var(--primary)}
@@ -3968,7 +3970,7 @@ function goLogin(){
 
 <!-- 架构管理弹窗（原工作组管理） -->
 <div class="modal-overlay" id="wgModal" style="display:none">
-  <div class="modal" style="width:min(1280px,96vw);max-height:min(96vh,1200px)">
+  <div class="modal" style="width:min(1560px,97vw);max-height:min(96vh,1200px)">
     <div class="modal-header"><h2>架构管理</h2><button class="modal-close" onclick="closeModal('wgModal')">✕</button></div>
     <div class="modal-body" style="display:flex;flex-direction:column;overflow:hidden;gap:0">
       <div style="flex:1;min-height:0;display:flex;gap:16px;overflow:hidden">
@@ -3978,9 +3980,9 @@ function goLogin(){
             <!-- 新增节点 = 结构维护 → 仅管理员可见/可操作（2026-11-04 用户需求；后端 create_org_node 本就 require_admin） -->
             <button class="icon-btn" id="g_add_node_btn" style="margin-left:auto" onclick="newWgNode()">＋ 新增节点</button>
           </div>
-          <div id="wgList" style="flex:1;min-height:0;border:1px solid var(--border);border-radius:8px;padding:6px 0;overflow:auto"></div>
+          <div id="wgList" style="flex:1;min-height:0;border:1px solid var(--border);border-radius:8px;padding:8px 4px;overflow:auto"></div>
         </div>
-        <div style="width:360px;flex-shrink:0;display:flex;flex-direction:column;overflow:hidden">
+        <div style="width:372px;flex-shrink:0;display:flex;flex-direction:column;overflow:hidden">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-shrink:0">
             <span style="font-size:12px;color:var(--text2)">配置区 · <strong id="g_form_title">新增工作组节点</strong></span>
             <button class="icon-btn" id="g_cancel_edit" style="display:none" onclick="resetWgForm()">取消编辑</button>
@@ -15018,6 +15020,26 @@ function clearOrgSelection(){
 //   统一以点击目录节点本身作为编辑入口 —— 不再有「编辑」按钮，右侧标题也不再是
 //   「节点名 · 岗位与任职」框，而是「编辑：节点名」）。
 //   重复点击同一节点 = 取消编辑（回到新增/空闲态，行为与原有切换一致）。
+/* T-267i118（用户 2026-12-04）：行末【编辑】按钮 —— **长按**进入编辑模式，
+   普通单击只做预览（选中节点、右侧只读查看），避免误触进入编辑态。 */
+var ORG_EDIT_TIMER=null, ORG_EDIT_FIRED=false;
+function orgEditPress(e,id){
+  if(e){e.stopPropagation();}
+  ORG_EDIT_FIRED=false;
+  if(ORG_EDIT_TIMER){clearTimeout(ORG_EDIT_TIMER);}
+  ORG_EDIT_TIMER=setTimeout(function(){
+    ORG_EDIT_TIMER=null;ORG_EDIT_FIRED=true;
+    if(typeof editWg==='function')editWg(id);
+  },550);
+}
+function orgEditRelease(){
+  if(ORG_EDIT_TIMER){clearTimeout(ORG_EDIT_TIMER);ORG_EDIT_TIMER=null;}
+}
+function orgEditClick(e,id){
+  if(e){e.stopPropagation();}
+  if(ORG_EDIT_FIRED){ORG_EDIT_FIRED=false;return;}   /* 长按已进入编辑 → 忽略随后的 click */
+  if(typeof selectOrgNode==='function')selectOrgNode(id);
+}
 function selectOrgNode(nid){
   if(ORG_SELECTED===nid){clearOrgSelection();return;}
   const node=ORG_FLAT.find(x=>x.id===nid);
@@ -15046,7 +15068,63 @@ function boardNames(boards){
 var ORG_BRD_OPEN = new Set();
 function orgBrdToggle(id){
   if(ORG_BRD_OPEN.has(id)) ORG_BRD_OPEN.delete(id); else ORG_BRD_OPEN.add(id);
-  if(typeof openWgModal==='function') openWgModal();     /* 重渲染树（数据不动，展开态在 Set 里） */
+  /* T-267i118：只重绘树，**不重新拉接口** —— 原调 openWgModal() 会异步重取数据，
+     连续点击时旧请求回包会把展开态顶回去（表现为「展开后收不起来」）。 */
+  if(typeof renderWgList==='function') renderWgList();
+  if(typeof _orgBrdAutoFit==='function') _orgBrdAutoFit();
+}
+/* T-267i118：看板列宽度自适应 —— 溢出时**先降字号**（12→11.5→11→10.5→10），
+   仍溢出才**减少展示数量**并以「…」收尾；完全放得下时不显示「…」。
+   展开态（.org-brd-full / .org-brd.open）允许换行，不参与适配。 */
+var _ORG_MEASURE=null;
+/* 文本实际渲染宽度（离线测量）：span 是 inline 元素，scrollWidth 恒为 0，
+   必须在挂到 body 的临时节点上量，否则适配逻辑永远判定「放得下」。 */
+function _orgTextW(text,size,fontFamily){
+  if(!_ORG_MEASURE){
+    _ORG_MEASURE=document.createElement('span');
+    _ORG_MEASURE.style.cssText='position:absolute;left:-9999px;top:0;white-space:nowrap;visibility:hidden';
+    document.body.appendChild(_ORG_MEASURE);
+  }
+  _ORG_MEASURE.style.fontSize=size+'px';
+  _ORG_MEASURE.style.fontFamily=fontFamily||'inherit';
+  _ORG_MEASURE.textContent=text;
+  return _ORG_MEASURE.getBoundingClientRect().width;
+}
+function _orgBrdAutoFit(){
+  var box=document.getElementById('wgList');
+  if(!box)return;
+  [].slice.call(box.querySelectorAll('.org-brd-txt')).forEach(function(el){
+    var names=String(el.getAttribute('data-names')||'').split('').filter(Boolean);
+    if(!names.length)return;
+    var host=el.parentNode;
+    var moreEl=host?host.querySelector('.org-brd-more'):null;
+    var avail=(host&&host.clientWidth?host.clientWidth:0)-12;
+    if(avail<40)return;
+    var ff=getComputedStyle(el).fontFamily;
+    /* 优先级（用户口径）：**先降字号**（全部名称仍显示），
+       最低字号仍放不下，才**减少数量**并以「…」收尾。 */
+    var sizes=[12,11.5,11,10.5,10];
+    var pick=null;
+    for(var k2=names.length;k2>=1&&!pick;k2--){
+      for(var si=0;si<sizes.length;si++){
+        var txt='看板：'+names.slice(0,k2).join('、')+(k2<names.length?'…':'');
+        if(_orgTextW(txt,sizes[si],ff)<=avail){
+          pick={txt:txt,size:sizes[si],full:k2===names.length};
+          break;
+        }
+      }
+    }
+    if(pick){
+      el.style.fontSize=pick.size+'px';
+      el.textContent=pick.txt;
+      /* 完全放得下 → 没有可展开的内容，隐藏「…」（避免单个看板也显示省略号） */
+      if(moreEl) moreEl.style.display=pick.full?'none':'';
+    }else{
+      el.style.fontSize='10px';
+      el.textContent='看板：'+names[0]+'…';
+      if(moreEl) moreEl.style.display='';
+    }
+  });
 }
 function _orgBrdHtml(n){
   if(n.node_type==='center') return '🔒 全部看板（中心）';
@@ -15057,8 +15135,11 @@ function _orgBrdHtml(n){
   const open=ORG_BRD_OPEN.has(n.id);
   const more='<span class="org-brd-more" onclick="event.stopPropagation();orgBrdToggle('+n.id+')" title="'
     +(open?'收起':'展开全部 '+names.length+' 个看板')+'">'+(open?' 收起':'…')+'</span>';
-  if(!open && names.length>2) return '看板：'+esc(names.slice(0,2).join('、'))+more;
-  return '看板：'+esc(names.join('、'))+(names.length>2?more:'');
+  /* T-267i118：不再死守「至少 2 个」——折叠态先按**原字号全量**输出，
+     由 _orgBrdAutoFit() 按实际可用宽度**先降字号、再减少数量**后加「…」；
+     只有能完全放下时才不出现「…」。 */
+  if(open) return '看板：'+esc(names.join('、'))+more;
+  return '<span class="org-brd-txt" data-names="'+esc(names.join(''))+'">看板：'+esc(names.join('、'))+'</span>'+more;
 }
 function rebuildWgParentOptions(exceptId, selected, allowTop){
   const sel=document.getElementById('g_new_parent');
@@ -15302,6 +15383,7 @@ async function openWgModal(){
     renderWgList();
   }
   openModal('wgModal');
+  if(typeof _orgBrdAutoFit==='function')setTimeout(_orgBrdAutoFit,0);   /* 宽度就绪后再量 */
 }
 function renderWgList(){
   const canEdit=ME.is_admin;
@@ -15357,6 +15439,7 @@ function renderWgList(){
                 +`<button class="icon-btn" onclick="event.stopPropagation();orgMoveNode(${n.id},'down')" title="下移（同级交换，不跨层级）"${down?'':' disabled style="opacity:.4"'}>↓</button>`;})():''}
         <button class="icon-btn" onclick="addWgChild(${n.id})" title="${addTip}"${canAdd?'':' disabled'}>+ 子节点</button>
         ${(n.node_type!=='center'&&n.can_delete_node===true)?`<button class="icon-btn delete" onclick="removeWg(${n.id})" title="删除节点（分级权限：部门层仅超级管理员；小组层为超级管理员/管理员/所属部门负责人）">删除</button>`:''}
+        <button class="icon-btn org-edit-btn" onmousedown="orgEditPress(event,${n.id})" onmouseup="orgEditRelease()" onmouseleave="orgEditRelease()" ontouchstart="orgEditPress(event,${n.id})" ontouchend="orgEditRelease()" onclick="orgEditClick(event,${n.id})" title="长按进入编辑；单击仅预览">编辑</button>
       </span>
     </div>
     ${(n.children&&!WG_COLLAPSED.has(n.id))?n.children.map(c=>row(c,dep+1,n.children)).join(''):''}
