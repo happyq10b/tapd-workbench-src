@@ -1975,6 +1975,12 @@ body{
 .orgc-ops{flex-shrink:0;width:240px;display:flex;align-items:center;justify-content:flex-end;gap:2px}
 .org-edit-btn{white-space:nowrap}
 .org-edit-btn:active{background:var(--primary);color:#fff}
+/* T-267i123：右侧配置区「预览态」——可看不可改（点击行进入预览；编辑需按【编辑】） */
+#g_form_box.org-preview input,#g_form_box.org-preview select,#g_form_box.org-preview textarea{
+  pointer-events:none;background:#f6f8fb;color:var(--text2)}
+#g_form_box.org-preview button,#g_form_box.org-preview .icon-btn,#g_form_box.org-preview .wk-btn{
+  pointer-events:none;opacity:.55}
+#g_form_box.org-preview .org-brd-more{pointer-events:auto;opacity:1}
 .org-node-row.root{background:#fafafa}
 .org-node-row:hover{background:#f5f8fc}
 .org-node-row.sel{background:#f0f7ff!important;box-shadow:inset 2px 0 0 var(--primary)}
@@ -3987,7 +3993,7 @@ function goLogin(){
             <span style="font-size:12px;color:var(--text2)">配置区 · <strong id="g_form_title">新增工作组节点</strong></span>
             <button class="icon-btn" id="g_cancel_edit" style="display:none" onclick="resetWgForm()">取消编辑</button>
           </div>
-          <div style="flex-shrink:0;max-height:100%;overflow-y:auto;border:1px solid var(--border);border-radius:8px;padding:14px;display:flex;flex-direction:column">
+          <div id="g_form_box" style="flex-shrink:0;max-height:100%;overflow-y:auto;border:1px solid var(--border);border-radius:8px;padding:14px;display:flex;flex-direction:column">
             <div class="form-group" style="flex-shrink:0"><label>名称 *</label><input type="text" class="form-input" id="g_new_name" placeholder="如：核算部 / 收入组 / 成本优化专项组"></div>
             <div class="form-group" style="margin-top:10px;flex-shrink:0"><label>节点类型 *</label><select class="form-select" id="g_new_type" onchange="onOrgTypeChange()"></select></div>
             <div class="form-group" style="margin-top:10px;flex-shrink:0"><label>上级节点</label><select class="form-select" id="g_new_parent" onchange="onWgParentChange()"></select></div>
@@ -15003,6 +15009,9 @@ function renderOrgIdle(){
 function clearOrgSelection(){
   ORG_SELECTED=0;
   WG_EDIT_ID=0;
+  const _fb=document.getElementById('g_form_box');
+  if(_fb)_fb.classList.remove('org-preview');
+  document.getElementById('g_submit_btn').style.display='';
   document.getElementById('g_form_title').textContent='新增节点';
   document.getElementById('g_submit_btn').textContent='添加';
   document.getElementById('g_cancel_edit').style.display='none';
@@ -15050,7 +15059,11 @@ function selectOrgNode(nid){
     return;
   }
   ORG_SELECTED=nid;
-  editWg(nid);   // 直接进入编辑态（名称/类型/上级 + 岗位与任职 + 板块绑定）
+  /* T-267i123（用户 2026-12-04）：点行**只预览**，不进入编辑态；
+     进入编辑必须按行末【编辑】按钮（长按）。原实现直接 editWg() → 点一下就变成编辑，
+     容易误改，且右侧会显示「取消编辑」让人以为已经改了。 */
+  if(typeof previewOrgNode==='function')previewOrgNode(nid);
+  else editWg(nid);
 }
 function wgDescendants(n){
   const out=[];
@@ -15281,6 +15294,9 @@ function resetWgForm(){
   WG_EDIT_ID=0;
   WG_NEW_CHILD=0;   // 退出「+子节点」预览态
   ORG_SELECTED=0;
+  const _fb=document.getElementById('g_form_box');
+  if(_fb)_fb.classList.remove('org-preview');
+  document.getElementById('g_submit_btn').style.display='';
   document.getElementById('g_form_title').textContent='新增节点';
   document.getElementById('g_submit_btn').textContent='添加';
   document.getElementById('g_cancel_edit').style.display='none';
@@ -15590,6 +15606,42 @@ function lockParentTo(pid){
   sel.disabled=true;
 }
 var ORG_LOCK_KEY='';   // 架构节点编辑锁 key（org:<nid>；新增模式为空）
+/* T-267i123：节点**预览态** —— 填充右侧配置区但整块置为只读，不设 WG_EDIT_ID
+   （因此不会触发保存），标题显示「预览：xxx」。 */
+function previewOrgNode(nid){
+  const g=ORG_FLAT.find(x=>x.id===nid); if(!g)return;
+  const pid=g.parent_id||0;
+  const isRoot=g.node_type==='center';
+  WG_EDIT_ID=0;                 /* 关键：非编辑态，保存按钮不出现 */
+  WG_NEW_CHILD=0;
+  ORG_SELECTED=nid;
+  const box=document.getElementById('g_form_box');
+  if(box)box.classList.add('org-preview');
+  document.getElementById('g_form_title').textContent='预览：'+g.name;
+  document.getElementById('g_submit_btn').style.display='none';
+  document.getElementById('g_cancel_edit').style.display='none';
+  document.getElementById('g_new_name').value=g.name;
+  rebuildWgParentOptions(nid, pid, false);
+  const tsel=document.getElementById('g_new_type');
+  if(tsel){
+    tsel.innerHTML='<option selected>'+esc(ORG_TYPE_NAMES[g.node_type]||g.node_type)+'</option>';
+    tsel.disabled=true;
+  }
+  ['g_new_name','g_new_parent'].forEach(id=>{const el=document.getElementById(id);if(el)el.disabled=true;});
+  const s=document.getElementById('g_boards_search'); if(s){s.value='';s.disabled=true;}
+  if(isRoot){
+    const wrap=document.getElementById('g_new_boards');
+    if(wrap)wrap.innerHTML='<span style="color:#ad6800;font-size:12px;background:#fffbe6;border:1px solid #ffd591;border-radius:4px;padding:4px 10px;display:inline-block">🔒 中心锁定全部看板</span>';
+    const h=document.getElementById('g_boards_hint'); if(h)h.textContent='';
+    if(s)s.style.display='none';
+  }else{
+    const isDeptNode=(g.node_type==='dept');
+    const scope=isDeptNode?nodeBoardScope(g):(g.wg_boards||'');
+    renderBoardChecks(isDeptNode?((scope||[]).join(',')):scope, parentBoardLimit(pid), undefined, true);
+  }
+  renderOrgRoles();
+  paintOrgSelection();
+}
 function editWg(gid){
   const g=ORG_FLAT.find(x=>x.id===gid); if(!g)return;
   const isRoot=g.node_type==='center';
@@ -15602,6 +15654,9 @@ function editWg(gid){
   WG_EDIT_ID=gid;
   WG_NEW_CHILD=0;   // 进入编辑态 = 预览态结束
   ORG_SELECTED=gid;
+  const _fbox=document.getElementById('g_form_box');
+  if(_fbox)_fbox.classList.remove('org-preview');       /* T-267i123：退出只读预览态 */
+  document.getElementById('g_submit_btn').style.display='';
   document.getElementById('g_form_title').textContent='编辑：'+g.name;
   document.getElementById('g_submit_btn').textContent='保存修改';
   document.getElementById('g_cancel_edit').style.display='';
