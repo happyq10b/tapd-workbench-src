@@ -884,6 +884,28 @@ def _member_group_ids(who: str, _cache: dict = None) -> set:
 
 
 GROUP_SAME_REQUIRED_MSG = '板块负责人必须与看板负责人属于同一小组'
+DEPT_HEAD_CANNOT_OWN_COL_MSG = '部门长不能担任板块负责人，请改由本组组长或组员担任'
+
+
+def _column_owner_dept_error(col_owner: str) -> str:
+    """部门长不能担任板块负责人（T-267i159，2026-12-04 用户口径）。
+
+    判定：该账号在任意架构节点有 dept_head 任命即视为部门长。
+    留空/查不到账号/无任命 → 放行（与同组校验同口径，不阻塞存量无法判定的值）。
+    """
+    co = (col_owner or '').strip()
+    if not co:
+        return ''
+    rows = dbq("""SELECT 1 AS hit FROM org_appointments a
+                  JOIN team_members m ON m.id=a.member_id
+                  WHERE m.account=? AND a.role_key='dept_head' LIMIT 1""", (co,))
+    return DEPT_HEAD_CANNOT_OWN_COL_MSG if rows else ''
+
+
+def _column_owner_reject_error(board_id: str, col_owner: str, _cache: dict = None) -> str:
+    """板块负责人统一校验（写入 / 读侧共用）：先查岗位（部门长），再查同组。"""
+    return (_column_owner_dept_error(col_owner)
+            or _column_owner_group_error(board_id, col_owner, _cache))
 
 
 def _column_owner_group_error(board_id: str, col_owner: str, _cache: dict = None) -> str:
@@ -3696,7 +3718,7 @@ async def create_column(req: ColumnCreate, username: str = Depends(require_write
         parts = ','.join(_kept_p)
     # T-267i154：板块负责人必须与看板负责人属于同一小组（创建时负责人必填 → 硬校验）
     if new_owner:
-        _grp_err = _column_owner_group_error(req.board_id, new_owner)
+        _grp_err = _column_owner_reject_error(req.board_id, new_owner)
         if _grp_err:
             raise HTTPException(400, _grp_err)
     new_cid = 'COL' + str(int(time.time() * 1000))
@@ -3843,7 +3865,7 @@ async def _update_column_locked(req: ColumnUpdate, username: str, request=None):
             # T-267i154：板块负责人必须与看板负责人同组（仅当负责人**实际变更**时校验 ——
             # 存量违规板块改名称/描述等字段不被历史配置卡死，规则从下一次显式改派生效）
             if new_owner and new_owner != ((old['owner'] if old else '') or ''):
-                _grp_err = _column_owner_group_error(board_id, new_owner)
+                _grp_err = _column_owner_reject_error(board_id, new_owner)
                 if _grp_err:
                     raise HTTPException(400, _grp_err)
             dbe('UPDATE board_columns SET owner=? WHERE col_key=?', (new_owner, req.col_key))
@@ -3893,7 +3915,7 @@ async def _update_column_locked(req: ColumnUpdate, username: str, request=None):
     else:
         # T-267i154：首次登记时设置负责人 → 同组硬校验（存量板块补登记同理）
         if new_owner:
-            _grp_err = _column_owner_group_error(board_id, new_owner)
+            _grp_err = _column_owner_reject_error(board_id, new_owner)
             if _grp_err:
                 raise HTTPException(400, _grp_err)
         new_cid = 'COL' + str(int(time.time() * 1000))
@@ -5066,7 +5088,7 @@ async def copy_column(req: CopyColumnReq, username: str = Depends(require_writer
     # T-267i154：目标看板负责人与源板块负责人不同组时，**不复制负责人**（保持规则一致）。
     _copy_owner = (src.get('owner') or '').strip()
     _grp_removed = []
-    if _copy_owner and _column_owner_group_error(req.board_id, _copy_owner):
+    if _copy_owner and _column_owner_reject_error(req.board_id, _copy_owner):
         _grp_removed.append(_copy_owner)
         _copy_owner = ''
     # ⚠️ 事务原子性：板块行与连带的事项/勾选在同一事务内，任一步失败整体回滚
@@ -5273,7 +5295,7 @@ def _deep_copy_board_content(src_board_id, new_board_id, new_board_name, usernam
         new_key = new_board_id + '::' + c['column_name']
         # T-267i154：副本看板负责人 = 操作者；源板块负责人若与其不同组 → 不复制负责人
         _co = (c.get('owner') or '').strip()
-        if _co and _column_owner_group_error(new_board_id, _co):
+        if _co and _column_owner_reject_error(new_board_id, _co):
             _grp_removed.append(_co)
             _co = ''
         conn.execute(
@@ -6219,6 +6241,13 @@ def get_team(username: str = Depends(require_auth)):
     _gcache = {}
     for m in out:
         m['group_ids'] = sorted(_member_group_ids(m.get('account') or m.get('name') or '', _gcache))
+    # T-267i159：部门长标记（板块负责人候选池排除；后端 _column_owner_dept_error 为硬校验）
+    _dh_accs = {r['account'] for r in dbq(
+        "SELECT DISTINCT m.account AS account FROM org_appointments a"
+        " JOIN team_members m ON m.id=a.member_id"
+        " WHERE a.role_key='dept_head' AND IFNULL(m.account,'')<>''")}
+    for m in out:
+        m['is_dept_head'] = bool((m.get('account') or '') in _dh_accs)
     # 组织归属来源（架构管理优先）——供前端标注「以架构管理为准 / 与架构管理冲突」
     appt_nodes = defaultdict(set)
     for r in dbq('SELECT a.member_id, n.name FROM org_appointments a '
@@ -9970,7 +9999,7 @@ async def set_column_acl(col_key: str, req: AclReq, username: str = Depends(requ
     # T-267i154：板块负责人必须与看板负责人同组 —— 先校验再认锁（失败不占锁）
     owner = _norm_acl_owner(req.owner)
     if owner:
-        _grp_err = _column_owner_group_error(row[0]['board_id'], owner)
+        _grp_err = _column_owner_reject_error(row[0]['board_id'], owner)
         if _grp_err:
             raise HTTPException(400, _grp_err)
     # 编辑锁（2026-11-12 补缺）：板块配置纳入板块锁
@@ -12393,7 +12422,7 @@ def _weekly_owned_columns(username, nm: str = ''):
                   (c['col_owner'] or '').replace('；', ';').replace(',', ';').split(';') if x.strip()}
         if not (owners & me) or c['archived']:
             continue
-        if _column_owner_group_error(c['board_id'], c['col_owner'], cache):
+        if _column_owner_reject_error(c['board_id'], c['col_owner'], cache):
             continue                       # 跨组配置 → 不算有效板块负责人
         out.append(c)
     return out
