@@ -1965,7 +1965,7 @@ body{
 /* T-267i117：架构树行分列对齐 —— 除名称列（左）外全部右对齐且列宽固定，
    避免「有无删除按钮」「人数位数」把右边界顶得参差不齐。 */
 .orgc-indent{flex-shrink:0;display:block}
-.orgc-title{flex-shrink:0;width:268px;min-width:0;box-sizing:border-box;display:flex;align-items:center;gap:8px;overflow:hidden}
+.orgc-title{flex-shrink:0;width:176px;min-width:0;box-sizing:border-box;display:flex;align-items:center;gap:8px;overflow:hidden}
 .orgc-name{flex:0 1 auto;min-width:0;overflow:hidden;
   text-overflow:ellipsis;white-space:nowrap}
 .orgc-type{font-size:10.5px;border-radius:3px;padding:0 5px;flex-shrink:0;white-space:nowrap}
@@ -15426,7 +15426,7 @@ function renderWgList(){
     <div class="org-node-row${rowCls}" data-org-id="${n.id}"${clickAttr}${roTitle}>
       ${(n.children&&n.children.length)?`<button class="icon-btn" onclick="event.stopPropagation();toggleWg(${n.id})" style="padding:0;width:20px;height:20px;flex-shrink:0" title="展开/折叠">${WG_COLLAPSED.has(n.id)?'▶':'▼'}</button>`:'<span style="width:20px;flex-shrink:0"></span>'}
       <span class="orgc-title" style="padding-left:${dep*20}px">
-        <span class="orgc-name" style="font-weight:${n.parent_id?'normal':'600'}">${st.icon} ${esc(n.name)}</span>
+        <span class="orgc-name" title="${esc(n.name)}" style="font-weight:${n.parent_id?'normal':'600'}">${st.icon} ${esc(n.name)}</span>
         <span class="orgc-type" style="color:${st.color};background:${st.bg};border:1px solid ${st.bd}">${esc(n.type_name||'')}</span>
       </span>
       ${_olockHtml}
