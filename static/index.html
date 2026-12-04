@@ -15554,13 +15554,21 @@ async function removeWg(gid){
   if(g&&g.node_type==='center'){toast('中心节点不可删除');return}
   const kids=(g&&g.children&&g.children.length)||0;
   const appts=(g&&g.appointments&&g.appointments.length)||0;
-  if(!confirm(`删除节点「${g?g.name:gid}」？${kids?`其下 ${kids} 个子节点会一并删除。`:''}${appts?`\n该节点的 ${appts} 条任职关系也会解除。`:''}`))return;
-  try{
-    const r=await api('/api/org/nodes/'+gid,{method:'DELETE'});
-    toast('已移除'+(r&&r.removed_children?`（含 ${r.removed_children} 个子节点）`:''));
-    ORG_SELECTED=0;
-    await openWgModal();
-  }catch(e){toast(e.message)}
+  /* T-267i114（用户 2026-12-04「节点无法删除」）：原用原生 confirm() —— 
+     部分浏览器/嵌入环境会拦截 confirm（直接返回 false）→ 点【删除】**毫无反应**，
+     也不会有任何提示，用户只能判定为「删不掉」。改用项目统一弹窗 wxConfirm。 */
+  wxConfirm('删除节点',
+    '删除节点「'+(g?g.name:gid)+'」？'
+      +(kids?('其下 '+kids+' 个子节点会一并删除。'):'')
+      +(appts?('\n该节点的 '+appts+' 条任职关系也会解除。'):''),
+    async function(){
+      try{
+        const r=await api('/api/org/nodes/'+gid,{method:'DELETE'});
+        toast('已移除'+(r&&r.removed_children?('（含 '+r.removed_children+' 个子节点）'):''));
+        ORG_SELECTED=0;
+        await openWgModal();
+      }catch(e){toast(e.message)}
+    },{danger:true,okText:'删除'});
 }
 // ---------- 账号管理（管理员） ----------
 async function openAdminModal(){
