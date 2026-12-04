@@ -8517,8 +8517,29 @@ def get_org_tree(username: str = Depends(require_auth)):
             'board_id': r['board_id'], 'board_name': r['board_name'],
             'can_delete': perm_check_pass(username, perm_chain(board_id=r['board_id']),
                                           OP_DELETE, LV_BOARD_OWNER, min_level=LV_BOARD_OWNER)})
+    # T-267i145（2026-12-04 用户需求）：已删除架构节点 —— 架构管理新增「已删除架构」页，
+    # 展示软删节点并提供恢复。**只下发当前用户有权恢复的节点**（超管=全部；
+    # 管理员=小组层；部门负责人=自己祖先链下的组），避免列表泄露与无效按钮。
+    _nmap_all = {r['id']: dict(r) for r in dbq(
+        'SELECT id, name, node_type, parent_id, IFNULL(deleted,0) deleted, deleted_at FROM org_nodes')}
+    _heads_tree = set() if is_admin(username) else _arch_head_nodes(dbq, username)
+    _del_nodes = []
+    for r in dbq('SELECT id, name, node_type, parent_id, deleted_at FROM org_nodes '
+                 'WHERE IFNULL(deleted,0)=1 ORDER BY deleted_at DESC, id'):
+        _nr = dict(r)
+        _nr['parent_id'] = _nr['parent_id'] or 0
+        if not _org_can_delete_node(username, dict(_nr, deleted=1), _nmap_all, _heads_tree):
+            continue
+        _del_nodes.append({
+            'id': _nr['id'], 'name': _nr['name'], 'node_type': _nr['node_type'],
+            'parent_id': _nr['parent_id'],
+            'parent_name': (_nmap_all.get(_nr['parent_id']) or {}).get('name', ''),
+            'deleted_at': _nr['deleted_at'] or '',
+            'can_restore': True,
+        })
     _resp = {'tree': build(0), 'roles_by_type': roles_by_type,
-             'type_names': ORG_TYPE_NAMES, 'unassigned_boards': _unassigned}
+             'type_names': ORG_TYPE_NAMES, 'unassigned_boards': _unassigned,
+             'deleted_nodes': _del_nodes}
     # T-267i144：无架构看板 —— **仅内置超级管理员**（username == SUPER_ADMIN）下发；
     # 非超管连字段都不出现（不是空数组），避免任何名称泄露。dsy 等 role='admin' 不包含。
     if username == SUPER_ADMIN:
@@ -8789,6 +8810,105 @@ def delete_org_node(nid: int, username: str = Depends(require_auth), request: Re
         _lock_release(_lk, username)
     return {"ok": True, "soft": True, "removed_children": len(desc),
             "archived_boards": archived, "kept_boards": kept}
+
+@app.post('/api/org/nodes/{nid}/restore')
+def restore_org_node(nid: int, username: str = Depends(require_auth), request: Request = None):
+    """恢复被软删除的架构节点（T-267i145，2026-12-04 用户需求）。
+
+    对称于 delete_org_node：
+    · 恢复 nid 及**同批删除**的后代 —— 判据 `deleted_at` 相同（删除是级联一次性打的
+      时间戳）；此前被单独删除的子节点时间戳不同，不会被顺带恢复
+    · 上级节点必须存活，否则提示先恢复上级（避免产生悬空节点）
+    · 同级已存在同名存活节点 → 409（UNIQUE(parent_id,name)，正是用户截图里
+      「同级下已存在同名节点【统筹】」的场景）
+    · 连带解封「因删除该范围而封存」的看板：archived_by 以 `node-delete:` 开头
+      （用户自己手动封存的看板不会被误启用）
+    · **不改写任何看板归属**（board_config.dept_node_id 原样保留）
+
+    权限与删除同口径（_org_can_delete_node）：中心不可删；部门层仅超管；
+    小组层超管/管理员/部门负责人。
+    """
+    node = _org_node(nid)
+    if not node:
+        raise HTTPException(404, '节点不存在')
+    # ⚠️ _org_node() 不返回 deleted/deleted_at（它用于编辑，只看存活态），必须单独查，
+    # 否则会把已删节点误判成「未删除」（T-267i145 实测踩到）。
+    _drow = dbq('SELECT IFNULL(deleted,0) AS deleted, deleted_at FROM org_nodes WHERE id=?', (nid,))
+    if not _drow or not _drow[0]['deleted']:
+        raise HTTPException(409, '该节点未被删除')
+    node['deleted'] = 1
+    node['deleted_at'] = _drow[0]['deleted_at'] or ''
+    _nmap_all = {r['id']: dict(r) for r in dbq(
+        'SELECT id, name, node_type, parent_id, IFNULL(deleted,0) deleted, deleted_at FROM org_nodes')}
+    _heads = set() if is_admin(username) else _arch_head_nodes(dbq, username)
+    if not _org_can_delete_node(username, dict(node), _nmap_all, _heads):
+        raise HTTPException(403, '仅超级管理员或该架构的部门负责人可恢复')
+
+    pid = node['parent_id'] or 0
+    if pid:
+        _p = _nmap_all.get(pid)
+        if not _p:
+            raise HTTPException(409, '上级节点已不存在，无法恢复')
+        if _p.get('deleted'):
+            raise HTTPException(409, '上级节点「%s」也已被删除，请先恢复上级节点' % _p['name'])
+    _dup = dbq('SELECT id FROM org_nodes WHERE parent_id=? AND name=? AND id<>? '
+               'AND IFNULL(deleted,0)=0', (pid, node['name'], nid))
+    if _dup:
+        raise HTTPException(409, '同级下已存在同名节点「%s」，请先重命名或删除它' % node['name'])
+
+    _lk = 'org:' + str(nid)
+    _fresh = _lock_oneshot(_lk, username, '节点', '恢复')
+    try:
+        # ① 同批删除的后代（只在已删节点集合里找，避免把存活节点卷入）
+        _del_rows = [dict(r) for r in dbq(
+            "SELECT id, parent_id FROM org_nodes WHERE IFNULL(deleted,0)=1")]
+        _desc = _org_node_descendants(nid, rows=_del_rows)
+        _node_ts = node.get('deleted_at') or ''
+        scope = {nid} | {d for d in _desc
+                         if (_nmap_all.get(d) or {}).get('deleted_at') == _node_ts}
+
+        # ② 该范围关联的看板（与 delete 同口径：小组绑定 + 归属/协同部门）
+        _wg_rows = {r['id']: dict(r) for r in dbq('SELECT id, boards FROM workgroups')}
+        _node_wg = {r['id']: dict(r) for r in dbq('SELECT id, wg_id FROM org_nodes')}
+        board_ids = set()
+        for _n in scope:
+            _wgid = (_node_wg.get(_n) or {}).get('wg_id') or 0
+            if _wgid:
+                board_ids |= {x.strip() for x in ((_wg_rows.get(_wgid) or {}).get('boards') or '').split(',') if x.strip()}
+        for r in dbq('SELECT board_id, dept_node_id, collab_depts FROM board_config'):
+            _link = set()
+            if r['dept_node_id']:
+                _link.add(r['dept_node_id'])
+            for _c in (r['collab_depts'] or '').split(','):
+                if _c.strip().isdigit():
+                    _link.add(int(_c.strip()))
+            if _link & scope:
+                board_ids.add(r['board_id'])
+
+        # ③ 恢复节点
+        for _n in sorted(scope):
+            dbe('UPDATE org_nodes SET deleted=0, deleted_at=NULL WHERE id=?', (_n,))
+
+        # ④ 只解封「因删除而封存」的看板（archived_by 带 node-delete: 前缀）
+        unarchived = []
+        for _bid in sorted(board_ids):
+            _b = dbq('SELECT archived, archived_by FROM boards WHERE board_id=?', (_bid,))
+            if not _b or not _b[0]['archived']:
+                continue
+            if str(_b[0]['archived_by'] or '').startswith('node-delete:'):
+                dbe("UPDATE boards SET archived=0, archived_at=NULL, archived_by=NULL "
+                    "WHERE board_id=?", (_bid,))
+                unarchived.append(_bid)
+
+        audit_log(username, client_ip(request), 'org_node_restore',
+                  '节点 %s (id=%s)' % (node['name'], nid),
+                  '恢复 %d 个节点、解封 %d 个看板' % (len(scope), len(unarchived)), 'success')
+        return {'ok': True, 'restored_nodes': len(scope),
+                'unarchived_boards': unarchived,
+                'node_id': nid, 'node_name': node['name']}
+    finally:
+        if _fresh:
+            _lock_release(_lk, username)
 
 class OrgMoveNodeReq(BaseModel):
     """移动节点只需目标上级；名称/类型不变"""
