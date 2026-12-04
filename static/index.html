@@ -4002,12 +4002,12 @@ function goLogin(){
             <!-- 岗位与任职：选中节点后展示 -->
             <div class="form-group" style="margin-top:10px;display:flex;flex-direction:column;min-height:0;flex-shrink:0">
               <label style="flex-shrink:0">岗位与任职</label>
-              <div id="g_roles_box" style="margin-top:6px;max-height:240px;overflow:auto"></div>
+              <div id="g_roles_box" style="margin-top:6px"></div>
             </div>
             <div class="form-group" style="margin-top:10px;display:flex;flex-direction:column;min-height:0;flex-shrink:0">
               <label id="g_boards_label" style="flex-shrink:0">看板绑定（可选）</label>
               <input type="text" id="g_boards_search" class="form-input" placeholder="搜索板块（名称/ID）" style="margin-top:6px;flex-shrink:0;height:32px;font-size:13px">
-              <div id="g_new_boards" style="display:flex;flex-direction:column;gap:6px;max-height:120px;overflow:auto;margin-top:6px"></div>
+              <div id="g_new_boards" style="display:flex;flex-direction:column;gap:6px;max-height:240px;overflow:auto;margin-top:6px"></div>
               <div style="font-size:12px;color:var(--text3);margin-top:4px;flex-shrink:0" id="g_boards_hint">先为部门配置看板，其子组只能选择部门范围内的看板；留空=不限制。</div>
             </div>
             <button class="btn-primary" id="g_submit_btn" onclick="submitWgForm()" style="width:100%;margin-top:12px;height:36px;flex-shrink:0">添加</button>
