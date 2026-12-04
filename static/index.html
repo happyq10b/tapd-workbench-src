@@ -15475,6 +15475,9 @@ function applyOrgDefaultFold(){
   if(typeof WG_COLLAPSED==='undefined'||!WG_COLLAPSED)window.WG_COLLAPSED=new Set();
   WG_COLLAPSED.clear();
   (ORG_FLAT||[]).forEach(function(nd){
+    /* 顶层节点（中心）**始终展开** —— 否则整棵树被折叠成一行，用户连「哪些部门存在」都看不到，
+       更谈不上点开有权限的部门（用户 2026-12-04 报障：财务中心被折叠） */
+    if(!nd.parent_id)return;
     var can=!!(nd.in_my_scope||nd.can_manage_node||nd.can_add_child||nd.can_config_bind);
     if(!can)WG_COLLAPSED.add(nd.id);
   });
