@@ -14816,7 +14816,7 @@ function renderOrgRoles(){
     return'该岗位由管理员任命';
   };
   const roles=node.roles||[];
-  const appts=node.appointments||[];
+  const appts=(typeof _apptsMerged==='function')?_apptsMerged(node):(node.appointments||[]);   /* T-267i136：含未保存草稿 */
   const byRole={};
   appts.forEach(a=>{(byRole[a.role_key]=byRole[a.role_key]||[]).push(a)});
   let html='';
@@ -14836,7 +14836,7 @@ function renderOrgRoles(){
       const multi=a.other_org_count>0
         ?`<span title="该成员另有 ${a.other_org_count} 个组织任职" style="font-size:10px;color:var(--primary);margin-left:3px">+${a.other_org_count}</span>`:'';
       html+=`<span class="org-chip" title="点击移除任职">${esc(a.member_name)}${multi}
-        ${rCan?`<button class="org-chip-x" onclick="removeOrgAppt(${a.id},${esc(JSON.stringify(a.member_name))})" title="移除">✕</button>`:''}</span>`;
+        ${rCan?`<button class="org-chip-x" onclick="removeOrgAppt('${esc(String(a.id))}',${esc(JSON.stringify(a.member_name))})" title="移除（点【保存修改】后生效）">✕</button>`:''}</span>`;
     });
     if(!list.length){
       html+='<span style="font-size:11.5px;color:var(--text3)">未配置</span>';
@@ -14849,7 +14849,7 @@ function renderOrgRoles(){
           const cands=orgApptCandidates(node,r.role_key);
           const disAttr=rCan?'':' disabled';
           return `<input class="form-input" id="g_appt_inp_${esc(r.role_key)}" autocomplete="off"
-            placeholder="${cands.length?'输入姓名（可模糊联想）':'无可任命的部门成员'}"
+            placeholder="${cands.length?'输入姓名后回车加入（可模糊联想）':'无可任命的部门成员'}"
             style="flex:1;padding:4px 8px;font-size:12px;height:28px"${disAttr}
             oninput="orgApptSuggest(this,${nid},'${esc(r.role_key)}')"
             onfocus="orgApptSuggest(this,${nid},'${esc(r.role_key)}')"
@@ -14858,12 +14858,46 @@ function renderOrgRoles(){
         ${r.role_key==='member'&&rCan
           ?`<button class="icon-btn" style="flex-shrink:0" onclick="openOrgMemberPick(${nid},'member',this)"
               title="勾选多个成员批量任命为组员">🌳 选择成员（可多选）</button>`
-          :(rCan?`<button class="icon-btn" style="flex-shrink:0" onclick="addOrgAppt(${nid},'${esc(r.role_key)}',document.getElementById('g_appt_inp_${esc(r.role_key)}'))">任命</button>`
-          :`<span style="font-size:11px;color:var(--text3);white-space:nowrap">${apptTipFor(r.role_key)}</span>`)}
+          :(rCan?'':`<span style="font-size:11px;color:var(--text3);white-space:nowrap">${apptTipFor(r.role_key)}</span>`)}
       </div>
     </div>`;
   });
   box.innerHTML=html||'<div style="color:var(--text3);font-size:12px">该节点类型暂无可配置岗位</div>';
+}
+/* T-267i136（用户 2026-12-04）：任职类变更**一律暂存**，点【保存修改】才落库。
+   —— 取消原「任命」按钮的即时提交，组员多选也不再立即保存；
+   草稿结构：add=[{node_id,role_key,member_id,member_name}]，del=[{id,member_name}] */
+var WG_APPT_DRAFT={add:[],del:[]};
+function clearApptDraft(){WG_APPT_DRAFT={add:[],del:[]};}
+/* 合并「服务端已任」与「本次草稿」→ 供 renderOrgRoles 统一渲染 */
+function _apptsMerged(node){
+  if(!node)return [];
+  var delIds=WG_APPT_DRAFT.del.map(function(x){return String(x.id);});
+  var list=(node.appointments||[]).filter(function(a){return delIds.indexOf(String(a.id))<0;});
+  WG_APPT_DRAFT.add.forEach(function(a){
+    if(a.node_id!==node.id)return;
+    list=list.concat([{id:'draft_'+a.role_key+'_'+a.member_id,member_id:a.member_id,
+      member_name:a.member_name,role_key:a.role_key,role_name:a.role_name||'',draft:true}]);
+  });
+  return list;
+}
+/* 保存时批量落库（由 submitWgForm 调用） */
+async function commitApptDraft(){
+  var d=WG_APPT_DRAFT, errs=[];
+  for(var i=0;i<d.del.length;i++){
+    try{ await api('/api/org/appointments/'+d.del[i].id,{method:'DELETE'}); }
+    catch(e){ errs.push(d.del[i].member_name+'：'+e.message); }
+  }
+  for(var j=0;j<d.add.length;j++){
+    var a=d.add[j];
+    try{
+      await api('/api/org/appointments',{method:'POST',
+        body:JSON.stringify({node_id:a.node_id,member_id:a.member_id,role_key:a.role_key})});
+    }catch(e){ errs.push(a.member_name+'：'+e.message); }
+  }
+  clearApptDraft();
+  if(errs.length)toast('部分任职未保存：'+errs.join('；'));
+  return errs.length===0;
 }
 // T-0171 任命输入联想：候选 = orgApptCandidates（部门+任职要求过滤，#168 口径不变）；
 //   选中项 member_id 存 input.dataset.mid；手动继续输入即清除（需重新匹配）
@@ -14929,11 +14963,14 @@ async function addOrgAppt(nodeId,roleKey,inp){
       : '提交被拒绝：「'+clash.join('、')+'」已是本组组长，组长与组员不可兼任；请先解除其组长身份，或从名单中去掉后再提交');
     return;
   }
-  try{
-    await api('/api/org/appointments',{method:'POST',body:JSON.stringify({node_id:nodeId,member_id:Number(mid),role_key:roleKey})});
-    toast('已任命');
-    await openWgModal();
-  }catch(e){toast(e.message)}
+  /* T-267i136：不再即时提交 —— 写入草稿，点【保存修改】统一落库 */
+  const _m=cands.filter(x=>x.id===Number(mid))[0]||{};
+  const _dup=WG_APPT_DRAFT.add.some(x=>x.node_id===Number(nodeId)&&x.role_key===roleKey&&x.member_id===Number(mid));
+  if(!_dup)WG_APPT_DRAFT.add.push({node_id:Number(nodeId),role_key:roleKey,
+    member_id:Number(mid),member_name:_m.name||'',role_name:(_m.role_name||'')});
+  inp.value='';inp.dataset.mid='';
+  renderOrgRoles();
+  toast('已加入待保存列表，点【保存修改】后生效');
 }
 // 组员任命：树选人**多选**（2026-11-05 用户需求：组员的添加支持多选）
 // 2026-11-17（用户两项修复）：
@@ -14973,33 +15010,40 @@ function openOrgMemberPick(nodeId,roleKey,anchor){
   }, {mode:'filter', pickMode:'person', width:360, height:460,
       tree:poolTree(names,'选择组员（可多选）'), keyword:'', clearable:true});
 }
-// 批量任命：逐个提交（member 可多人，无唯一槽位冲突），失败明细汇总
-async function addOrgApptMulti(nodeId,roleKey,ids,skip){
+// 组员批量：T-267i136 起改为**只入草稿**（不再即时提交），点【保存修改】统一落库
+function addOrgApptMulti(nodeId,roleKey,ids,skip){
   // T-0172 角色冲突：批量名单中有人已是本组组长 → 整批拦截（阻止提交）
   const clash=orgLeaderMemberClash(ORG_FLAT.find(x=>x.id===Number(nodeId)),roleKey,(ids||[]).map(it=>it.id));
   if(clash){toast('提交被拒绝——组长与组员不可兼任：'+clash.join('、')+' 已是本组组长。请先解除其组长身份，或从名单中去掉后再提交');return}
-  const okList=[],failList=(skip||[]).slice();
-  for(const it of ids){
-    try{
-      await api('/api/org/appointments',{method:'POST',
-        body:JSON.stringify({node_id:nodeId,member_id:Number(it.id),role_key:roleKey})});
-      okList.push(it.name);
-    }catch(e){failList.push(it.name+'（'+(e.message||'失败')+'）');}
-  }
-  if(!okList.length){toast('未追加任何成员'+(failList.length?('；失败 '+failList.length+'：'+failList.join('、')):''));return;}
-  // 2026-11-17（需求①）：只提示本次**追加**的成员，不列原有成员
-  toast('已追加任命 '+okList.length+' 人：'+okList.join('、')
-    +(failList.length?('；失败 '+failList.length+'：'+failList.join('、')):''));
-  await openWgModal();
+  const added=[];
+  (ids||[]).forEach(function(it){
+    const dup=WG_APPT_DRAFT.add.some(function(x){
+      return x.node_id===Number(nodeId)&&x.role_key===roleKey&&x.member_id===Number(it.id);});
+    if(dup)return;
+    WG_APPT_DRAFT.add.push({node_id:Number(nodeId),role_key:roleKey,
+      member_id:Number(it.id),member_name:it.name,role_name:'组员'});
+    added.push(it.name);
+  });
+  renderOrgRoles();
+  if(!added.length){toast('未新增成员'+((skip&&skip.length)?('：'+skip.join('、')):''));return;}
+  toast('已加入待保存列表 '+added.length+' 人：'+added.join('、')+'（点【保存修改】后生效）');
 }
 // 免职：移除任职
-async function removeOrgAppt(apptId,name){
-  if(!confirm(`解除「${name}」的该岗位任职？`))return;
-  try{
-    await api('/api/org/appointments/'+apptId,{method:'DELETE'});
-    toast('已解除任职');
-    await openWgModal();
-  }catch(e){toast(e.message)}
+function removeOrgAppt(apptId,name){
+  /* T-267i136：不再即时删除 —— 从草稿移除或记入待删除，点【保存修改】统一落库 */
+  const sid=String(apptId);
+  const ai=WG_APPT_DRAFT.add.findIndex(function(x){return String(x._key||('draft_'+x.role_key+'_'+x.member_id))===sid;});
+  if(ai>=0){
+    WG_APPT_DRAFT.add.splice(ai,1);
+    renderOrgRoles();
+    toast('已从待保存列表移除');
+    return;
+  }
+  if(!confirm('解除「'+name+'」的该岗位任职？\n\n点【保存修改】后才会生效。'))return;
+  if(!WG_APPT_DRAFT.del.some(function(x){return String(x.id)===sid;}))
+    WG_APPT_DRAFT.del.push({id:apptId,member_name:name});
+  renderOrgRoles();
+  toast('已标记解除，点【保存修改】后生效');
 }
 // 选中态同步：ORG_SELECTED 是唯一真相（0=未选中），树内底色高亮统一由此刷新
 function paintOrgSelection(){
@@ -15316,7 +15360,7 @@ function renderBoardChecks(boards, limit, searchTerm, readonly){
   if(!bindAllowed){
     hint.textContent='⚠ 该节点不在你的管辖范围内，看板绑定为只读，不可修改。';
   }else if(readonly){
-    hint.textContent='部门/中心节点的看板由「看板管理 · 归属部门」统一决定（当前 '+sel.length+' 个，此处只读展示）；小组级节点仍可在此手动勾选。';
+    hint.textContent='';   /* T-267i136（用户要求）：去掉这段说明文字 */
   }else if(mineIds){
     // 2026-11-04 绑定口径：候选 = 我可绑的看板 ∪ 本节点已绑定；
     // 架构负责人（arch）= 管辖架构下全部看板；部门长/组长（own）= 负责人/参与人
@@ -15355,6 +15399,7 @@ function newWgNode(){
   resetWgForm();
 }
 function resetWgForm(){
+  if(typeof clearApptDraft==='function')clearApptDraft();   /* T-267i136：重置表单 → 丢弃任职草稿 */
   releaseEditLock(ORG_LOCK_KEY);ORG_LOCK_KEY='';   // 退出编辑态释放节点锁
   WG_EDIT_ID=0;
   WG_NEW_CHILD=0;   // 退出「+子节点」预览态
@@ -15679,6 +15724,7 @@ function previewOrgNode(nid){
   const g=ORG_FLAT.find(x=>x.id===nid); if(!g)return;
   const pid=g.parent_id||0;
   const isRoot=g.node_type==='center';
+  if(typeof clearApptDraft==='function')clearApptDraft();
   WG_EDIT_ID=0;                 /* 关键：非编辑态，保存按钮不出现 */
   WG_NEW_CHILD=0;
   ORG_SELECTED=nid;
@@ -15718,6 +15764,7 @@ function editWg(gid){
     releaseEditLock(ORG_LOCK_KEY);
     acquireEditLock(_orglk,'节点').then(function(ok){if(ok)ORG_LOCK_KEY=_orglk;});
   }
+  if(typeof clearApptDraft==='function')clearApptDraft();   /* T-267i136：换节点 → 丢弃未保存的任职草稿 */
   WG_EDIT_ID=gid;
   WG_NEW_CHILD=0;   // 进入编辑态 = 预览态结束
   ORG_SELECTED=gid;
@@ -15803,6 +15850,8 @@ async function submitWgForm(){
           await api('/api/org/nodes/'+WG_EDIT_ID+'/boards',{method:'PUT',body:JSON.stringify({boards})});
         }
       }
+      /* T-267i136：任职草稿随【保存修改】统一落库 */
+      if(typeof commitApptDraft==='function')await commitApptDraft();
       toast('已更新');
       releaseEditLock(ORG_LOCK_KEY);ORG_LOCK_KEY='';   // 保存成功释放节点编辑锁
     }else{
