@@ -17171,13 +17171,8 @@ function renderBoardList(){
     // 所属板块年份已下线（#206 用户需求：看板本身不设定年份，年份在板块层）
     // → 该展示位改为「看板创建人」（boards.creator，账号经成员映射显示姓名）
     const creatorTip=b.creator?('创建人：'+esc(bcMemberName(b.creator)||b.creator)):'创建人：—';
-    // 复制入口（2026-11-03 修订）：**对该看板有管理权（can_edit）即可复制** ——
-    //   看板负责人 / 架构负责人（范围内）/ 管理员，与后端 copy 接口同一口径。
-    //   原来写死 ME.is_admin → 架构负责人、看板负责人看不到复制入口（用户反馈）。
-    // 参数用 JSON 塞进 data-* 再解析 —— 名称里带引号也不会截断内联 JS
-    const copyBtn=(ME&&ME.is_admin)||b.can_edit
-      ?'<button class="cp-copy-btn" data-copy=\''+esc(JSON.stringify({board_id:b.board_id,board_name:b.board_name||'',dept:b.dept||'',dept_node_id:b.dept_node_id||0,attr:b.attr||'',status:b.status||'',can_edit:!!b.can_edit}))+'\' onclick="event.stopPropagation();openCopyModal(\'board\',JSON.parse(this.dataset.copy))" title="复制该看板（默认整套复制：含板块与事项）">📋 复制</button>'
-      :'';
+    // T-267i150（2026-12-04 用户要求）：列表已有「勾选 + 顶部批量复制」，
+    // 每行的单个「📋 复制」按钮冗余，已移除（复制统一走顶部批量入口）。
     // 数量：显示**看板下的板块数**（用户 2026-11-03 要求）。
     //   b.col_count 由后端 /api/boards 提供（按可见板块口径，与 card_count 同源）；
     //   后端未提供时由前端 bcLoadColCounts() 并发拉取后回填（同样用可见板块口径）。
@@ -17186,7 +17181,7 @@ function renderBoardList(){
     //   点击看板卡片本身即进入右侧配置面板（bcSelect），跳转文字是冗余的。
     return '<div class="bc-item'+sel+'" data-bid="'+esc(b.board_id)+'">'
       +'<div class="nm"><label class="bc-pick-wrap" title="勾选以批量设置"><input type="checkbox" class="bc-pick" data-bid="'+esc(b.board_id)+'" '+(BC_SEL.has(b.board_id)?'checked':'')+'></label>'
-      +'<span class="bc-name" title="'+esc(b.board_name||b.board_id)+'">'+esc(b.board_name||b.board_id)+'</span>'+st+sealBtn+archBtn+copyBtn+'</div>'
+      +'<span class="bc-name" title="'+esc(b.board_name||b.board_id)+'">'+esc(b.board_name||b.board_id)+'</span>'+st+sealBtn+archBtn+'</div>'
       +'<div class="meta"><span class="cnt">'+colTxt+'</span>'
       +(deptTip?'<span>'+deptTip+'</span>':'')
       +'<span title="看板创建人">'+creatorTip+'</span></div>'
