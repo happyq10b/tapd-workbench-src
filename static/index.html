@@ -1772,7 +1772,11 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
    #205j-bis（用户反馈）：点击「…」展开全部名单（.open 取消截断换行显示），
    再点收起；悬停提示仅在真正截断时出现（metaClampTitles 按溢出判定写入）。 */
 .detail-meta .m1l{display:inline-block;max-width:100%;vertical-align:bottom;
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;
+  color:var(--text);font-weight:500}
+.detail-meta .m1l.open{overflow:visible}
+.detail-meta .m1l-more{color:#d46b08;font-weight:600;cursor:pointer;padding:0 2px;border-radius:3px;margin-left:2px}
+.detail-meta .m1l-more:hover{background:#fff7e6;text-decoration:underline}
 .detail-meta .m1l.open{white-space:normal;text-overflow:clip}
 .parent-box{border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:var(--bg);
   font-size:12.5px;color:var(--text2);line-height:1.8;word-break:break-all}
@@ -10998,18 +11002,57 @@ async function openColumnEdit(d,fromDetail){
 // #205j-bis（2026-11-18）：预览元信息人员名单（.m1l）交互 ——
 //   · metaClampTitles：渲染后按「真溢出」给截断的名单写悬停提示（未截断不给提示）
 //   · toggleMetaNames：点击在「单行省略 ↔ 全部展开」间切换（.open 取消截断）
+var META_SEP='\u0001';
+/* T-267i132（用户 2026-12-04）：人员名单收展**与看板列统一** ——
+   放得下就整段显示；放不下则按实际宽度截断并给可点的橙色「…」，展开后显示「收起」。
+   原实现只有 CSS 单行省略（省略号是裁切出来的、不可点，展开后也没有「收起」入口）。 */
+function _metaMore(el,label){
+  var sp=document.createElement('span');
+  sp.className='m1l-more';
+  sp.textContent=label;
+  sp.title=(label==='…')?'展开全部':'收起';
+  sp.onclick=function(ev){ev.stopPropagation();toggleMetaNames(el);};
+  return sp;
+}
+function metaNamesRender(el){
+  if(!el||!el.hasAttribute('data-mnames'))return;
+  var arr=String(el.getAttribute('data-mnames')||'').split(META_SEP).filter(Boolean);
+  if(!arr.length)return;
+  var open=el.classList.contains('open');
+  if(open){
+    el.textContent=arr.join('、');
+    el.appendChild(_metaMore(el,'收起'));
+    return;
+  }
+  el.textContent=arr.join('、');
+  if(el.scrollWidth<=el.clientWidth+1)return;        /* 放得下 → 不省略、无「…」 */
+  var cs=getComputedStyle(el);
+  var avail=el.clientWidth-24;                        /* 给「…」留位 */
+  if(avail<30)return;
+  var size=parseFloat(cs.fontSize)||13, ff=cs.fontFamily;
+  var pick=0;
+  for(var k=arr.length-1;k>=1;k--){
+    if(_orgTextW(arr.slice(0,k).join('、'),size,ff)<=avail){pick=k;break;}
+  }
+  if(!pick)pick=1;
+  el.textContent=arr.slice(0,pick).join('、');
+  el.appendChild(_metaMore(el,'…'));
+}
 function metaClampTitles(id){
   const m=document.getElementById(id);
   if(!m)return;
   m.querySelectorAll('.m1l').forEach(function(s){
     s.classList.remove('open');
-    s.title=(s.scrollWidth>s.clientWidth+1)?'点击展开全部':'';
+    s.title='';
+    if(s.hasAttribute('data-mnames'))metaNamesRender(s);
+    else s.title=(s.scrollWidth>s.clientWidth+1)?'点击展开全部':'';
   });
 }
 function toggleMetaNames(el){
   if(!el)return;
-  const open=el.classList.toggle('open');
-  el.title=open?'点击收起':'点击展开全部';
+  el.classList.toggle('open');
+  el.title='';
+  if(el.hasAttribute('data-mnames'))metaNamesRender(el);
 }
 // 点击板块标题 → 浏览界面（元信息 + 描述 + 待办/评论模块 + 头部「✏️ 编辑」按钮）；
 // 浏览**不认锁**（与事项详情一致），进入编辑时才认领锁。
@@ -11051,7 +11094,7 @@ function renderColumnDetail(d){
   document.getElementById('cd_meta').innerHTML=
     `看板：<b>${esc(_detail_board_name(d.bid,d.board_name))}</b>　归属年份：<b>${esc(d.year?d.year+'年':'—')}</b>　性质：<b>${esc(d.nature||'日常')}</b>　类别：<b>${esc(d.category||'年度重点工作')}</b><br>`
     // T-191j 界面统一：完成情况不再在元信息里重复呈现 —— 由头部完成情况按钮统一承载（与事项状态同范式）
-    +`负责人：<b>${esc(ownerName||'—')}</b>　参与人：<span class="m1l" onclick="toggleMetaNames(this)"><b>${esc(parts.length?parts.join('、'):'—')}</b></span><br>`
+    +`负责人：<b>${esc(ownerName||'—')}</b>　参与人：<span class="m1l" data-mnames="${esc(parts.join(META_SEP))}" onclick="toggleMetaNames(this)">${esc(parts.length?parts.join('、'):'—')}</span><br>`
     // #205r（2026-11-18 用户需求3）：末行统一为「创建人、创建时间、开始时间、截止时间、倒计时」；
     // 板块无独立开始时间字段 → 以创建时间作为开始时间（与板块目录「开始」列同口径）
     +`创建人：<b>${esc(bcMemberName(d.creator)||d.creator||'—')}</b>　创建时间：<b>${esc((d.created||'').slice(0,10)||'—')}</b>　开始时间：<b>${esc((d.created||'').slice(0,10)||'—')}</b>　截止时间：<b>${esc(_due||'—')}</b>　倒计时：${_cdHtml}`;
@@ -12495,8 +12538,8 @@ async function openDetail(id){
     // T-216-c（用户口径）：参与人与周数同策略 —— 前缀（创建人/负责人）固定，
     // 参与人值占剩余空间折叠/点击展开
     `<span style="display:inline-flex;min-width:0;max-width:100%">`
-      +`<span style="white-space:nowrap;flex-shrink:0">创建人：<b>${esc(bcMemberName(c.creator)||c.creator||'-')}</b>　负责人：<span class="m1l" onclick="toggleMetaNames(this)"><b>${esc(c.owner||'-')}</b></span>　参与人：</span>`
-      +`<span class="m1l" style="flex:0 1 auto;min-width:0" onclick="toggleMetaNames(this)"><b>${_dCc.length?esc(_dCc.join('、')):'-'}</b></span>`
+      +`<span style="white-space:nowrap;flex-shrink:0">创建人：<b>${esc(bcMemberName(c.creator)||c.creator||'-')}</b>　负责人：<span class="m1l" data-mnames="${esc(c.owner||'')}" onclick="toggleMetaNames(this)">${esc(c.owner||'-')}</span>　参与人：</span>`
+      +`<span class="m1l" style="flex:0 1 auto;min-width:0" data-mnames="${esc(_dCc.join(META_SEP))}" onclick="toggleMetaNames(this)">${_dCc.length?esc(_dCc.join('、')):'-'}</span>`
     +`</span><br>`+
     `创建时间：<b>${esc(fmtDate(c.created)||'-')}</b>　开始时间：<b>${esc(fmtDate(c.begin||c.created)||'-')}</b>　截止时间：<b>${esc(fmtDate(c.due)||'-')}</b>　完成时间：<b>${_dCompHtml}</b>`;
   metaClampTitles('d_meta');
