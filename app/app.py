@@ -3316,10 +3316,42 @@ def cards(board_id: Optional[str] = None, status: Optional[str] = None,
             'weeks': week_options}
 
 # ---------------- API：板块（新建 / 编辑 / 置顶）----------------
+def _weeks_between(begin: str, due: str) -> str:
+    """按开始～截止日期**自动回填周数**（ISO 周，多周用 ; 分隔）。
+
+    与前端「自动回填周数」同口径：逐日取样、连续相同周只记一次，上限 80 周防脏数据。
+    """
+    import datetime as _dt
+
+    def _d(x):
+        try:
+            return _dt.date.fromisoformat(str(x or '')[:10])
+        except Exception:
+            return None
+
+    b, e = _d(begin), _d(due)
+    if not b and not e:
+        return ''
+    b, e = (b or e), (e or b)
+    if b > e:
+        b = e
+    out, cur = [], b
+    while cur <= e and len(out) < 80:
+        y, w, _ = cur.isocalendar()
+        lb = '%d年第%d周' % (y, w)
+        if not out or out[-1] != lb:
+            out.append(lb)
+        cur += _dt.timedelta(days=1)
+    return ';'.join(out)
+
+
 class ColumnCreate(BaseModel):
     board_id: str
     column_name: str
     created_at: str = ''     # 创建日期（必填，允许 YYYY-MM-DD 或含时分秒）
+    # T-267i141：板块开始时间（必填，缺省回退创建日期）/ 周数（自动回填，可覆盖）
+    begin_date: str = ''
+    week_no: str = ''
     nature: str = '日常'      # 性质：日常 / 专项
     # 板块类别（T-209 2026-11-24）：必选，默认「年度重点工作」
     category: str = COLUMN_CATEGORY_DEFAULT
@@ -3341,6 +3373,8 @@ class ColumnCreate(BaseModel):
 
 class ColumnUpdate(BaseModel):
     col_key: str             # 原 col_key（定位板块用）
+    begin_date: str = ''     # T-267i141：开始时间（'' = 不传，前端必传）
+    week_no: str = ''        # 周数（'' = 按开始～截止自动回填）
     board_id: str = ''       # 所属看板（板块尚未登记时用于定位）
     column_name: str = ''    # 新名称
     created_at: str = ''     # 创建日期
@@ -3463,10 +3497,18 @@ async def create_column(req: ColumnCreate, username: str = Depends(require_write
     new_completion = (req.completion or '').strip() or 'progressing'
     if new_completion not in COLUMN_COMPLETIONS:
         raise HTTPException(400, '完成情况只能是「未开始」「未完成」「进行中」或「已完成」')
-    dbe('INSERT INTO board_columns (col_key, column_id, board_id, column_name, created_at, creator, nature, category, year, pinned, owner, participants, completion, description, due_date)'
-        ' VALUES (?,?,?,?,?,?,?,?,?,0,?,?,?,?,?)',
+    # T-267i141：开始时间 / 截止时间必填；周数按开始～截止自动回填（前端传了就归一采用）
+    _begin = (req.begin_date or '').strip()[:10] or (created or '').strip()[:10]
+    if not _begin:
+        raise HTTPException(400, '开始时间为必填项')
+    _due = _norm_due_date(req.due_date)
+    if not _due:
+        raise HTTPException(400, '截止时间为必填项')
+    _week = ';'.join([x.strip() for x in (req.week_no or '').split(';') if x.strip()]) or _weeks_between(_begin, _due)
+    dbe('INSERT INTO board_columns (col_key, column_id, board_id, column_name, created_at, creator, nature, category, year, pinned, owner, participants, completion, description, due_date, begin_date, week_no)'
+        ' VALUES (?,?,?,?,?,?,?,?,?,0,?,?,?,?,?,?,?)',
         (key, new_cid, req.board_id, name, created, username, req.nature, category, year, new_owner, parts, new_completion,
-         (req.description or '').strip(), _norm_due_date(req.due_date)))
+         (req.description or '').strip(), _due, _begin, _week))
     # T-191j 结算：新建板块即「已完成」且带截止日期 → 直接结算一次
     if new_completion == 'done':
         dbe('UPDATE board_columns SET overdue_days=? WHERE col_key=?',
@@ -3609,10 +3651,22 @@ async def _update_column_locked(req: ColumnUpdate, username: str, request=None):
             _parts_norm = ','.join(_kept_parts)
             dbe('UPDATE board_columns SET participants=? WHERE col_key=?',
                 (_parts_norm, req.col_key))
-        dbe('UPDATE board_columns SET col_key=?, column_name=?, year=?, created_at=?, nature=?, category=?, description=?, due_date=? WHERE col_key=?',
+        # T-267i141：开始/截止必填（不传则沿用原值，原值也空 → 400）；周数自动回填
+        _u_begin = (req.begin_date or '').strip()[:10] \
+            or ((old['begin_date'] if old and 'begin_date' in old.keys() else '') or '')[:10] \
+            or (created or '').strip()[:10]
+        _u_due = _norm_due_date(req.due_date) if req.due_date is not None \
+            else ((old['due_date'] if old and 'due_date' in old.keys() else '') or '')
+        if not _u_begin:
+            raise HTTPException(400, '开始时间为必填项')
+        if not _u_due:
+            raise HTTPException(400, '截止时间为必填项')
+        _u_week = ';'.join([x.strip() for x in (req.week_no or '').split(';') if x.strip()]) \
+            or _weeks_between(_u_begin, _u_due)
+        dbe('UPDATE board_columns SET col_key=?, column_name=?, year=?, created_at=?, nature=?, category=?, description=?, due_date=?, begin_date=?, week_no=? WHERE col_key=?',
             (new_key, name, year, created, nature, category,
              (req.description if req.description is not None else (old['description'] if old and 'description' in old.keys() else '')) or '',
-             _norm_due_date(req.due_date) if req.due_date is not None else ((old['due_date'] if old and 'due_date' in old.keys() else '') or ''),
+             _u_due, _u_begin, _u_week,
              req.col_key))
         # T-191j 结算：板块完成情况为「已完成」时结算逾期天数（转入 done、
         # 或 done 状态下改截止日期 → 重算）。离开 done 不写（旧结算值留档）。

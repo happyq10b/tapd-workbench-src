@@ -1258,6 +1258,13 @@ def init_db(force_import=False):
     # ---- org_nodes：软删除标记（T-267i115 用户 2026-12-04）----
     #   删除节点改为**软删除**：标记 deleted=1，任职/workgroups/看板归属全部保留，
     #   树与各类列表按 IFNULL(deleted,0)=0 过滤；数据可原样恢复。
+    # ---- board_columns：开始时间 / 周数（T-267i141 用户要求）----
+    _bcols = [r[1] for r in conn.execute('PRAGMA table_info(board_columns)').fetchall()]
+    if 'begin_date' not in _bcols:
+        conn.execute("ALTER TABLE board_columns ADD COLUMN begin_date TEXT NOT NULL DEFAULT ''")
+    if 'week_no' not in _bcols:
+        conn.execute("ALTER TABLE board_columns ADD COLUMN week_no TEXT NOT NULL DEFAULT ''")
+
     _ncols = [r[1] for r in conn.execute('PRAGMA table_info(org_nodes)').fetchall()]
     if 'deleted' not in _ncols:
         conn.execute('ALTER TABLE org_nodes ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0')

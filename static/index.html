@@ -3191,7 +3191,7 @@ function goLogin(){
           <div class="week-label-row">
             <label>周数</label>
             <label class="week-auto-line" title="勾选后禁用手动选择周数（已手选的周数会被清空）；系统按开始日期到截止日期自动计算并回填全部周数（保存时按当前表单日期执行）">
-              <input type="checkbox" id="e_week_auto" onchange="onWeekAutoToggle('e')">自动回填周数（按开始 ～ 截止日期）
+              <input type="checkbox" id="e_week_auto" checked onchange="onWeekAutoToggle('e')">自动回填周数（按开始 ～ 截止日期）
             </label>
           </div>
           <div style="position:relative">
@@ -3258,7 +3258,7 @@ function goLogin(){
             <div class="week-label-row">
               <label>周数</label>
               <label class="week-auto-line" title="勾选后禁用手动选择周数（已手选的周数会被清空）；保存时按开始日期到截止日期自动计算并回填全部周数">
-                <input type="checkbox" id="n_week_auto" onchange="onWeekAutoToggle('n')">自动回填周数（按开始 ～ 截止日期）
+                <input type="checkbox" id="n_week_auto" checked onchange="onWeekAutoToggle('n')">自动回填周数（按开始 ～ 截止日期）
               </label>
             </div>
             <div style="position:relative">
@@ -3324,8 +3324,12 @@ function goLogin(){
           </div>
         </div>
         <div class="form-row">
+          <div class="form-group"><label>开始时间 <span style="color:var(--danger)">*</span></label><input type="date" class="form-input" id="c_begin" title="板块开始时间（必填）；与截止时间共同决定周数" onchange="colWeekAuto()"></div>
+          <div class="form-group"><label>截止时间 <span style="color:var(--danger)">*</span></label><input type="date" class="form-input" id="c_due" title="板块截止时间（必填）；目录【倒计时】列按此日期与今天自动计算" onchange="colWeekAuto()"></div>
+        </div>
+        <div class="form-row">
           <div class="form-group"><label>创建日期 <span style="color:var(--danger)">*</span></label><input type="date" class="form-input" id="c_created" title="创建日期（必填）" onchange="syncYearFromDate()"></div>
-          <div class="form-group"><label>截止日期</label><input type="date" class="form-input" id="c_due" title="板块截止日期（选填）；目录【倒计时】列按此日期与今天自动计算"></div>
+          <div class="form-group"><label>周数（自动回填）</label><input type="text" class="form-input" id="c_week" readonly placeholder="按开始～截止时间自动计算" title="按开始～截止时间自动回填（自然周，多周以、分隔）"></div>
         </div>
         <div class="form-group"><label>板块说明</label><textarea class="form-textarea" id="c_desc" style="min-height:147px" placeholder="板块说明（选填），鼠标悬停板块标题即可查看" oninput="wklCntUpdate(this)"></textarea></div>
         <div id="c_tip" style="font-size:12px;color:var(--text3)">创建后该板块会出现在当前看板的板块列表中，可立即向其添加事项。</div>
@@ -8784,7 +8788,7 @@ function renderBoard(cards,cols,q,colHits,allCols){
       +`<span class="cat-badge ${catBadgeCls(_catName)}">${esc(_catName)}</span></span>`
       +(_ownerName?`<span class="fcol fcol-owner" title="板块负责人">负责人 ${esc(_ownerName)}</span>`
                   :'<span class="fcol fcol-owner fcol-empty" title="未设置板块负责人">负责人 —</span>')
-      +`<span class="fcol fcol-created" title="板块开始时间（板块创建即开始）">开始 ${esc(created||'—')}</span>`
+      +`<span class="fcol fcol-created" title="板块开始时间（取自板块编辑中的开始时间，存量回退创建日期）">开始 ${esc((meta&&(String(meta.begin_date||'')||created))||'—')}</span>`
       +(_colDue?`<span class="fcol fcol-due" title="板块截止日期">截止 ${esc(_colDue)}</span>`
             :'<span class="fcol fcol-due fcol-empty" title="未设置板块截止日期">截止 —</span>')
       // T-191j 结算展示：板块已完成 → 倒计时列改为显示结算结果（逾期n天/提前n天/按时完成）；
@@ -10393,6 +10397,10 @@ async function saveEdit(){
     due:document.getElementById('e_due').value,
     description:document.getElementById('e_desc').value,
   };
+  // T-267i141：事项开始/截止时间必填（未填阻止提交并明确提示）
+  if(!(fields.begin||'').trim()){toast('开始时间为必填项，请先选择事项开始时间');return}
+  if(!(fields.due||'').trim()){toast('截止时间为必填项，请先选择事项截止时间');return}
+  if(fields.begin>fields.due){toast('开始时间不能晚于截止时间');return}
   // 周数维度（#205p 多选）：自动回填 > 勾选集 > 直接输入（解析多值）；
   // 多周以「;」连接提交，后端归一去重排序；清空 = 回落到按创建日期自动计算
   fields.week_no=weekGather('e').join(';');
@@ -10592,6 +10600,10 @@ async function createCard(){
   const board_id=document.getElementById('n_board').value;
   const board=ME.boards.find(b=>b.board_id===board_id);
   try{
+    // T-267i141：事项开始/截止时间必填（未填阻止提交并明确提示）
+    if(!(nb||'').trim()){toast('开始时间为必填项，请先选择事项开始时间');return}
+    if(!(nd||'').trim()){toast('截止时间为必填项，请先选择事项截止时间');return}
+    if(nb>nd){toast('开始时间不能晚于截止时间');return}
     const fields={
       description:document.getElementById('n_desc').value,
       status:NEW_CARD_STATUS,status_name:statusText(NEW_CARD_STATUS),
@@ -10970,6 +10982,14 @@ async function openColumnEdit(d,fromDetail){
   document.getElementById('c_name').value=d.cname||'';
   document.getElementById('c_year').value=d.year||'';
   document.getElementById('c_created').value=(d.created||'').slice(0,10);
+  // T-267i141：开始时间回显（存量回退创建日期）+ 周数自动回填
+  {
+    const _cb=document.getElementById('c_begin');
+    if(_cb)_cb.value=(d.begin_date||d.created||'').slice(0,10);
+    const _cw=document.getElementById('c_week');
+    if(_cw)_cw.value=(d.week_no||'').split(';').filter(Boolean).join('、');
+    if(typeof colWeekAuto==='function')colWeekAuto();
+  }
   // 截止日期回填（T-0188 倒计时）
   document.getElementById('c_due').value=(d.due||'').slice(0,10);
   document.getElementById('c_nature').value=d.nature||'日常';
@@ -11224,19 +11244,36 @@ function backToColumnDetail(d){
   renderColumnDetail(d);
   openModal('columnDetailModal');
 }
+/* T-267i141：板块周数自动回填（按开始～截止；与事项弹窗同一套 weekRangeOf） */
+function colWeekAuto(){
+  const b=(document.getElementById('c_begin')||{}).value||'';
+  const d=(document.getElementById('c_due')||{}).value||'';
+  const w=document.getElementById('c_week');
+  if(w)w.value=weekRangeOf(b,d).join('、');
+}
 async function saveColumn(){
   /* T-267i89：保存前字数校验（板块说明超限 → 阻止保存） */
   if(wklGuard([{id:'c_desc',max:WKLEN.colDesc,label:'板块说明'}]))return;
   const board_id=COLUMN_MODE==='edit'?COLUMN_EDIT_BOARD:document.getElementById('c_board').value;
   const column_name=document.getElementById('c_name').value.trim();
   const created_at=document.getElementById('c_created').value;
+  const begin_date=(document.getElementById('c_begin')||{value:''}).value.trim();   // T-267i141 开始时间
   const due_date=document.getElementById('c_due').value.trim();   // T-0188 倒计时
+  const week_no=(document.getElementById('c_week')||{value:''}).value.trim();       // 自动回填
   const year=document.getElementById('c_year').value.trim();
   const nature=document.getElementById('c_nature').value||'日常';
   const category=document.getElementById('c_category').value||'年度重点工作';   // T-209
   if(!column_name){toast('板块名称不能为空');return}
   if(!board_id){toast('请选择所属看板');return}
   if(!created_at){toast('创建日期为必填项');return}
+  // T-267i141：开始时间 / 截止时间必填（用户要求：未填阻止提交并明确提示）
+  if(!begin_date){toast('开始时间为必填项，请先选择板块开始时间');return}
+  if(!due_date){toast('截止时间为必填项，请先选择板块截止时间');return}
+  if(begin_date>due_date){toast('开始时间不能晚于截止时间');return}
+  if(!week_no){
+    const _w=weekRangeOf(begin_date,due_date);
+    if(!_w.length){toast('无法按开始～截止时间计算周数，请检查日期');return}
+  }
   // 归属年份：板块层单值必填（年份已从看板层下沉到板块层）
   if(!year){toast('归属年份为必填项（4 位数字，如 2026）');return}
   if(!/^\d{4}$/.test(year)){toast('归属年份应为 4 位数字，如 2026');return}
@@ -11252,7 +11289,7 @@ async function saveColumn(){
       // T-191j：值来自头部 picker（COL_COMPLETION），表单区下拉已移除
       const compPayload=colCanEditCompletion()?{completion:COL_COMPLETION}:{};
       const descPayload={description:document.getElementById('c_desc').value.trim()};
-      const duePayload={due_date:due_date};   // T-0188：截止日期随编辑整包提交（空 = 清空）
+      const duePayload={due_date:due_date,begin_date:begin_date,week_no:week_no};   // T-267i141：开始/截止/周数随编辑整包提交
       const _saveR=await api('/api/columns',{method:'PUT',body:JSON.stringify(Object.assign({col_key:COLUMN_EDIT_KEY,board_id,column_name,created_at,nature,category,year},ownerPayload,partsPayload,compPayload,descPayload,duePayload))});
       toast('板块已保存：'+column_name+(_saveR&&_saveR.removed&&_saveR.removed.length?('（已移除超出范围人员：'+_saveR.removed.join('、')+'）'):''));
       releaseEditLock(COLUMN_LOCK_KEY);COLUMN_LOCK_KEY='';   // 保存成功释放板块编辑锁
@@ -11276,7 +11313,7 @@ async function saveColumn(){
       const ownerCreate=colCanAssignOwner()?{owner:colOwnerAccounts()[0]||''}:{};
       const compCreate=colCanEditCompletion()?{completion:COL_COMPLETION}:{};
       const descCreate={description:document.getElementById('c_desc').value.trim()};
-      await api('/api/columns',{method:'POST',body:JSON.stringify(Object.assign({board_id,column_name,created_at,nature,category,year,participants:colPartsAccounts().join(','),due_date:due_date},ownerCreate,compCreate,descCreate))});
+      await api('/api/columns',{method:'POST',body:JSON.stringify(Object.assign({board_id,column_name,created_at,nature,category,year,participants:colPartsAccounts().join(','),due_date:due_date,begin_date:begin_date,week_no:week_no},ownerCreate,compCreate,descCreate))});
       toast('板块已创建：'+column_name);
       closeModal('columnModal');
       // ⚠️ curBoards 是内容区的**权威选择**（#51 多看板语义）——
