@@ -12466,12 +12466,26 @@ function ppSyncTags(containerId){
   const o=PP[containerId];if(!o)return;
   o.tags.innerHTML=o.arr.map(n=>`<span class="pp-tag">${esc(n)}<i onclick="ppRemove('${containerId}','${esc(n)}')">×</i></span>`).join('');
 }
+/* T-267i163（2026-12-05 用户口径，取代 2026-11-05 的「可同为参与人」）：
+   负责人/参与人互斥 —— 某人成为负责人时从参与人除名；参与人侧不允许重复选负责人。
+   静默执行、不提示（后端同名组件 _excl_owner_pair 兜底落库）。 */
+function ppOwnerExclusive(containerId,n){
+  const o=PP[containerId];if(!o||!o.pair)return true;
+  const q=PP[o.pair];if(!q)return true;
+  if(o.isOwner){                                  // 负责人新增 → 从参与人移除
+    const i=q.arr.indexOf(n);
+    if(i>=0){q.arr.splice(i,1);ppSyncTags(o.pair);ppRefreshDrop(o.pair);}
+    return true;
+  }
+  return q.arr.indexOf(n)<0;                      // 参与人侧：撞负责人 → 不加入
+}
 function ppToggle(containerId,n,cb){
   const o=PP[containerId];if(!o)return;
   const i=o.arr.indexOf(n);
   if(i>=0)o.arr.splice(i,1);
   else{
-    // 2026-11-05：取消负责人/参与人互斥 —— 两侧均可选同一人
+    // T-267i163：参与人不能与负责人重复（静默忽略）
+    if(!ppOwnerExclusive(containerId,n)){if(cb)cb.checked=false;o.inp.value='';return;}
     o.arr.push(n);
   }
   ppSyncTags(containerId);
@@ -12491,7 +12505,17 @@ function ppToggleAll(containerId, cb){
   if(!doAll){
     o.arr=[];                                   // 取消全选：清空全部人员
   }else{
-    o.ALL.map(x=>(typeof x==='string'?x:x.name)).forEach(n=>{if(!o.arr.includes(n))o.arr.push(n);});
+    const names=o.ALL.map(x=>(typeof x==='string'?x:x.name));
+    if(o.isOwner&&PP[o.pair]){                  // T-267i163：负责人全选 → 同步从参与人移除
+      const q=PP[o.pair];
+      q.arr=q.arr.filter(x=>names.indexOf(x)<0);
+      ppSyncTags(o.pair);ppRefreshDrop(o.pair);
+    }
+    names.forEach(n=>{if(!o.arr.includes(n))o.arr.push(n);});
+    if(!o.isOwner&&PP[o.pair]){                 // T-267i163：参与人全选跳过负责人
+      const q=PP[o.pair];
+      o.arr=o.arr.filter(x=>q.arr.indexOf(x)<0);
+    }
   }
   ppSyncTags(containerId);
   o.inp.value='';
@@ -12508,7 +12532,8 @@ function ppAddTyped(containerId){
     o.inp.value='';
     return;
   }
-  // 2026-11-05：取消负责人/参与人互斥 —— 参与人侧录入撞负责人不再拦截
+  // T-267i163：参与人侧录入撞负责人 → 静默忽略（不提示、不加入）
+  if(!ppOwnerExclusive(containerId,v)){o.inp.value='';return;}
   if(!o.arr.includes(v))o.arr.push(v);
   o.inp.value='';
   ppSyncTags(containerId);

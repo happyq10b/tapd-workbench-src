@@ -883,6 +883,30 @@ def _member_group_ids(who: str, _cache: dict = None) -> set:
     return out
 
 
+# ==================== 负责人 / 参与人互斥（T-267i163，2026-12-05 用户口径） ====================
+# 规则：一个用户成为负责人后，**自动从参与人中除名**（后端静默执行，无提示）。
+# 组件为唯一实现：看板 / 板块 / 事项 / 子事项 的所有写入路径统一调用，
+# 保证不变量「owner ∩ participants = ∅」；分隔符：账号层 ','、姓名层 ';'。
+_OWNER_PART_SPLIT = re.compile(r'[;；,]')
+
+
+def _excl_owner_from_parts(owner_val: str, parts_val: str, sep: str = ';') -> str:
+    """负责人从参与人中除名 → 清洗后的参与人字符串（保持原顺序、去重）。"""
+    owners = {x.strip() for x in _OWNER_PART_SPLIT.split(owner_val or '') if x.strip()}
+    if not owners:
+        return parts_val or ''
+    parts = [x.strip() for x in _OWNER_PART_SPLIT.split(parts_val or '') if x.strip()]
+    kept = [p for p in dict.fromkeys(parts) if p not in owners]
+    return sep.join(kept)
+
+
+def _excl_owner_pair(owner_val: str, parts_val: str, sep: str = ';'):
+    """双向互斥：返回 (去重后的负责人, 已剔除负责人的参与人)。owner 为空则 parts 原样。"""
+    owners = [x.strip() for x in _OWNER_PART_SPLIT.split(owner_val or '') if x.strip()]
+    owner_val = sep.join(dict.fromkeys(owners)) if owners else ''
+    return owner_val, _excl_owner_from_parts(owner_val, parts_val, sep)
+
+
 GROUP_SAME_REQUIRED_MSG = '板块负责人必须与看板负责人属于同一小组'
 DEPT_HEAD_CANNOT_OWN_COL_MSG = '部门长不能担任板块负责人，请改由本组组长或组员担任'
 
@@ -3721,6 +3745,8 @@ async def create_column(req: ColumnCreate, username: str = Depends(require_write
         _grp_err = _column_owner_reject_error(req.board_id, new_owner)
         if _grp_err:
             raise HTTPException(400, _grp_err)
+    # T-267i163：成为负责人自动从参与人除名（静默，不提示）
+    new_owner, parts = _excl_owner_pair(new_owner, parts, ',')
     new_cid = 'COL' + str(int(time.time() * 1000))
     # 新建板块的完成情况（2026-11-04 需求3）：创建者声明，默认「进行中」（#205n）
     new_completion = (req.completion or '').strip() or 'progressing'
@@ -3733,7 +3759,8 @@ async def create_column(req: ColumnCreate, username: str = Depends(require_write
     _due = _norm_due_date(req.due_date)
     if not _due:
         raise HTTPException(400, '截止时间为必填项')
-    _week = ';'.join([x.strip() for x in (req.week_no or '').split(';') if x.strip()]) or _weeks_between(_begin, _due)
+    # T-267i163b：周数统一走 _norm_weeks（兼容前端「、」分隔 + 去重升序），不再只拆 ';'
+    _week = _norm_weeks(req.week_no) or _weeks_between(_begin, _due)
     dbe('INSERT INTO board_columns (col_key, column_id, board_id, column_name, created_at, creator, nature, category, year, pinned, owner, participants, completion, description, due_date, begin_date, week_no)'
         ' VALUES (?,?,?,?,?,?,?,?,?,0,?,?,?,?,?,?,?)',
         (key, new_cid, req.board_id, name, created, username, req.nature, category, year, new_owner, parts, new_completion,
@@ -3805,6 +3832,7 @@ async def _update_column_locked(req: ColumnUpdate, username: str, request=None):
     # 原「架构负责人及以上」挡住了看板负责人 —— 与 /api/me 能力位同口径）。
     owner_val = (req.owner or '').strip()
     new_owner = None
+    _eff_owner = None            # T-267i163：本次请求生效后的负责人（供参与人清洗用）
     _removed_col_owner = []      # 范围剔除（2026-11-17）：池外负责人/参与人除名名单
     _removed_col_parts = []
     if owner_val:
@@ -3868,7 +3896,12 @@ async def _update_column_locked(req: ColumnUpdate, username: str, request=None):
                 _grp_err = _column_owner_reject_error(board_id, new_owner)
                 if _grp_err:
                     raise HTTPException(400, _grp_err)
-            dbe('UPDATE board_columns SET owner=? WHERE col_key=?', (new_owner, req.col_key))
+            # T-267i163：负责人变更 → 同步从参与人除名（静默执行，不提示）
+            _cur_parts = ((old['participants'] if old and 'participants' in old.keys() else '') or '')
+            new_owner, _cur_parts = _excl_owner_pair(new_owner, _cur_parts, ',')
+            dbe('UPDATE board_columns SET owner=?, participants=? WHERE col_key=?',
+                (new_owner, _cur_parts, req.col_key))
+            _eff_owner = new_owner
         if new_completion is not None:
             dbe('UPDATE board_columns SET completion=? WHERE col_key=?', (new_completion, req.col_key))
         # 板块参与人（2026-11-03）：None = 不改；传值 = 覆盖（空串 = 清空）
@@ -3884,6 +3917,10 @@ async def _update_column_locked(req: ColumnUpdate, username: str, request=None):
             _kept_parts, _rm = _filter_acl_accounts(_parts_norm.split(','), _allowed_col2)
             _removed_col_parts += _rm
             _parts_norm = ','.join(_kept_parts)
+            # T-267i163：参与人不得包含当前负责人（静默除名）——
+            # 本次请求可能刚改过负责人 → 用 _eff_owner（未改则用库里原值）
+            _cur_ow = _eff_owner if _eff_owner is not None else ((old['owner'] if old else '') or '')
+            _parts_norm = _excl_owner_from_parts(_cur_ow, _parts_norm, ',')
             dbe('UPDATE board_columns SET participants=? WHERE col_key=?',
                 (_parts_norm, req.col_key))
         # T-267i141：开始/截止必填（不传则沿用原值，原值也空 → 400）；周数自动回填
@@ -3921,9 +3958,11 @@ async def _update_column_locked(req: ColumnUpdate, username: str, request=None):
         new_cid = 'COL' + str(int(time.time() * 1000))
         parts = _norm_acl_participants(req.participants) if req.participants else ''
         # #205t（2026-11-18）：首次登记同样落 #205n 默认「进行中」（表默认是 'open'）
+        # T-267i163：负责人自动从参与人除名（静默）
+        new_owner, parts = _excl_owner_pair(new_owner or '', parts, ',')
         dbe('INSERT INTO board_columns (col_key, column_id, board_id, column_name, created_at, creator, nature, category, year, pinned, owner, participants, description, completion)'
             ' VALUES (?,?,?,?,?,?,?,?,?,0,?,?,?,?)',
-            (new_key, new_cid, board_id, name, created, username, nature, category, year, new_owner or '', parts,
+            (new_key, new_cid, board_id, name, created, username, nature, category, year, new_owner, parts,
              (req.description or '').strip(), 'progressing'))
     log_action('__column__', username, 'update', f'编辑板块 {name}')
     # 板块操作记录（2026-11-13）：创建 / 编辑都落 col_key 流水（板块浏览界面「操作记录」）
@@ -4329,6 +4368,17 @@ async def update_card(card_id: str, req: CardUpdate, username: str = Depends(req
                         assign_fields[_k] = ';'.join(_kept)
     except Exception:
         _removed_assign = []      # 池计算异常不阻断保存（fail-open，与可见性口径分离）
+    # T-267i163：负责人自动从参与人除名（静默，无提示）；owner/cc 双向互斥。
+    # 只写有变化的一侧（改 cc 时若 owner 未变不重复写 owner）。
+    if assign_fields:
+        _cur_ow = (cur[0]['owner'] or '')
+        _cur_cc = (cur[0]['cc'] or '')
+        _ow2, _cc2 = _excl_owner_pair(assign_fields.get('owner', _cur_ow),
+                                      assign_fields.get('cc', _cur_cc), ';')
+        if 'owner' in assign_fields or _ow2 != _cur_ow:
+            assign_fields['owner'] = _ow2
+        if 'cc' in assign_fields or _cc2 != _cur_cc:
+            assign_fields['cc'] = _cc2
     fields.update(assign_fields)
     check_board_access(cur[0]['board_id'], username)
     # 板块级校验：账号被限定了某看板的板块白名单时，不得把事项移入不可见的板块
@@ -4501,6 +4551,11 @@ async def create_card(req: CardCreate, username: str = Depends(require_writer), 
                         _flds[_k] = ';'.join(_kept)
     except Exception:
         _removed_create = []      # 池计算异常不阻断创建（fail-open）
+    # T-267i163：负责人自动从参与人除名（静默，无提示）
+    if _flds.get('owner') or _flds.get('cc'):
+        _o, _c = _excl_owner_pair(_flds.get('owner') or '', _flds.get('cc') or '', ';')
+        _flds['owner'], _flds['cc'] = _o, _c
+        req.fields = _flds
     vals.update(req.fields)
     # #205n（2026-11-18）：创建未指定状态 → 默认「进行中」（前端 NEW_CARD_STATUS
     # 已同默认；此处兜底 API 直调/绕过前端场景，保证无 status 落库不再为空）
@@ -5091,6 +5146,8 @@ async def copy_column(req: CopyColumnReq, username: str = Depends(require_writer
     if _copy_owner and _column_owner_reject_error(req.board_id, _copy_owner):
         _grp_removed.append(_copy_owner)
         _copy_owner = ''
+    # T-267i163：副本同样保证负责人不在参与人中（静默）
+    _copy_owner, _copy_parts = _excl_owner_pair(_copy_owner, src.get('participants') or '', ',')
     # ⚠️ 事务原子性：板块行与连带的事项/勾选在同一事务内，任一步失败整体回滚
     #（不会留下「空板块副本」）—— 因此这里用 conn.execute 而不是 dbe（dbe 逐句提交）
     conn = get_conn()
@@ -5102,7 +5159,7 @@ async def copy_column(req: CopyColumnReq, username: str = Depends(require_writer
             ' description, due_date, overdue_days)'
             ' VALUES (?,?,?,?,?,?,?,?,?,0,?,?,?,?,?,?,?)',
             (key, new_cid, req.board_id, name, created, username, nature, category, year, src['col_key'],
-             _src_completion, _copy_owner, src.get('participants') or '',
+             _src_completion, _copy_owner, _copy_parts,
              src.get('description') or '', src.get('due_date') or '', src.get('overdue_days')))
         # #205ab-cis（用户反馈「板块的待办和截止时间没有一并复制」）：板块行补随附
         # description（板块说明）/ due_date（截止时间/倒计时）/ overdue_days（逾期结算，T-191j）
@@ -5298,6 +5355,7 @@ def _deep_copy_board_content(src_board_id, new_board_id, new_board_name, usernam
         if _co and _column_owner_reject_error(new_board_id, _co):
             _grp_removed.append(_co)
             _co = ''
+        _co, _cparts = _excl_owner_pair(_co, c.get('participants') or '', ',')   # T-267i163
         conn.execute(
             'INSERT INTO board_columns (col_key, column_id, board_id, column_name, created_at,'
             ' creator, nature, category, pinned, year, copy_from, owner, participants, completion,'
@@ -5305,7 +5363,7 @@ def _deep_copy_board_content(src_board_id, new_board_id, new_board_name, usernam
             ' VALUES (?,?,?,?,?,?,?,0,?,?,?,?,?,?,?,?,?)',
             (new_key, new_cid, new_board_id, c['column_name'], c['created_at'],
              username, c['nature'], c['category'], c['year'], c['col_key'],
-             _co, c.get('participants') or '',
+             _co, _cparts,
              (c.get('completion') or '').strip() or 'progressing',
              c.get('description') or '', c.get('due_date') or '', c.get('overdue_days')))
         col_id_map[c['column_id']] = new_cid
@@ -5364,6 +5422,8 @@ def _deep_copy_board_content(src_board_id, new_board_id, new_board_name, usernam
         }
         for f in CARD_COPY_FIELDS:
             vals[f] = c.get(f) or ''
+        # T-267i163：副本同样保证负责人不在参与人中（静默）
+        vals['owner'], vals['cc'] = _excl_owner_pair(vals.get('owner') or '', vals.get('cc') or '', ';')
         cols = list(vals.keys())
         marks = ','.join('?' * len(cols))
         conn.execute('INSERT INTO cards (%s) VALUES (%s)' % (','.join(cols), marks),
@@ -9809,10 +9869,11 @@ async def set_board_acl(board_id: str, req: AclReq, username: str = Depends(requ
         owner = ''
     # 2026-11-04 恢复：参与人字段重新启用（人员选择层级约束 —— 板块的选人池
     # 来自所属看板的负责人与参与人），不再随负责人保存清空。
-    # 2026-11-05 用户修订：**取消负责人/参与人互斥** —— 负责人可同为参与人，
-    # 设负责人不再从参与人中移除（判定内核 owner 优先，取高等级，天然兼容）。
+    # T-267i163（2026-12-05 用户口径，取代 2026-11-05 的「可同为参与人」）：
+    # 负责人自动从参与人除名（静默执行，无提示）；组件 _excl_owner_pair 统一实现。
     _row = dbq('SELECT participants FROM boards WHERE board_id=?', (bid,))
     parts = ((_row[0]['participants'] if _row else '') or '')
+    owner, parts = _excl_owner_pair(owner, parts, ',')
     dbe('UPDATE boards SET owner=?, participants=? WHERE board_id=?', (owner, parts, bid))
     audit_log(username, client_ip(request), 'board_acl', f'看板 {bid}',
               f'设置看板负责人：{owner or "(无)"}'
@@ -9846,7 +9907,9 @@ async def set_board_participants(board_id: str, req: AclReq, username: str = Dep
     if _pool is not None:
         _kept, _removed_parts = _filter_acl_accounts(parts.split(','), _pool)
         parts = ','.join(_kept)
-    # 2026-11-05 用户修订：取消负责人/参与人互斥 —— 参与人名单不再剔除当前负责人。
+    # T-267i163：参与人名单自动剔除当前负责人（负责人已在负责人一栏，静默）
+    _bow = dbq('SELECT owner FROM boards WHERE board_id=?', (bid,))
+    parts = _excl_owner_from_parts((_bow[0]['owner'] if _bow else '') or '', parts, ',')
     dbe('UPDATE boards SET participants=? WHERE board_id=?', (parts, bid))
     audit_log(username, client_ip(request), 'board_participants', f'看板 {bid}',
               f'设置看板参与人：{parts or "(无)"}'
@@ -9919,6 +9982,9 @@ async def set_column_participants(col_key: str, req: AclReq, username: str = Dep
     _allowed = _column_allowed_accounts(row[0]['board_id'], username)
     _kept, _removed_parts = _filter_acl_accounts(parts.split(','), _allowed)
     parts = ','.join(_kept)
+    # T-267i163：板块参与人自动剔除当前负责人（静默）
+    _cow = dbq('SELECT owner FROM board_columns WHERE col_key=?', (key,))
+    parts = _excl_owner_from_parts((_cow[0]['owner'] if _cow else '') or '', parts, ',')
     dbe('UPDATE board_columns SET participants=? WHERE col_key=?', (parts, key))
     audit_log(username, client_ip(request), 'column_participants', f'板块 {key}',
               f'设置板块参与人：{parts or "(无)"}'
@@ -9973,6 +10039,9 @@ async def set_card_participants(card_id: str, req: AclReq, username: str = Depen
     else:
         _kept_cc, _removed_cc = _vals, []
     parts = ';'.join(_kept_cc)
+    # T-267i163：参与人自动剔除当前负责人（静默，无提示）
+    _cow = dbq('SELECT owner FROM cards WHERE card_id=? AND deleted=0', (card_id,))
+    parts = _excl_owner_from_parts((_cow[0]['owner'] if _cow else '') or '', parts, ';')
     dbe('UPDATE cards SET cc=? WHERE card_id=? AND deleted=0', (parts, card_id))
     audit_log(username, client_ip(request), 'card_participants', f'事项 {card_id}',
               f'设置事项参与人：{parts or "(无)"}'
@@ -10015,9 +10084,10 @@ async def set_column_acl(col_key: str, req: AclReq, username: str = Depends(requ
     if owner and _allowed is not None and owner not in _allowed:
         _removed_owner = [owner]
         owner = ''
-    # 2026-11-05 用户修订：取消负责人/参与人互斥 —— 设板块负责人不再清空参与人。
+    # T-267i163：设板块负责人自动从参与人除名（静默，无提示）
     _row = dbq('SELECT participants FROM board_columns WHERE col_key=?', (key,))
     _parts = ((_row[0]['participants'] if _row else '') or '')
+    owner, _parts = _excl_owner_pair(owner, _parts, ',')
     dbe('UPDATE board_columns SET owner=?, participants=? WHERE col_key=?', (owner, _parts, key))
     audit_log(username, client_ip(request), 'column_acl', f'板块 {key}',
               f'设置板块负责人：{owner or "(无)"}'
