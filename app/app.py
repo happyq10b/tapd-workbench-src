@@ -438,19 +438,21 @@ def _node_bound_boards(node: dict, owned=None, wg_by_id=None) -> set:
     这里改为按节点类型派生，与「看板管理 · 归属部门」保持同一真相。
     """
     ntype = node.get('node_type')
+    # T-267i155：封存看板不参与任何「节点绑定」口径（显示 / 候选池 / 权限范围）
+    _arch = _archived_board_ids()
     if ntype == 'center':
-        return _all_board_ids()
+        return _all_board_ids() - _arch
     if ntype == 'dept':
         owned = owned if owned is not None else _dept_owned_boards()
-        return set(owned.get(node['id'], set()))
+        return set(owned.get(node['id'], set())) - _arch
     # 小组节点：读工作组的工绑定
     if wg_by_id is None:
         wg_by_id = {r['id']: dict(r) for r in dbq('SELECT id, boards FROM workgroups')}
     wg = wg_by_id.get(node.get('wg_id') or 0)
     raw = (wg['boards'] or '').strip() if wg else ''
     if raw == '*':
-        return _all_board_ids()
-    return {x for x in raw.split(',') if x} if raw else set()
+        return _all_board_ids() - _arch
+    return ({x for x in raw.split(',') if x} - _arch) if raw else set()
 
 
 def _node_arch_boards(node: dict, owned=None, wg_by_id=None, nmap=None) -> set:
@@ -490,7 +492,8 @@ def _node_arch_boards(node: dict, owned=None, wg_by_id=None, nmap=None) -> set:
             out |= _all_board_ids()
         elif raw:
             out |= {x for x in raw.split(',') if x}
-    return out
+    # T-267i155：封存看板不进「架构下所有看板」（绑定池 / 架构树显示）
+    return out - _archived_board_ids()
 
 
 def _leader_scope_boards(username: str) -> set:
@@ -1458,6 +1461,26 @@ def _archived_board_ids():
         return {r['board_id'] for r in dbq('SELECT board_id FROM boards WHERE archived=1')}
     except Exception:
         return set()   # 库尚未迁移（无 archived 列）时按「无封存」处理
+
+
+def _unbind_board_from_workgroups(bid: str) -> int:
+    """T-267i155：把看板从所有工作组挂靠关系（workgroups.boards）中移除。
+
+    封存看板 = 不再属于任何架构节点的挂靠范围（与「删除架构 → 看板封存 + 解绑」
+    同一语义，用户 2026-12-04 反馈：封存后架构管理仍显示「看板：xxx」）。
+    返回被解绑的工作组数量；'*'（顶层全量）表示全部看板，不是具体挂靠，不动。
+    """
+    n = 0
+    for r in dbq('SELECT id, boards FROM workgroups'):
+        raw = (r['boards'] or '').strip()
+        if not raw or raw == '*':
+            continue
+        items = [x for x in raw.split(',') if x]
+        kept = [x for x in items if x != bid]
+        if len(kept) != len(items):
+            dbe('UPDATE workgroups SET boards=? WHERE id=?', (','.join(kept), r['id']))
+            n += 1
+    return n
 
 
 def _orphan_ctx():
@@ -4686,19 +4709,23 @@ async def archive_board(board_id: str, req: BoardArchiveReq,
     if (row['archived'] or 0) == to_arch:
         return {'ok': True, 'board_id': board_id, 'archived': to_arch, 'noop': True}
     # #205ad-bis-3：封存写入时间与操作人（元数据）；启用清空（历史查审计日志）
+    _unbound = 0
     if to_arch:
         dbe('UPDATE boards SET archived=1, archived_at=?, archived_by=? WHERE board_id=?',
             (time.strftime('%Y-%m-%d %H:%M:%S'), username, board_id))
+        # T-267i155：封存即解除架构挂靠（架构管理不再显示「看板：xxx」；
+        # 启用后需在架构管理里重新勾选绑定）
+        _unbound = _unbind_board_from_workgroups(board_id)
     else:
         dbe('UPDATE boards SET archived=0, archived_at=NULL, archived_by=NULL WHERE board_id=?',
             (board_id,))
     verb = '封存' if to_arch else '启用'
     log_action(board_id, username, verb, f'{verb}看板：{row["board_name"]}')
     audit_log(username, client_ip(request), 'board_archive', f'看板 {board_id}',
-              f'{verb}看板「{row["board_name"]}」（{"对外隐藏" if to_arch else "恢复对外展示"}）', 'success')
+              f'{verb}看板「{row["board_name"]}」（{"对外隐藏，解除架构挂靠 %d 处" % _unbound if to_arch else "恢复对外展示"}）', 'success')
     await ws_mgr.broadcast({'type': 'card_update', 'card_id': '*', 'by': username})
     return {'ok': True, 'board_id': board_id, 'board_name': row['board_name'],
-            'archived': to_arch}
+            'archived': to_arch, 'unbound': _unbound}
 
 
 # ---------------- API：复制（看板 / 板块 / 主事项 / 子事项） ----------------
@@ -6524,9 +6551,14 @@ def del_team(mid: int, username: str = Depends(require_admin), request: Request 
 def _wg_rows():
     rows = [dict(r) for r in dbq('SELECT id, name, parent_id, leader, function, boards FROM workgroups ORDER BY id')]
     # 最顶层（财务中心）：板块强制锁定为全部看板
+    # T-267i155：封存看板不再出现在挂靠关系里（显示 / 编辑保存均按新口径落库）
+    _arch = _archived_board_ids()
     for r in rows:
         if r['parent_id'] == 0:
             r['boards'] = '*'
+        elif r['boards']:
+            r['boards'] = ','.join(x for x in (r['boards'] or '').split(',')
+                                   if x and x not in _arch)
     return rows
 
 def _wg_tree(rows):
@@ -6679,6 +6711,13 @@ def get_workgroups(username: str = Depends(require_auth)):
         all_boards = all_boards + [{'board_id': b, 'board_name': _name_of.get(b, b),
                                     'creator': '', 'archived_at': '', 'archived_by': ''}
                                    for b in sorted(_bound_ids - _known_ids)]
+    # T-267i155：封存看板不进绑定勾选池 / 名称映射 —— 封存即视为与架构解除挂靠，
+    # 架构管理不再展示、也无法再次勾选（启用后需重新绑定）。
+    _arch = _archived_board_ids()
+    if _arch:
+        all_boards = [b for b in all_boards if b['board_id'] not in _arch]
+        if bindable_ids is not None:
+            bindable_ids = [b for b in bindable_ids if b not in _arch]
     return {'groups': _wg_tree(_wg_rows()), 'all_boards': all_boards,
             'bindable_board_ids': bindable_ids, 'binding_scope': binding_scope}
 

@@ -17302,7 +17302,9 @@ async function bcArchive(bid,toArch){
     const r=await api('/api/boards/'+encodeURIComponent(bid)+'/archive',
       {method:'POST',body:JSON.stringify({archived:!!toArch})});
     if(!r.ok)throw new Error(r.detail||r.message||(verb+'失败'));
-    toast(r.noop?(verb+'：该看板已是该状态，未变更'):(verb+'成功'));
+    /* T-267i155：封存会同时解除架构挂靠（workgroups.boards）—— 结果里说明，避免用户疑问 */
+    toast(r.noop?(verb+'：该看板已是该状态，未变更')
+      :(verb+'成功'+(r.unbound?('，已解除 '+r.unbound+' 处架构挂靠关系'):'')));
     ME=await api('/api/me');                    // boards 集合已变（封存的看板被移出普通视图）
     if(toArch&&curBoard===bid){                 // 封存的是当前打开的看板 → 兜底切走
       if(ME.boards&&ME.boards.length)pickBoard(ME.boards[0].board_id);
