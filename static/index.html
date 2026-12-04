@@ -1957,7 +1957,7 @@ body{
 .combo-opt:hover{background:rgba(0,45,116,.07);color:var(--primary)}
 .combo-empty{padding:8px 10px;color:var(--text3);font-size:12px}
 /* 组织架构：节点行（可点击选中查看岗位）+ 任职人员 chip */
-.org-node-row{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--border);cursor:pointer;transition:background .12s;background:#fff}
+.org-node-row{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--border);cursor:pointer;transition:background .12s;background:#fff}\n.org-brd{font-size:12px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;padding-left:8px}\n.org-brd.open{white-space:normal;overflow:visible;text-overflow:clip}\n.org-brd-more{color:var(--primary);cursor:pointer;font-size:11.5px;white-space:nowrap}\n.org-brd-more:hover{text-decoration:underline}
 .org-node-row.root{background:#fafafa}
 .org-node-row:hover{background:#f5f8fc}
 .org-node-row.sel{background:#f0f7ff!important;box-shadow:inset 2px 0 0 var(--primary)}
@@ -15025,6 +15025,26 @@ function boardNames(boards){
   if(boards==='*') return '全部看板';
   return boards.split(',').map(b=>{const x=WG_BOARDS.find(y=>y.board_id===b);return x?x.board_name:b}).join('、');
 }
+/* T-267i116（用户 2026-12-04）：架构树行右侧展示的是**看板**（boards.board_name），
+   不是板块 —— 文案统一为「看板：」；且**最多显示 2 个**，其余用「…」折叠，
+   点击展开/收起（展开态存全局 Set，重渲染后仍保持）。 */
+var ORG_BRD_OPEN = new Set();
+function orgBrdToggle(id){
+  if(ORG_BRD_OPEN.has(id)) ORG_BRD_OPEN.delete(id); else ORG_BRD_OPEN.add(id);
+  if(typeof openWgModal==='function') openWgModal();     /* 重渲染树（数据不动，展开态在 Set 里） */
+}
+function _orgBrdHtml(n){
+  if(n.node_type==='center') return '🔒 全部看板（中心）';
+  const isDept=(n.node_type==='dept');
+  const ids=isDept?((n.owned_boards||[]).join(',')):(n.wg_boards||'');
+  if(!ids) return isDept?'未归属看板（看板管理中指定）':'未绑定看板';
+  const names=String(boardNames(ids)||'').split('、').filter(Boolean);
+  const open=ORG_BRD_OPEN.has(n.id);
+  const more='<span class="org-brd-more" onclick="event.stopPropagation();orgBrdToggle('+n.id+')" title="'
+    +(open?'收起':'展开全部 '+names.length+' 个看板')+'">'+(open?' 收起':'…')+'</span>';
+  if(!open && names.length>2) return '看板：'+esc(names.slice(0,2).join('、'))+more;
+  return '看板：'+esc(names.join('、'))+(names.length>2?more:'');
+}
 function rebuildWgParentOptions(exceptId, selected, allowTop){
   const sel=document.getElementById('g_new_parent');
   if(!sel)return;
@@ -15313,7 +15333,7 @@ function renderWgList(){
       ${_olockHtml}
       <span style="color:var(--text2);font-size:11.5px;width:66px;flex-shrink:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${(()=>{const l=leaderOf(n);return l?esc(l):'<span style="color:var(--text3)">未任命</span>'})()}</span>
       <span style="font-size:11.5px;color:var(--text3);flex-shrink:0;min-width:44px;text-align:right" title="任职人数（一人多岗只计一次）">${apptCount(n)} 人</span>
-      <span style="color:${(n.node_type==='dept'||n.node_type==='center')?(n.owned_boards&&n.owned_boards.length?'var(--primary)':'var(--text3)'):(n.wg_boards?'var(--primary)':'var(--text3)')};font-size:12px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;padding-left:8px">${n.node_type==='center'?'🔒 全部看板（中心）':(n.node_type==='dept'?((n.owned_boards&&n.owned_boards.length)?('板块：'+boardNames(n.owned_boards.join(','))):'未归属看板（看板管理中指定）'):(n.wg_boards?('板块：'+boardNames(n.wg_boards)):'未绑定板块'))}</span>
+      <span class="org-brd${ORG_BRD_OPEN.has(n.id)?' open':''}" style="color:${(n.node_type==='dept'||n.node_type==='center')?(n.owned_boards&&n.owned_boards.length?'var(--primary)':'var(--text3)'):(n.wg_boards?'var(--primary)':'var(--text3)')}">${_orgBrdHtml(n)}</span>
       <span style="flex-shrink:0" onclick="event.stopPropagation()">
         ${(canEdit&&sib)?(()=>{const si=sib.findIndex(x=>x.id===n.id);const up=si>0,down=si>=0&&si<sib.length-1;
           return `<button class="icon-btn" onclick="event.stopPropagation();orgMoveNode(${n.id},'up')" title="上移（同级交换，不跨层级）"${up?'':' disabled style="opacity:.4"'}>↑</button>`
