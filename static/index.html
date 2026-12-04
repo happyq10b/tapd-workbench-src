@@ -1771,13 +1771,8 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
    行末「…」截断；人数少时仍与前后字段同行，不破坏原排版。
    #205j-bis（用户反馈）：点击「…」展开全部名单（.open 取消截断换行显示），
    再点收起；悬停提示仅在真正截断时出现（metaClampTitles 按溢出判定写入）。 */
-.detail-meta .m1l{display:inline-block;max-width:100%;vertical-align:bottom;
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;
-  color:var(--text);font-weight:500}
-.detail-meta .m1l.open{overflow:visible}
-.detail-meta .m1l-more{color:#d46b08;font-weight:600;cursor:pointer;padding:0 2px;border-radius:3px;margin-left:2px}
-.detail-meta .m1l-more:hover{background:#fff7e6;text-decoration:underline}
-.detail-meta .m1l.open{white-space:normal;text-overflow:clip}
+.detail-meta .wxc{color:var(--text);font-weight:500}   /* T-267i133：名单走标准组件 */
+.detail-meta .wxc.open{white-space:normal;text-overflow:clip}
 .parent-box{border:1px solid var(--border);border-radius:6px;padding:8px 10px;background:var(--bg);
   font-size:12.5px;color:var(--text2);line-height:1.8;word-break:break-all}
 .parent-box .pv{color:var(--text);font-weight:600}
@@ -1966,6 +1961,12 @@ body{
 .org-brd.open{white-space:normal;overflow:visible;text-overflow:clip}
 .org-brd-more{color:#d46b08;cursor:pointer;font-size:11.5px;font-weight:600;white-space:nowrap;padding:0 2px;border-radius:3px}
 .org-brd-more:hover{background:#fff7e6;text-decoration:underline}
+/* T-267i133：标准收展组件（视觉与 .org-brd / .m1l 一致） */
+.wxc{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap;cursor:pointer;vertical-align:bottom}
+.wxc.open{white-space:normal;overflow:visible;text-overflow:clip}
+.wxc-more{color:#d46b08;font-weight:600;cursor:pointer;padding:0 2px;border-radius:3px;margin-left:2px}
+.wxc-more:hover{background:#fff7e6;text-decoration:underline}
 .org-brd-more:hover{text-decoration:underline}
 /* T-267i117：架构树行分列对齐 —— 除名称列（左）外全部右对齐且列宽固定，
    避免「有无删除按钮」「人数位数」把右边界顶得参差不齐。 */
@@ -11002,57 +11003,16 @@ async function openColumnEdit(d,fromDetail){
 // #205j-bis（2026-11-18）：预览元信息人员名单（.m1l）交互 ——
 //   · metaClampTitles：渲染后按「真溢出」给截断的名单写悬停提示（未截断不给提示）
 //   · toggleMetaNames：点击在「单行省略 ↔ 全部展开」间切换（.open 取消截断）
-var META_SEP='\u0001';
-/* T-267i132（用户 2026-12-04）：人员名单收展**与看板列统一** ——
-   放得下就整段显示；放不下则按实际宽度截断并给可点的橙色「…」，展开后显示「收起」。
-   原实现只有 CSS 单行省略（省略号是裁切出来的、不可点，展开后也没有「收起」入口）。 */
-function _metaMore(el,label){
-  var sp=document.createElement('span');
-  sp.className='m1l-more';
-  sp.textContent=label;
-  sp.title=(label==='…')?'展开全部':'收起';
-  sp.onclick=function(ev){ev.stopPropagation();toggleMetaNames(el);};
-  return sp;
-}
-function metaNamesRender(el){
-  if(!el||!el.hasAttribute('data-mnames'))return;
-  var arr=String(el.getAttribute('data-mnames')||'').split(META_SEP).filter(Boolean);
-  if(!arr.length)return;
-  var open=el.classList.contains('open');
-  if(open){
-    el.textContent=arr.join('、');
-    el.appendChild(_metaMore(el,'收起'));
-    return;
-  }
-  el.textContent=arr.join('、');
-  if(el.scrollWidth<=el.clientWidth+1)return;        /* 放得下 → 不省略、无「…」 */
-  var cs=getComputedStyle(el);
-  var avail=el.clientWidth-24;                        /* 给「…」留位 */
-  if(avail<30)return;
-  var size=parseFloat(cs.fontSize)||13, ff=cs.fontFamily;
-  var pick=0;
-  for(var k=arr.length-1;k>=1;k--){
-    if(_orgTextW(arr.slice(0,k).join('、'),size,ff)<=avail){pick=k;break;}
-  }
-  if(!pick)pick=1;
-  el.textContent=arr.slice(0,pick).join('、');
-  el.appendChild(_metaMore(el,'…'));
-}
+/* T-267i133：人员名单收展已统一到标准组件 WXC（见 WXC 定义），
+   这里只保留两个历史入口做代理，避免调用点全部改写。 */
 function metaClampTitles(id){
   const m=document.getElementById(id);
   if(!m)return;
-  m.querySelectorAll('.m1l').forEach(function(s){
-    s.classList.remove('open');
-    s.title='';
-    if(s.hasAttribute('data-mnames'))metaNamesRender(s);
-    else s.title=(s.scrollWidth>s.clientWidth+1)?'点击展开全部':'';
-  });
+  WXC.fit(m);
 }
 function toggleMetaNames(el){
   if(!el)return;
-  el.classList.toggle('open');
-  el.title='';
-  if(el.hasAttribute('data-mnames'))metaNamesRender(el);
+  if(el.hasAttribute('data-wxc-items'))WXC.toggle(el);
 }
 // 点击板块标题 → 浏览界面（元信息 + 描述 + 待办/评论模块 + 头部「✏️ 编辑」按钮）；
 // 浏览**不认锁**（与事项详情一致），进入编辑时才认领锁。
@@ -11094,7 +11054,7 @@ function renderColumnDetail(d){
   document.getElementById('cd_meta').innerHTML=
     `看板：<b>${esc(_detail_board_name(d.bid,d.board_name))}</b>　归属年份：<b>${esc(d.year?d.year+'年':'—')}</b>　性质：<b>${esc(d.nature||'日常')}</b>　类别：<b>${esc(d.category||'年度重点工作')}</b><br>`
     // T-191j 界面统一：完成情况不再在元信息里重复呈现 —— 由头部完成情况按钮统一承载（与事项状态同范式）
-    +`负责人：<b>${esc(ownerName||'—')}</b>　参与人：<span class="m1l" data-mnames="${esc(parts.join(META_SEP))}" onclick="toggleMetaNames(this)">${esc(parts.length?parts.join('、'):'—')}</span><br>`
+    +`负责人：<b>${esc(ownerName||'—')}</b>　参与人：<span class="wxc" data-wxc-items="${esc(parts.join(WXC.SEP))}" onclick="toggleMetaNames(this)">${esc(parts.length?parts.join('、'):'—')}</span><br>`
     // #205r（2026-11-18 用户需求3）：末行统一为「创建人、创建时间、开始时间、截止时间、倒计时」；
     // 板块无独立开始时间字段 → 以创建时间作为开始时间（与板块目录「开始」列同口径）
     +`创建人：<b>${esc(bcMemberName(d.creator)||d.creator||'—')}</b>　创建时间：<b>${esc((d.created||'').slice(0,10)||'—')}</b>　开始时间：<b>${esc((d.created||'').slice(0,10)||'—')}</b>　截止时间：<b>${esc(_due||'—')}</b>　倒计时：${_cdHtml}`;
@@ -12533,13 +12493,13 @@ async function openDetail(id){
     // ⚠️ display:inline-flex（flex 块级化会让 <br> 多出一行空行——实测踩坑）
     `<span style="display:inline-flex;min-width:0;max-width:100%">`
       +`<span style="white-space:nowrap;flex-shrink:0">看板：<b>${esc(c.board_name)}</b>　${scopeLabel}：<b>${scopeVal}</b>　周数：</span>`
-      +`<span class="m1l" style="flex:0 1 auto;min-width:0" onclick="toggleMetaNames(this)"><b>${esc(String(c.week_no||'').split(';').join('、')||'—')}</b></span>`
+      +`<span class="wxc" style="flex:0 1 auto;min-width:0" data-wxc-items="${esc(String(c.week_no||'').split(';').join(WXC.SEP))}" onclick="toggleMetaNames(this)">${esc(String(c.week_no||'').split(';').join('、')||'—')}</span>`
     +`</span><br>`+
     // T-216-c（用户口径）：参与人与周数同策略 —— 前缀（创建人/负责人）固定，
     // 参与人值占剩余空间折叠/点击展开
     `<span style="display:inline-flex;min-width:0;max-width:100%">`
-      +`<span style="white-space:nowrap;flex-shrink:0">创建人：<b>${esc(bcMemberName(c.creator)||c.creator||'-')}</b>　负责人：<span class="m1l" data-mnames="${esc(c.owner||'')}" onclick="toggleMetaNames(this)">${esc(c.owner||'-')}</span>　参与人：</span>`
-      +`<span class="m1l" style="flex:0 1 auto;min-width:0" data-mnames="${esc(_dCc.join(META_SEP))}" onclick="toggleMetaNames(this)">${_dCc.length?esc(_dCc.join('、')):'-'}</span>`
+      +`<span style="white-space:nowrap;flex-shrink:0">创建人：<b>${esc(bcMemberName(c.creator)||c.creator||'-')}</b>　负责人：<span class="wxc" data-wxc-items="${esc(c.owner||'')}" onclick="toggleMetaNames(this)">${esc(c.owner||'-')}</span>　参与人：</span>`
+      +`<span class="wxc" style="flex:0 1 auto;min-width:0" data-wxc-items="${esc(_dCc.join(WXC.SEP))}" onclick="toggleMetaNames(this)">${_dCc.length?esc(_dCc.join('、')):'-'}</span>`
     +`</span><br>`+
     `创建时间：<b>${esc(fmtDate(c.created)||'-')}</b>　开始时间：<b>${esc(fmtDate(c.begin||c.created)||'-')}</b>　截止时间：<b>${esc(fmtDate(c.due)||'-')}</b>　完成时间：<b>${_dCompHtml}</b>`;
   metaClampTitles('d_meta');
@@ -15112,17 +15072,110 @@ function boardNames(boards){
 /* T-267i116（用户 2026-12-04）：架构树行右侧展示的是**看板**（boards.board_name），
    不是板块 —— 文案统一为「看板：」；且**最多显示 2 个**，其余用「…」折叠，
    点击展开/收起（展开态存全局 Set，重渲染后仍保持）。 */
-var ORG_BRD_OPEN = new Set();
+var ORG_BRD_OPEN = new Set();   /* T-267i133：展开态集合；WXC 内部直接引用它（本行在组件定义之前，不能反向赋值） */
 function orgBrdToggle(id){
-  if(ORG_BRD_OPEN.has(id)) ORG_BRD_OPEN.delete(id); else ORG_BRD_OPEN.add(id);
-  /* T-267i118：只重绘树，**不重新拉接口** —— 原调 openWgModal() 会异步重取数据，
-     连续点击时旧请求回包会把展开态顶回去（表现为「展开后收不起来」）。 */
+  /* T-267i133：统一由 WXC 处理（展开态仍落在 ORG_BRD_OPEN === WXC.open） */
+  WXC.setOpen(id, !ORG_BRD_OPEN.has(String(id)));
   if(typeof renderWgList==='function') renderWgList();
   if(typeof _orgBrdAutoFit==='function') _orgBrdAutoFit();
 }
 /* T-267i118：看板列宽度自适应 —— 溢出时**先降字号**（12→11.5→11→10.5→10），
    仍溢出才**减少展示数量**并以「…」收尾；完全放得下时不显示「…」。
    展开态（.org-brd-full / .org-brd.open）允许换行，不参与适配。 */
+/* ==========================================================================
+   标准收展组件 WXC（T-267i133，用户 2026-12-04：把看板那套做成标准组件）
+   --------------------------------------------------------------------------
+   唯一口径：**放得下就全显示；放不下才截断** —— 尾部给可点的橙色「…」，
+   点开显示全部并给「收起」，再点收回。
+   用法：
+     1) HTML：<span class="wxc" data-wxc-items="A\u0001B\u0001C"
+                     data-wxc-prefix="看板：" data-wxc-key="4">A、B、C</span>
+        · data-wxc-items  ：完整条目（\u0001 分隔）
+        · data-wxc-prefix ：前缀文字（如「看板：」）
+        · data-wxc-key    ：可选；带 key 时展开态存 WXC.open，重渲染后保持
+     2) 渲染后调用 WXC.fit(root) 自动适配
+   兼容：ORG_BRD_OPEN === WXC.open（历史调用点无需改）。
+   ========================================================================== */
+var WXC = (function () {
+  var SEP = '\u0001';
+  /* 直接复用全局 ORG_BRD_OPEN（它在组件之前定义），避免两套状态 */
+  var openSet = (typeof ORG_BRD_OPEN !== 'undefined' && ORG_BRD_OPEN) ? ORG_BRD_OPEN : new Set();
+  var measure = null;
+
+  function textW(text, size, ff) {
+    if (!measure) {
+      measure = document.createElement('span');
+      measure.style.cssText = 'position:absolute;left:-9999px;top:0;white-space:nowrap;visibility:hidden';
+      document.body.appendChild(measure);
+    }
+    measure.style.fontSize = (size || 12) + 'px';
+    measure.style.fontFamily = ff || 'inherit';
+    measure.textContent = text;
+    return measure.getBoundingClientRect().width;
+  }
+
+  function moreEl(el, label) {
+    var sp = document.createElement('span');
+    sp.className = 'wxc-more';
+    sp.textContent = label;
+    sp.title = label === '…' ? '展开全部' : '收起';
+    sp.onclick = function (ev) {
+      if (ev) ev.stopPropagation();
+      WXC.toggle(el);
+    };
+    return sp;
+  }
+
+  function build(el) {
+    if (!el || !el.hasAttribute('data-wxc-items')) return;
+    var items = String(el.getAttribute('data-wxc-items') || '').split(SEP).filter(Boolean);
+    if (!items.length) return;
+    var key = el.getAttribute('data-wxc-key') || '';
+    var prefix = el.getAttribute('data-wxc-prefix') || '';
+    var wantOpen = key ? openSet.has(key) : el.classList.contains('open');
+    el.classList.toggle('open', !!wantOpen);
+    el.textContent = prefix + items.join('、');
+    if (wantOpen) {
+      if (items.length > 1) el.appendChild(moreEl(el, '收起'));
+      return;
+    }
+    if (el.scrollWidth <= el.clientWidth + 1) return;
+    var cs = getComputedStyle(el);
+    var avail = el.clientWidth - 24;
+    if (avail < 30) return;
+    var size = parseFloat(cs.fontSize) || 13, ff = cs.fontFamily;
+    var pick = 0;
+    for (var k = items.length - 1; k >= 1; k--) {
+      if (textW(prefix + items.slice(0, k).join('、'), size, ff) <= avail) { pick = k; break; }
+    }
+    if (!pick) pick = 1;
+    el.textContent = prefix + items.slice(0, pick).join('、');
+    el.appendChild(moreEl(el, '…'));
+  }
+
+  function fit(root) {
+    (root || document).querySelectorAll('.wxc').forEach(function (el) { build(el); });
+  }
+
+  function toggle(el) {
+    if (!el) return;
+    var key = el.getAttribute('data-wxc-key') || '';
+    var on = !el.classList.contains('open');
+    el.classList.toggle('open', on);
+    if (key) { if (on) openSet.add(key); else openSet.delete(key); }
+    build(el);
+  }
+
+  function setOpen(key, on) {
+    var k = String(key);
+    if (on) openSet.add(k); else openSet.delete(k);
+    var el = document.querySelector('.wxc[data-wxc-key="' + k + '"]');
+    if (el) build(el);
+  }
+
+  return { SEP: SEP, open: openSet, fit: fit, build: build, toggle: toggle, setOpen: setOpen, textW: textW };
+})();
+
 var _ORG_MEASURE=null;
 /* 文本实际渲染宽度（离线测量）：span 是 inline 元素，scrollWidth 恒为 0，
    必须在挂到 body 的临时节点上量，否则适配逻辑永远判定「放得下」。 */
@@ -15138,45 +15191,8 @@ function _orgTextW(text,size,fontFamily){
   return _ORG_MEASURE.getBoundingClientRect().width;
 }
 function _orgBrdAutoFit(){
-  var box=document.getElementById('wgList');
-  if(!box)return;
-  [].slice.call(box.querySelectorAll('.org-brd-txt')).forEach(function(el){
-    var names=String(el.getAttribute('data-names')||'').split('').filter(Boolean);
-    if(!names.length)return;
-    var host=el.parentNode;
-    var moreEl=host?host.querySelector('.org-brd-more'):null;
-    var base=(host&&host.clientWidth?host.clientWidth:0)-12;
-    if(base<24)return;   /* T-267i130：过窄时不再整块放弃（原 40px 阈值会把 38px 的窄列直接跳过，文本全量溢出 → 只剩 CSS 灰色省略号） */
-    /* T-267i130：给「…」元素预留宽度 —— 原来只算文本，txt+more 一起超宽，
-       more 被容器裁掉（用户看到的灰色省略号是 CSS 文本截断，不可点）。 */
-    var moreReserve=22;
-    var ff=getComputedStyle(el).fontFamily;
-    /* 优先级（用户口径）：**先降字号**（全部名称仍显示），
-       最低字号仍放不下，才**减少数量**并以「…」收尾。 */
-    var sizes=[12,11.5,11,10.5,10];
-    var pick=null;
-    for(var k2=names.length;k2>=1&&!pick;k2--){
-      for(var si=0;si<sizes.length;si++){
-        var txt='看板：'+names.slice(0,k2).join('、');
-        var needMore=(k2<names.length);
-        var lim=base-(needMore?moreReserve:0);   /* T-267i124：省略号统一由 .org-brd-more 提供，避免出现两个「…」 */
-        if(_orgTextW(txt,sizes[si],ff)<=lim){
-          pick={txt:txt,size:sizes[si],full:k2===names.length};
-          break;
-        }
-      }
-    }
-    if(pick){
-      el.style.fontSize=pick.size+'px';
-      el.textContent=pick.txt;
-      /* 完全放得下 → 没有可展开的内容，隐藏「…」（避免单个看板也显示省略号） */
-      if(moreEl) moreEl.style.display=pick.full?'none':'';
-    }else{
-      el.style.fontSize='10px';
-      el.textContent='';   /* T-267i130：极窄时只保留可点的「…」，不写文本省略号 */
-      if(moreEl) moreEl.style.display='';
-    }
-  });
+  /* T-267i133：统一走标准组件 */
+  WXC.fit(document.getElementById('wgList')||document);
 }
 function _orgBrdHtml(n){
   if(n.node_type==='center') return '🔒 全部看板（中心）';
@@ -15184,14 +15200,11 @@ function _orgBrdHtml(n){
   const ids=isDept?((n.owned_boards||[]).join(',')):(n.wg_boards||'');
   if(!ids) return isDept?'未归属看板（看板管理中指定）':'未绑定看板';
   const names=String(boardNames(ids)||'').split('、').filter(Boolean);
-  const open=ORG_BRD_OPEN.has(n.id);
-  const more='<span class="org-brd-more" onclick="event.stopPropagation();orgBrdToggle('+n.id+')" title="'
-    +(open?'收起':'展开全部 '+names.length+' 个看板')+'">'+(open?' 收起':'…')+'</span>';
-  /* T-267i118：不再死守「至少 2 个」——折叠态先按**原字号全量**输出，
-     由 _orgBrdAutoFit() 按实际可用宽度**先降字号、再减少数量**后加「…」；
-     只有能完全放下时才不出现「…」。 */
-  if(open) return '看板：'+esc(names.join('、'))+more;
-  return '<span class="org-brd-txt" data-names="'+esc(names.join(''))+'">看板：'+esc(names.join('、'))+'</span>'+more;
+  if(!names.length) return '未绑定看板';
+  /* T-267i133：改用标准收展组件 WXC（放得下全显示 / 放不下给「…」/ 点开显示「收起」）。
+     展开态由 WXC.open（=== ORG_BRD_OPEN）按节点 id 保持，重渲染不丢。 */
+  return '<span class="wxc" data-wxc-items="'+esc(names.join(WXC.SEP))+'"'
+    +' data-wxc-prefix="看板：" data-wxc-key="'+n.id+'">看板：'+esc(names.join('、'))+'</span>';
 }
 function rebuildWgParentOptions(exceptId, selected, allowTop){
   const sel=document.getElementById('g_new_parent');
