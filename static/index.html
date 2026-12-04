@@ -15033,23 +15033,12 @@ function clearOrgSelection(){
 //   重复点击同一节点 = 取消编辑（回到新增/空闲态，行为与原有切换一致）。
 /* T-267i118（用户 2026-12-04）：行末【编辑】按钮 —— **长按**进入编辑模式，
    普通单击只做预览（选中节点、右侧只读查看），避免误触进入编辑态。 */
-var ORG_EDIT_TIMER=null, ORG_EDIT_FIRED=false;
-function orgEditPress(e,id){
-  if(e){e.stopPropagation();}
-  ORG_EDIT_FIRED=false;
-  if(ORG_EDIT_TIMER){clearTimeout(ORG_EDIT_TIMER);}
-  ORG_EDIT_TIMER=setTimeout(function(){
-    ORG_EDIT_TIMER=null;ORG_EDIT_FIRED=true;
-    if(typeof editWg==='function')editWg(id);
-  },550);
-}
-function orgEditRelease(){
-  if(ORG_EDIT_TIMER){clearTimeout(ORG_EDIT_TIMER);ORG_EDIT_TIMER=null;}
-}
 function orgEditClick(e,id){
+  /* T-267i126（用户 2026-12-04 最终口径）：点【编辑】按钮**立即进入编辑**。
+     此前实现为「长按 550ms 才进入、单击只预览」，用户实际点击后无反应（以为是坏了）。
+     行本身仍是预览（selectOrgNode → previewOrgNode），编辑入口只此一个按钮。 */
   if(e){e.stopPropagation();}
-  if(ORG_EDIT_FIRED){ORG_EDIT_FIRED=false;return;}   /* 长按已进入编辑 → 忽略随后的 click */
-  if(typeof selectOrgNode==='function')selectOrgNode(id);
+  if(typeof editWg==='function')editWg(id);
 }
 function selectOrgNode(nid){
   if(ORG_SELECTED===nid){clearOrgSelection();return;}
@@ -15464,7 +15453,7 @@ function renderWgList(){
           :'<span class="orgc-slot" style="width:26px"></span><span class="orgc-slot" style="width:26px"></span>'}
         <span class="orgc-slot" style="width:74px"><button class="icon-btn" onclick="addWgChild(${n.id})" title="${addTip}"${canAdd?'':' disabled'}>+ 子节点</button></span>
         ${(n.node_type!=='center'&&n.can_delete_node===true)?`<span class="orgc-slot" style="width:46px"><button class="icon-btn delete" onclick="removeWg(${n.id})" title="删除节点（分级权限：部门层仅超级管理员；小组层为超级管理员/管理员/所属部门负责人）">删除</button></span>`:'<span class="orgc-slot" style="width:46px"></span>'}
-        <span class="orgc-slot" style="width:46px"><button class="icon-btn org-edit-btn" onmousedown="orgEditPress(event,${n.id})" onmouseup="orgEditRelease()" onmouseleave="orgEditRelease()" ontouchstart="orgEditPress(event,${n.id})" ontouchend="orgEditRelease()" onclick="orgEditClick(event,${n.id})" title="长按进入编辑；单击仅预览">编辑</button></span>
+        <span class="orgc-slot" style="width:46px"><button class="icon-btn org-edit-btn" onclick="orgEditClick(event,${n.id})" title="进入编辑">编辑</button></span>
       </span>
     </div>
     ${(n.children&&!WG_COLLAPSED.has(n.id))?n.children.map(c=>row(c,dep+1,n.children)).join(''):''}
