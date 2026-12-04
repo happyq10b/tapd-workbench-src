@@ -17625,6 +17625,28 @@ function wkStBadge(st){
   return '<span class="wx-badge b'+m[1]+'"><i></i>'+m[0]+'</span>';
 }
 /* ---------- T-266 UI：组件层（确认对话框 / 行尾菜单 / 撤销 Toast / 骨架屏） ---------- */
+/* T-267i111：通用多按钮确认弹窗（保存/暂存/取消 这类三选一场景） */
+function wxDialogN(title,msg,buttons){
+  var m=document.createElement('div');m.className='wx-dialog-mask';
+  var bh=(buttons||[]).map(function(b,i){
+    return '<button class="wk-btn'+(b.cls?' '+b.cls:'')+'" data-i="'+i+'">'+wkEsc(b.text)+'</button>';
+  }).join('');
+  m.innerHTML='<div class="wx-dialog"><h3>'+wkEsc(title||'确认')+'</h3><p>'+wkEsc(msg||'')+'</p>'
+    +'<div class="wx-dialog-foot">'+bh+'</div></div>';
+  document.body.appendChild(m);
+  var close=function(){m.remove();document.removeEventListener('keydown',onKey);};
+  var onKey=function(e){if(e.key==='Escape')close();};
+  document.addEventListener('keydown',onKey);
+  m.addEventListener('click',function(e){if(e.target===m)close();});
+  [].slice.call(m.querySelectorAll('[data-i]')).forEach(function(el){
+    el.onclick=function(){
+      var b=buttons[parseInt(el.getAttribute('data-i'),10)];
+      if(!b)return;
+      close();
+      if(b.onClick)b.onClick();
+    };
+  });
+}
 function wxConfirm(title,msg,onOk,opts){
   opts=opts||{};
   var m=document.createElement('div');m.className='wx-dialog-mask';
@@ -19083,7 +19105,7 @@ function _wkRowCatPos(){
   });
   return out;
 }
-function wkSave(){
+function wkSave(onDone){   /* T-267i111：可选 onDone —— 保存成功后才执行（供「保存并退出」用） */
   _wkSyncEditing();                                            // T-267i84：先同步未失焦的编辑值
   var verr=_wkValidateRows();if(verr){wxAlert('必填项未填写',verr);return}
   var lerr=_wkCheckLen();if(lerr.length){wxAlert('内容超出长度上限，无法保存',lerr.join('\n'));return}   // T-267i84
@@ -19099,6 +19121,7 @@ function wkSave(){
                           extras:(document.getElementById('wkExtras')||{}).value||'',rows:WK.rows};
       wkTmpClear();                                  // 内容已落库 → 临时保存清除
       wkReload();
+      if(typeof onDone==='function')onDone();
     })
     .catch(function(e){toast(e.message||'保存失败')})
     .then(function(){sgFinish()});
@@ -19200,10 +19223,14 @@ function wkExitEdit(){
     WK.rows=[];WK.editRid=0;WK.editTitle='';WK.editStatus='';WK.baseline=null;wkHistReset();
     wkLoadPage();
   };
+  /* T-267i111（用户 2026-12-04）：有未保存改动时，退出必须给出**保存提示**，
+     而不是原来的「自动临时保存，确定退出？」（用户无法选择保存到哪里、也看不出发生了什么）。
+     三选一：取消（继续编辑）/ 暂存并退出（临时保存，重进可恢复）/ 保存并退出（真正落库）。 */
   if(_wkDirty()){
-    wxConfirm('退出编辑','当前内容未保存——退出前将自动临时保存（重新进入周报工作台时可恢复）。确定退出？',function(){
-      wkTmpSave();fin();
-    },{danger:true,okText:'退出'});
+    wxDialogN('退出编辑','当前内容尚未保存，退出前要保存吗？',[
+      {text:'取消'},{text:'暂存并退出',onClick:function(){wkTmpSave();fin();}},
+      {text:'保存并退出',cls:'p',onClick:function(){wkSave(function(){fin();});}}
+    ]);
     return;
   }
   fin();
