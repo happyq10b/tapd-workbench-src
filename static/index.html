@@ -19049,6 +19049,8 @@ function _wkValidateRows(){
     var miss=[];
     if(!b)miss.push('主要事项（板块）');
     if(!pg)miss.push('完成情况');
+    /* T-267i106（用户 2026-12-04）：事项链接也是必填项 */
+    if(!String(r.src_card||'').trim())miss.push('事项链接');
     if(miss.length)errs.push('「'+poses[i].cat+'」第 '+poses[i].pos+' 行：'+miss.join('、')+' 未填');
   }
   if(!eff)return '请至少填写一行周报内容（主要事项（板块） / 完成情况）';

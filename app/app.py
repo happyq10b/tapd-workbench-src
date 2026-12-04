@@ -11884,7 +11884,9 @@ def _wk_validate_content(content):
         cat = (str(r.get('category') or '').strip()) or '未分类'
         cat_seq[cat] = cat_seq.get(cat, 0) + 1
         pos = cat_seq[cat]
-        miss = [n for kk, n in (('board', '主要事项（板块）'), ('progress', '完成情况'))
+        # T-267i106（用户 2026-12-04）：**事项链接**也是必填项
+        miss = [n for kk, n in (('board', '主要事项（板块）'), ('progress', '完成情况'),
+                                ('src_card', '事项链接'))
                 if not str(r.get(kk, '') or '').strip()]
         if miss:
             errs.append('「%s」第 %d 行：%s 未填' % (cat, pos, '、'.join(miss)))
