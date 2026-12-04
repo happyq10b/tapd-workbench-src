@@ -10764,14 +10764,22 @@ function colPickPool(boardId,sameGroupOnly){
   const departedAcc=new Set(BC_ACL_MEMBERS.filter(function(x){return x.status==='departed'}).map(function(x){return x.account}));
   let pairs=accs.filter(Boolean).filter(function(a){return !departedAcc.has(a);}).map(function(a){
     const m=BC_ACL_MEMBERS.filter(function(x){return x.account===a})[0];
-    return {label:(m?m.label:a),ids:(m&&m.groupIds)||[],deptHead:!!(m&&m.isDeptHead)};
+    return {label:(m?m.label:a),ids:(m&&m.groupIds)||[],deptHead:!!(m&&m.isDeptHead),scope:(m&&m.deptHeadScope)||[]};
   }).filter(function(x){return !!x.label});
   /* T-267i154：板块负责人须与看板负责人**同一小组**（与后端 _column_owner_group_error 同口径：
      任一方无小组归属 → 放行；仅双方可判定且无交集才从候选剔除）。
      sameGroupOnly=true 仅用于「板块负责人」选择器；板块参与人不受此限。
      T-267i159：部门长不可担任板块负责人（后端硬校验，前端同口径不收进候选）。 */
   if(sameGroupOnly){
-    pairs=pairs.filter(function(x){return !x.deptHead;});
+    /* T-267i159b：部门长仅不能担任**自己管辖架构下看板**的板块负责人 ——
+       看板归属节点（ME.boards.dept_node_id）落入该部门长管辖范围才剔除；
+       跨部门看板 / 看板未配置归属 → 放行（与后端 _column_owner_dept_error 同口径）。 */
+    const _bd=(b&&b.dept_node_id)||0;
+    pairs=pairs.filter(function(x){
+      if(!x.deptHead)return true;
+      if(!_bd)return true;
+      return (x.scope||[]).indexOf(_bd)<0;
+    });
     const bm=BC_ACL_MEMBERS.filter(function(x){return x.account===(b.owner||'')})[0];
     const bg=(bm&&bm.groupIds)||[];
     if(bg.length){
@@ -17611,7 +17619,8 @@ async function bcLoadAclMembers(){
                 status:m.status||'',         // T-013c：离岗标记（label 映射保留完整，选人池过滤）
                 depts:m.departments||[],     // #165 部门（数组）：看板选人部门约束用
                 groupIds:m.group_ids||[],    // T-267i154 小组归属（板块负责人同组过滤用，与后端同源）
-                isDeptHead:!!m.is_dept_head}; // T-267i159 部门长不可担任板块负责人（参与人不受限）
+                isDeptHead:!!m.is_dept_head,    // T-267i159 部门长（见 deptHeadScope：仅自己架构下的看板受限）
+                deptHeadScope:m.dept_head_scope||[]}; // 部门长管辖节点（含后代），用于按看板归属判断
       }).filter(function(x){return x});
       BC_ACL_LOADED=true;
     }catch(e){ BC_ACL_MEMBERS=[]; }

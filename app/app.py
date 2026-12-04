@@ -908,27 +908,47 @@ def _excl_owner_pair(owner_val: str, parts_val: str, sep: str = ';'):
 
 
 GROUP_SAME_REQUIRED_MSG = '板块负责人必须与看板负责人属于同一小组'
-DEPT_HEAD_CANNOT_OWN_COL_MSG = '部门长不能担任板块负责人，请改由本组组长或组员担任'
+DEPT_HEAD_CANNOT_OWN_COL_MSG = '部门长不能担任自己管辖架构下看板下的板块负责人，请改由本组组长或组员担任'
 
 
-def _column_owner_dept_error(col_owner: str) -> str:
-    """部门长不能担任板块负责人（T-267i159，2026-12-04 用户口径）。
+def _dept_head_scope_nodes(account: str) -> set:
+    """账号作为部门长的管辖节点集合（dept_head 任命节点 + 其全部后代）。"""
+    rows = dbq("""SELECT a.node_id AS node_id FROM org_appointments a
+                  JOIN team_members m ON m.id=a.member_id
+                  WHERE m.account=? AND a.role_key='dept_head'""", (account,))
+    if not rows:
+        return set()
+    out = set()
+    for r in rows:
+        nid = int(r['node_id'] or 0)
+        if not nid:
+            continue
+        out.add(nid)
+        out |= _org_node_descendants(nid)
+    return out
 
-    判定：该账号在任意架构节点有 dept_head 任命即视为部门长。
-    留空/查不到账号/无任命 → 放行（与同组校验同口径，不阻塞存量无法判定的值）。
+
+def _column_owner_dept_error(board_id: str, col_owner: str) -> str:
+    """部门长不能担任**自己管辖架构下看板**的板块负责人（T-267i159 收窄，2026-12-05 用户口径）。
+
+    判定：看板归属部门节点（board_config.dept_node_id，失效时按归属部门名回退）
+    ∈ 该账号 dept_head 任命节点及其全部后代 → 拒绝；
+    跨部门看板、看板未配置归属、无法判定 → 放行。
     """
     co = (col_owner or '').strip()
     if not co:
         return ''
-    rows = dbq("""SELECT 1 AS hit FROM org_appointments a
-                  JOIN team_members m ON m.id=a.member_id
-                  WHERE m.account=? AND a.role_key='dept_head' LIMIT 1""", (co,))
-    return DEPT_HEAD_CANNOT_OWN_COL_MSG if rows else ''
+    scope = _dept_head_scope_nodes(co)
+    if not scope:
+        return ''
+    cfg = dbq('SELECT dept, dept_node_id FROM board_config WHERE board_id=?', (board_id,))
+    nid = _dept_node_of_board(cfg[0]['dept'], cfg[0]['dept_node_id']) if cfg else 0
+    return DEPT_HEAD_CANNOT_OWN_COL_MSG if (nid and int(nid) in scope) else ''
 
 
 def _column_owner_reject_error(board_id: str, col_owner: str, _cache: dict = None) -> str:
     """板块负责人统一校验（写入 / 读侧共用）：先查岗位（部门长），再查同组。"""
-    return (_column_owner_dept_error(col_owner)
+    return (_column_owner_dept_error(board_id, col_owner)
             or _column_owner_group_error(board_id, col_owner, _cache))
 
 
@@ -6308,6 +6328,9 @@ def get_team(username: str = Depends(require_auth)):
         " WHERE a.role_key='dept_head' AND IFNULL(m.account,'')<>''")}
     for m in out:
         m['is_dept_head'] = bool((m.get('account') or '') in _dh_accs)
+        # T-267i159b：部门长管辖节点（含后代）——前端按「看板归属节点是否落入该范围」过滤
+        m['dept_head_scope'] = (sorted(_dept_head_scope_nodes(m.get('account') or ''))
+                                if m['is_dept_head'] else [])
     # 组织归属来源（架构管理优先）——供前端标注「以架构管理为准 / 与架构管理冲突」
     appt_nodes = defaultdict(set)
     for r in dbq('SELECT a.member_id, n.name FROM org_appointments a '
