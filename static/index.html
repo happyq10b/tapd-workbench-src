@@ -6032,6 +6032,16 @@ function renderTabs(){
   const deptBox=document.getElementById('tbDepts');
   const boardBox=document.getElementById('tbBoards');
   if(!tabs||!deptBox||!boardBox)return;
+  // T-267i144：从「无架构看板」临时打开的看板 —— 不注入 ME.boards（侧栏/可见范围不变），
+  // 只渲染一条带标记的 tab；用户点侧栏其他看板即自动复原（见 pickBoard）。
+  if(typeof ORPHAN_OPEN_BOARD!=='undefined'&&ORPHAN_OPEN_BOARD){
+    const ob=ORPHAN_OPEN_BOARD;
+    deptBox.innerHTML='<span class="tree-dept sel" title="该看板归属的架构节点已被删除（入口：架构管理 · 无架构看板）">'
+      +'<span class="chev">▶</span><span class="dept-name">无架构看板</span></span>';
+    boardBox.innerHTML=boardTabHtml({board_id:ob.board_id,board_name:ob.board_name,dept:'无架构看板',col_count:null},'无架构看板');
+    syncBoardBandHeight();
+    return;
+  }
   // ── 带 1：架构部门（三列小栅格，按列优先填充）
   // 部门节点全部展示（空部门同样占位）。
   // 架构多选（2026-11-17 #141）：点击节点 = 选中/取消该架构（与板块选择同款交互，
@@ -7521,6 +7531,8 @@ async function deleteDeptPost(pid){
   }catch(e){toast(e.message)}
 }
 function pickBoard(bid){
+  // T-267i144：从「无架构看板」打开的是临时视图 —— 点其他看板即退出，恢复常规 tabs
+  if(typeof ORPHAN_OPEN_BOARD!=='undefined'&&ORPHAN_OPEN_BOARD&&ORPHAN_OPEN_BOARD.board_id!==bid)ORPHAN_OPEN_BOARD=null;
   // 单击切换（2026-11-04）：未选中 → 选中；已选中 → 取消（可多选并存）。
   if(curBoards.has(bid)){
     curBoards.delete(bid);
@@ -14656,6 +14668,8 @@ var WG_COLLAPSED=new Set();
 var ORG_TREE=[];        // 新模型的节点树（含 roles / appointments）
 var ORG_FLAT=[];        // 新模型平铺
 var ORG_UNASSIGNED=[];  // 【未配置架构】（2026-11-20）：归属部门缺失/失效的看板清单（含 can_delete 能力位）
+var ORG_ORPHAN=[];      // 【无架构看板】（T-267i144）：归属节点已被**软删除**的看板；后端仅对超管下发
+var ORPHAN_OPEN_BOARD=null;  // 从「无架构看板」临时打开的看板 {board_id,board_name}，不写入 ME.boards
 var ORG_ROLES_BY_TYPE={}; // {node_type:[{role_key,role_name,unique_slot}]}
 var ORG_TYPE_NAMES={};  // {node_type:'中心'|'部门'|'常规小组'|'专项小组'}
 var ORG_PERSON_NAMES=new Set();  // 架构中出现的全部人员姓名（用于区分「手动输入」与「架构选人」）
@@ -15478,6 +15492,7 @@ async function ensureOrgTree(force){
     ORG_TREE=od.tree||[];
     ORG_FLAT=wgFlat(ORG_TREE);
     ORG_UNASSIGNED=od.unassigned_boards||[];
+    ORG_ORPHAN=od.orphan_boards||[];   // T-267i144：非超管后端不返回该字段 → 恒为空
     ORG_ROLES_BY_TYPE=od.roles_by_type||ORG_ROLES_BY_TYPE;
     ORG_TYPE_NAMES=od.type_names||ORG_TYPE_NAMES;
     // 汇总架构里的全部人员姓名
@@ -15629,6 +15644,7 @@ function renderWgList(){
     return c>1;
   }).length;
   box.innerHTML=ORG_TREE.map(n=>row(n,0,ORG_TREE)).join('')+
+    orgOrphanHtml()+
     orgUnassignedHtml()+
     // 底部说明仅保留统计行（2026-11-10 #127 用户要求：「层级/唯一岗位」两行说明删除）
     `<div style="margin-top:10px;font-size:12px;color:var(--text2);padding:0 10px;line-height:1.7">
@@ -15668,6 +15684,88 @@ function applyOrgDefaultFold(){
 function toggleWg(id){
   WG_COLLAPSED.has(id)?WG_COLLAPSED.delete(id):WG_COLLAPSED.add(id);
   renderWgList();
+}
+// ---------- 【无架构看板】（T-267i144 · 2026-12-04 用户需求） ----------
+// 归属架构节点被**软删除**后，其下看板在常规架构树里失去入口 → 集中收纳到本分组。
+// 口径与【未配置架构】互斥：未配置=从未配置或节点已不存在；无架构=节点曾存在但已软删。
+// 权限：**仅内置超级管理员 admin**（ME.is_super）可见；其他角色后端连字段都不下发。
+// 操作：启用（先启用才能编辑）/ 编辑（复用看板管理表单，归属部门只读）/ 删除。
+// ⚠️ 全程不写 board_config —— 用户明确要求「不得替换或改写看板原归属部门」。
+function orgOrphanHtml(){
+  if(!ME||!ME.is_super)return '';        // 仅超管
+  const list=ORG_ORPHAN||[];
+  if(!list.length)return '';             // 空态隐藏
+  const KEY='__orphan_arch__';
+  const open=!WG_COLLAPSED.has(KEY);
+  const rows=open?list.map(function(b){
+    const del=b.deleted_at?('已删除 '+esc(b.deleted_at.slice(0,10))):'已删除';
+    const badge=b.archived
+      ?'<span style="font-size:10.5px;color:#854F0B;background:#FAEEDA;border-radius:3px;padding:0 5px;flex-shrink:0">已封存</span>'
+      :'<span style="font-size:10.5px;color:#3B6D11;background:#EAF3DE;border-radius:3px;padding:0 5px;flex-shrink:0">启用中</span>';
+    const bid=esc(b.board_id), bnm=esc(b.board_name);
+    return `<div style="display:flex;align-items:center;gap:8px;padding:7px 14px 7px 34px;border-top:1px dashed var(--border);font-size:12.5px">
+      <span style="color:var(--text2);flex-shrink:0;font-size:11px">◻</span>
+      <span style="font-weight:500;cursor:pointer;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"
+            onclick="openOrphanBoard('${bid}','${bnm}')" title="打开该看板查看事项">${bnm}</span>
+      <span style="font-size:10.5px;color:var(--text3);background:var(--bg);border:1px dashed var(--border);border-radius:3px;padding:0 5px;flex-shrink:0"
+            title="原归属架构节点已被删除；本分组不会改写该归属">原归属：${esc(b.dept_name)}（${del}）</span>
+      ${badge}
+      <span style="flex:1"></span>
+      ${b.archived?`<button class="icon-btn" onclick="orphanEnableBoard('${bid}','${bnm}')" title="启用后该看板恢复可见">启用</button>`:''}
+      ${b.archived
+        ?'<button class="icon-btn" disabled title="请先启用后再编辑">编辑</button>'
+        :`<button class="icon-btn" onclick="orphanEditBoard('${bid}')" title="编辑看板（归属部门只读，不可修改）">编辑</button>`}
+      <button class="icon-btn delete" onclick="orphanDeleteBoard('${bid}','${bnm}')" title="删除看板本身（连带板块与事项，不可逆）">删除</button>
+    </div>`;
+  }).join(''):'';
+  return `<div style="margin:10px 10px 0;border:1.5px dashed var(--border);border-radius:var(--radius);overflow:hidden">
+    <div style="display:flex;align-items:center;gap:8px;padding:10px 14px;cursor:pointer"
+         onclick="toggleOrphanArch()" title="所属架构节点已被删除的看板（仅超级管理员可见）">
+      <span style="color:var(--text2);font-size:11px;transition:transform .2s;transform:rotate(${open?'90deg':'0deg'})">▶</span>
+      <span style="font-size:12.5px;font-weight:500;color:var(--text2)">无架构看板</span>
+      <span style="font-size:11px;color:var(--text3);background:var(--bg);border-radius:9px;padding:0 7px">${list.length}</span>
+      <span style="flex:1"></span>
+      <span style="font-size:11px;color:var(--text3)">原归属架构已删除 · 可启用 / 编辑 / 删除（不改写原归属）</span>
+    </div>${rows}</div>`;
+}
+function toggleOrphanArch(){
+  const KEY='__orphan_arch__';
+  WG_COLLAPSED.has(KEY)?WG_COLLAPSED.delete(KEY):WG_COLLAPSED.add(KEY);
+  renderWgList();
+}
+async function orphanEnableBoard(bid,bname){
+  if(!confirm('启用看板「'+bname+'」？\n\n启用后该看板恢复可见（归属架构仍是已删除状态，不会自动改挂其他部门）。'))return;
+  try{
+    await api('/api/boards/'+encodeURIComponent(bid)+'/archive',{method:'POST',body:JSON.stringify({archived:false})});
+    toast('已启用「'+bname+'」');
+    await ensureOrgTree(true);
+    ME=await api('/api/me');
+    renderWgList();
+  }catch(e){toast(e.message)}
+}
+async function orphanEditBoard(bid){
+  // 复用看板管理表单；归属部门在表单里渲染为只读（见 renderEditArea 的 isOrphanDept 分支）
+  await openBoardConfigModalFor(bid);
+}
+async function orphanDeleteBoard(bid,bname){
+  if(!confirm('删除看板「'+bname+'」？\n\n将连带其下全部板块与事项（不可逆）。\n该看板原归属的架构节点已被删除，删除后无法从常规架构树找回。'))return;
+  try{
+    const r=await api('/api/boards/'+encodeURIComponent(bid),{method:'DELETE'});
+    toast('看板「'+((r&&r.board_name)||bname)+'」已删除');
+    if(ORPHAN_OPEN_BOARD&&ORPHAN_OPEN_BOARD.board_id===bid)ORPHAN_OPEN_BOARD=null;
+    await ensureOrgTree(true);
+    ME=await api('/api/me');
+    renderWgList();
+  }catch(e){toast(e.message)}
+}
+async function openOrphanBoard(bid,name){
+  ORPHAN_OPEN_BOARD={board_id:bid,board_name:name};
+  if(typeof CUR_DEPT!=='undefined'&&CUR_DEPT)backToBoardList();
+  curBoards=new Set([bid]); curBoard=bid;
+  if(typeof curYears!=='undefined'&&typeof YEAR_DEFAULT!=='undefined')curYears=new Set([YEAR_DEFAULT]);
+  renderTabs();
+  await reload(1);
+  renderProgress(); updateNewBtn();
 }
 // ---------- 【未配置架构】（2026-11-20 用户需求） ----------
 // 归属部门缺失/失效的看板在架构管理界面集中展示（与看板侧栏「未配置」分组同源
@@ -17264,6 +17362,8 @@ function renderEditArea(){
   // 超管/管理员全部；中心级（财务中心）需中心负责人/总经理；部门级仅本部门负责人。
   // 当前已配置的归属始终可选（保留原值不算变更，后端同口径不拦截）。
   // 选项来源 BC_DEPTS[].can_assign 由 /api/boards 按与写端点完全相同的口径下发。
+  // T-267i144：原归属节点已软删（下拉里没有该部门）→ 只读展示，禁止改写（用户明确要求）
+  const isOrphanDept=!!(BC_FORM.dept)&&!BC_DEPTS.some(function(d){return d.name===BC_FORM.dept;});
   const deptOpts=BC_DEPTS.map(function(d){
     const _ok=d.can_assign===true||d.name===BC_FORM.dept;
     return '<option value="'+esc(d.name)+'"'+(BC_FORM.dept===d.name?' selected':'')+(_ok?'':' disabled')
@@ -17298,7 +17398,12 @@ function renderEditArea(){
     +' value="'+esc(BC_FORM.board_name||'')+'" oninput="BC_FORM.board_name=this.value" title="看板名称（目录树、看板卡片、事项导出中显示的名字）"></div>'
     +'<div class="bc-section"><div class="lab"><span class="req">*</span>归属部门</div>'
     +'<div style="display:flex;gap:14px;align-items:center;flex-wrap:nowrap">'
-    +'<select class="form-select" id="bc_dept" onchange="bcSetDept(this.value)" style="flex:1 1 240px;min-width:0;max-width:340px"'+roAttr+'>'+deptOpts+'</select>'
+    +(isOrphanDept
+      ? '<div class="form-input" style="flex:1 1 240px;min-width:0;max-width:340px;background:var(--bg);display:flex;align-items:center;gap:8px"'
+        +' title="原归属的架构节点已被删除，本表单不允许修改归属（避免改写历史）">'
+        +'<span>'+esc(BC_FORM.dept)+'</span>'
+        +'<span style="font-size:11px;color:var(--text3)">架构已删除 · 不可修改</span></div>'
+      : '<select class="form-select" id="bc_dept" onchange="bcSetDept(this.value)" style="flex:1 1 240px;min-width:0;max-width:340px"'+roAttr+'>'+deptOpts+'</select>')
     +(bcIsCenterDept(BC_FORM.dept)
       ?'<button type="button" class="form-input" id="bc_collab_btn" style="flex:1 1 240px;min-width:0;max-width:340px;cursor:pointer;text-align:left;background:#fff;'+(canEdit?'':'pointer-events:none;opacity:.6')+'"'
       +' title="协作部门（可多选）：被选部门的负责人自动获得该看板的可见权（不显示在参与人名单中，其余权限不变）"'

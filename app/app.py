@@ -8331,6 +8331,46 @@ def reorder_org_node(node_id: int, req: OrgReorderReq, username: str = Depends(r
     return {'ok': True, 'moved': True}
 
 
+def _orphan_boards(visible=None):
+    """「无架构看板」：归属架构节点已被**软删除**的看板（T-267i144，仅超级管理员可见）。
+
+    用户需求（2026-12-04）：架构节点软删后，其下看板在常规架构树里失去入口，
+    集中收纳到「无架构看板」分组，供超管启用 / 编辑 / 删除；
+    **不得替换或改写看板的原归属部门**。
+
+    ⚠️ 判定只用 `board_config.dept_node_id` 精确匹配软删节点，**不做名称回退** ——
+       `_dept_node_of_board()` 的名称回退会把看板「救」到同名节点（等于改写归属），
+       这里必须绕开它。
+    ⚠️ 只认 `deleted=1`；节点被硬删（行不存在）仍归「未配置架构」，两者互斥。
+    """
+    rows = dbq("""
+        SELECT cfg.board_id, cfg.dept_node_id, IFNULL(cfg.dept,'') AS cfg_dept,
+               n.name AS node_name, IFNULL(n.deleted_at,'') AS deleted_at,
+               IFNULL(b.board_name,'') AS board_name, IFNULL(b.archived,0) AS archived
+        FROM board_config cfg
+        JOIN org_nodes n ON n.id = cfg.dept_node_id
+        LEFT JOIN boards b ON b.board_id = cfg.board_id
+        WHERE IFNULL(cfg.dept_node_id,0) > 0 AND IFNULL(n.deleted,0) = 1
+        ORDER BY n.name, b.board_name, cfg.board_id
+    """)
+    out = []
+    for r in rows:
+        if visible is not None and r['board_id'] not in visible:
+            continue
+        out.append({
+            'board_id': r['board_id'],
+            'board_name': r['board_name'] or r['board_id'],
+            'archived': 1 if r['archived'] else 0,
+            'dept_node_id': r['dept_node_id'],
+            'dept_name': r['node_name'] or r['cfg_dept'],
+            'deleted_at': r['deleted_at'] or '',
+            # 超管专用接口；封存态「编辑」由前端置灰（后端 _ensure_board_not_archived 兜底）
+            'can_edit': True,
+            'can_delete': True,
+        })
+    return out
+
+
 @app.get('/api/org/tree')
 def get_org_tree(username: str = Depends(require_auth)):
     """组织架构树：节点 + 类型 + 岗位定义 + 任职明细（含多归属标记）"""
@@ -8458,10 +8498,16 @@ def get_org_tree(username: str = Depends(require_auth)):
     _valid_dept_ids = {n['id'] for n in nodes if n['node_type'] in ('center', 'dept')}
     _nmap_t = {n['id']: {'id': n['id'], 'name': n['name'], 'node_type': n['node_type']} for n in nodes}
     # T-247：失效 id 按归属部门名回退，避免把「归属财务中心」的看板误判成未配置
+    _cfg_rows = dbq('SELECT board_id, dept, dept_node_id FROM board_config')
     _cfg_dept = {r['board_id']: _dept_node_of_board(r['dept'], r['dept_node_id'], _nmap_t)
-                 for r in dbq('SELECT board_id, dept, dept_node_id FROM board_config')}
+                 for r in _cfg_rows}
+    # T-267i144：归属节点**软删除**的看板归「无架构看板」（仅超管），不再混入未配置
+    _cfg_raw_nid = {r['board_id']: (r['dept_node_id'] or 0) for r in _cfg_rows}
+    _deleted_node_ids = {r['id'] for r in dbq('SELECT id FROM org_nodes WHERE IFNULL(deleted,0)=1')}
     _unassigned = []
     for r in dbq('SELECT board_id, board_name FROM boards WHERE archived=0 ORDER BY board_name'):
+        if _cfg_raw_nid.get(r['board_id'], 0) in _deleted_node_ids:
+            continue    # 归「无架构看板」分组
         _dn = _cfg_dept.get(r['board_id'], 0)
         if _dn and _dn in _valid_dept_ids:
             continue
@@ -8471,8 +8517,13 @@ def get_org_tree(username: str = Depends(require_auth)):
             'board_id': r['board_id'], 'board_name': r['board_name'],
             'can_delete': perm_check_pass(username, perm_chain(board_id=r['board_id']),
                                           OP_DELETE, LV_BOARD_OWNER, min_level=LV_BOARD_OWNER)})
-    return {'tree': build(0), 'roles_by_type': roles_by_type,
-            'type_names': ORG_TYPE_NAMES, 'unassigned_boards': _unassigned}
+    _resp = {'tree': build(0), 'roles_by_type': roles_by_type,
+             'type_names': ORG_TYPE_NAMES, 'unassigned_boards': _unassigned}
+    # T-267i144：无架构看板 —— **仅内置超级管理员**（username == SUPER_ADMIN）下发；
+    # 非超管连字段都不出现（不是空数组），避免任何名称泄露。dsy 等 role='admin' 不包含。
+    if username == SUPER_ADMIN:
+        _resp['orphan_boards'] = _orphan_boards(visible)
+    return _resp
 
 @app.post('/api/org/nodes')
 def create_org_node(req: OrgNodeReq, username: str = Depends(require_auth), request: Request = None):
@@ -8968,8 +9019,10 @@ def _resolve_dept_node(dept, dept_node_id=0):
             return row[0]['id'], row[0]['name'], 1 if row[0]['node_type'] == 'center' else 0
     return 0, name, 0
 
-def _validate_board_config(dept, attr, status):
-    if dept not in _dept_names():
+def _validate_board_config(dept, attr, status, allow_missing_dept=False):
+    """allow_missing_dept=True：归属**未变更**时跳过部门名校验 ——
+    「无架构看板」的原归属节点已软删，保留原值必须放行（T-267i144）。"""
+    if not allow_missing_dept and dept not in _dept_names():
         raise HTTPException(400, '归属部门必须是架构中的中心或部门，当前可选：'
                             + '/'.join(sorted(_dept_names())))
     if attr not in ALLOWED_ATTRS:
@@ -9524,15 +9577,31 @@ def update_board_config(cid: int, req: BoardConfigReq, username: str = Depends(r
                OP_UPDATE, LV_BOARD_OWNER, 'board:' + row[0]['board_id'])
     attr = req.attr.strip()
     status = (req.status or '启用').strip(); remark = (req.remark or '').strip()
+    _old_cfg = dbq('SELECT dept, dept_node_id FROM board_config WHERE id=?', (cid,))
+    _old_nid = int((_old_cfg[0]['dept_node_id'] if _old_cfg else 0) or 0)
+    _old_dept = ((_old_cfg[0]['dept'] if _old_cfg else '') or '').strip()
     dept_node_id, dept, _is_center = _resolve_dept_node(req.dept, req.dept_node_id)
+    # T-267i144「无架构看板」：原归属节点已软删时，**原值必须可原样保留** ——
+    # _dept_names() 只含未删节点，直接校验会把「保留原归属」判成 400（用户明确不得改写归属）。
+    # 未变更判定：请求 dept_node_id 与库中一致，或按名称提交且名称一致。
+    try:
+        _req_nid = int(req.dept_node_id or 0)
+    except (TypeError, ValueError):
+        _req_nid = 0
+    _dept_unchanged = bool(_old_nid) and (
+        _req_nid == _old_nid
+        or (not _req_nid and (req.dept or '').strip() == _old_dept))
+    if _dept_unchanged:
+        dept_node_id = _old_nid
+        dept = _old_dept
+        _nrow = dbq('SELECT node_type FROM org_nodes WHERE id=?', (_old_nid,))
+        _is_center = 1 if (_nrow and _nrow[0]['node_type'] == 'center') else 0
     if not (dept and attr):
         raise HTTPException(400, '归属部门 / 属性 均必填')
-    _validate_board_config(dept, attr, status)
+    _validate_board_config(dept, attr, status, allow_missing_dept=_dept_unchanged)
     # #206 归属部门**变更**分级权限（2026-11-20 用户需求）：只能设置自己管理的部门；
     # 财务中心（中心级）仅 中心负责人/总经理/管理员/超管。未变更（保留原值）不收紧 ——
     # 有看板基本信息编辑权但无归属设置权的用户仍可改属性/备注。
-    _old_cfg = dbq('SELECT dept_node_id FROM board_config WHERE id=?', (cid,))
-    _old_nid = (_old_cfg[0]['dept_node_id'] or 0) if _old_cfg else 0
     if int(dept_node_id or 0) != int(_old_nid or 0) and not _can_assign_board_dept(username, dept_node_id):
         raise HTTPException(403, '你无权将看板归属到「%s」（仅超级管理员/管理员/该部门负责人可设置；财务中心仅中心负责人/总经理/管理员）' % dept)
     # T-013d 协作部门：仅中心级归属可配（非中心一律清空）；None=保留原值（旧客户端兼容）
