@@ -612,7 +612,8 @@ def _dept_nodes():
     同 sort 时按 id —— 目录界面的部门顺序与架构管理界面保持一致。
     """
     rows = dbq("SELECT id, name, node_type, parent_id FROM org_nodes "
-               "WHERE node_type IN ('center','dept') ORDER BY sort, id")
+               "WHERE node_type IN ('center','dept') AND IFNULL(deleted,0)=0"
+               " ORDER BY sort, id")   # T-267i115：软删除的部门不再出现在各类下拉/部门列表
     return [dict(r) for r in rows]
 
 
@@ -886,8 +887,10 @@ def _dept_owned_boards():
 
 
 def _org_node_map():
+    # T-267i115：软删除节点不参与权限链 / 祖先计算（否则已删部门仍会继承出负责人权限）
     return {r['id']: dict(r) for r in
-            dbq('SELECT id, name, node_type, parent_id, wg_id FROM org_nodes')}
+            dbq('SELECT id, name, node_type, parent_id, wg_id FROM org_nodes'
+                ' WHERE IFNULL(deleted,0)=0')}
 
 
 def _dept_ancestor_of_node(node_id, nmap=None):
@@ -8261,7 +8264,7 @@ def get_org_tree(username: str = Depends(require_auth)):
     """组织架构树：节点 + 类型 + 岗位定义 + 任职明细（含多归属标记）"""
     nodes = [dict(r) for r in dbq(
         'SELECT id, name, node_type, parent_id, wg_id, is_anchor, function'
-        ' FROM org_nodes ORDER BY sort, id')]
+        " FROM org_nodes WHERE IFNULL(deleted,0)=0 ORDER BY sort, id")]   # T-267i115：软删除节点不进树
     node_type_of = {n['id']: n['node_type'] for n in nodes}
     # 每节点的岗位清单
     roles_by_type = {}
@@ -8565,58 +8568,104 @@ def _org_can_delete_node(username: str, node, nmap, head_nodes) -> bool:
 
 @app.delete('/api/org/nodes/{nid}')
 def delete_org_node(nid: int, username: str = Depends(require_auth), request: Request = None):
-    """删除节点：级联删除其任职关系与子节点；节点有关联看板时拒绝。
-       分级权限（2026-11-20 用户需求）：center 禁删 / dept 仅超管 /
-       group 超管·管理员·该架构的部门负责人（祖先链判定，防跨部门越权）。"""
+    """删除节点 —— **软删除 + 看板封存**（T-267i115 用户 2026-12-04 口径）。
+
+    · 节点及其未删子树标记 deleted=1（**不物理删除**）：任职关系、workgroups、
+      看板归属全部原样保留，数据可恢复；树与各类列表按 IFNULL(deleted,0)=0 过滤。
+    · 该范围**专属**的看板 → 封存（boards.archived=1）。
+      若看板还被其他**未删**节点关联（协同部门 / 其他小组绑定）→ 不封存，
+      其他节点继续使用（用户：若看板归属涉及多个节点，则其他节点保留即可）。
+    · 看板归属（board_config.dept_node_id / 协同）**不改**。
+    · 不再因「仍绑定着看板」拒绝删除（原 409 已移除）。
+
+    分级权限（2026-11-20）：center 禁删 / dept 仅超管 / group 超管·管理员·部门负责人。
+    """
     node = _org_node(nid)
     if not node:
-        raise HTTPException(404, '节点不存在')
-    if node['node_type'] == 'center':
-        raise HTTPException(403, '中心节点不可删除')
-    # 分级删除判定（2026-11-20）：dept 仅超管；group 需超管/管理员/部门负责人及以上。
-    # ⚠️ 放宽 require_admin → require_auth 后，此判定是唯一的越权防线。
+        raise HTTPException(404, "节点不存在")
+    if node.get("deleted"):
+        raise HTTPException(409, "该节点已被删除")
+    if node["node_type"] == "center":
+        raise HTTPException(403, "中心节点不可删除")
     _heads = set() if is_admin(username) else _arch_head_nodes(dbq, username)
     if not _org_can_delete_node(username, dict(node), _org_node_map(), _heads):
-        if node['node_type'] == 'dept':
-            raise HTTPException(403, '部门层架构仅超级管理员可删除')
-        raise HTTPException(403, '仅超级管理员或该架构的部门负责人可删除')
-    # 编辑锁（2026-11-12）：节点被编辑中 → 409
-    _lk = 'org:' + str(nid)
-    _fresh = _lock_oneshot(_lk, username, '节点', '删除')
-    # 有看板绑定时拒绝（避免成员突然失去访问权限）
-    if node.get('wg_id'):
-        w = dbq('SELECT boards FROM workgroups WHERE id=?', (node['wg_id'],))
-        if w and (w[0]['boards'] or '').strip():
-            raise HTTPException(409, '该节点仍绑定着板块，请先解除板块绑定再删除')
-    desc = _org_node_descendants(nid)
-    # 先收集受影响成员（删除前），删除后再回写清理
-    affected = set()
-    for dn in list(desc) + [nid]:
-        for r in dbq('SELECT DISTINCT member_id FROM org_appointments WHERE node_id=?', (dn,)):
-            affected.add(r['member_id'])
-    appt_cnt = 0
-    for dn in list(desc) + [nid]:
-        appt_cnt += dbq('SELECT COUNT(*) AS c FROM org_appointments WHERE node_id=?', (dn,))[0]['c']
-    # 删除子节点（自底向上）与任职关系
-    for dn in sorted(desc, reverse=True):
-        dbe('DELETE FROM org_appointments WHERE node_id=?', (dn,))
-        sub = dbq('SELECT wg_id FROM org_nodes WHERE id=?', (dn,))
-        if sub and sub[0]['wg_id']:
-            dbe('DELETE FROM workgroups WHERE id=?', (sub[0]['wg_id'],))
-        dbe('DELETE FROM org_nodes WHERE id=?', (dn,))
-    dbe('DELETE FROM org_appointments WHERE node_id=?', (nid,))
-    if node.get('wg_id'):
-        dbe('DELETE FROM workgroups WHERE id=?', (node['wg_id'],))
-    dbe('DELETE FROM org_nodes WHERE id=?', (nid,))
-    # 清理成员侧的旧引用（该成员若已无任何小组任职，其 workgroups 串里对应名称要移除）
-    for mid in affected:
-        _org_sync_member_legacy(mid)
-    audit_log(username, client_ip(request), 'org_node_delete',
-              f'节点 {node["name"]} (id={nid})',
-              f'删除架构节点，级联清理 {len(desc)} 个子节点、{appt_cnt} 条任职关系', 'success')
+        if node["node_type"] == "dept":
+            raise HTTPException(403, "部门层架构仅超级管理员可删除")
+        raise HTTPException(403, "仅超级管理员或该架构的部门负责人可删除")
+    _lk = "org:" + str(nid)
+    _fresh = _lock_oneshot(_lk, username, "节点", "删除")
+
+    # ① 只算**未删**子树（已删节点不重复处理）
+    _rows = [dict(r) for r in dbq("SELECT id, parent_id FROM org_nodes WHERE IFNULL(deleted,0)=0")]
+    desc = _org_node_descendants(nid, rows=_rows)
+    scope = set(desc) | {nid}
+
+    # ② 收集该范围关联的看板：小组绑定（workgroups.boards）+ 部门归属/协同（board_config）
+    _wg_rows = {r["id"]: dict(r) for r in dbq("SELECT id, boards FROM workgroups")}
+    _node_wg = {r["id"]: dict(r) for r in dbq("SELECT id, wg_id FROM org_nodes")}
+    board_ids = set()
+    for _n in scope:
+        _wgid = (_node_wg.get(_n) or {}).get("wg_id") or 0
+        if _wgid:
+            board_ids |= {x.strip() for x in ((_wg_rows.get(_wgid) or {}).get("boards") or "").split(",") if x.strip()}
+    for r in dbq("SELECT board_id, dept_node_id, collab_depts FROM board_config"):
+        _link = set()
+        _d = r["dept_node_id"] or 0
+        if _d:
+            _link.add(_d)
+        for _c in (r["collab_depts"] or "").split(","):
+            if _c.strip().isdigit():
+                _link.add(int(_c.strip()))
+        if _link & scope:
+            board_ids.add(r["board_id"])
+
+    # ③ 逐看板判定：是否还有其他**未删**节点关联（有 → 保留，不封存）
+    _alive = {r["id"] for r in dbq("SELECT id FROM org_nodes WHERE IFNULL(deleted,0)=0")}
+    _alive_out = _alive - scope
+    _wg_owner = {}
+    for _n in _alive_out:
+        _wgid = (_node_wg.get(_n) or {}).get("wg_id") or 0
+        if not _wgid:
+            continue
+        for _b in ((_wg_rows.get(_wgid) or {}).get("boards") or "").split(","):
+            _b = _b.strip()
+            if _b:
+                _wg_owner.setdefault(_b, set()).add(_n)
+    _bc_link = {}
+    for r in dbq("SELECT board_id, dept_node_id, collab_depts FROM board_config"):
+        _s = set()
+        _d = r["dept_node_id"] or 0
+        if _d in _alive_out:
+            _s.add(_d)
+        for _c in (r["collab_depts"] or "").split(","):
+            if _c.strip().isdigit() and int(_c.strip()) in _alive_out:
+                _s.add(int(_c.strip()))
+        if _s:
+            _bc_link[r["board_id"]] = _s
+
+    archived, kept = [], []
+    for _bid in sorted(board_ids):
+        if _wg_owner.get(_bid) or _bc_link.get(_bid):
+            kept.append(_bid)
+            continue
+        _n = dbe("UPDATE boards SET archived=1, archived_at=datetime('now','localtime'), "
+                 "archived_by=? WHERE board_id=? AND IFNULL(archived,0)=0",
+                 ("node-delete:" + username, _bid))
+        if _n:
+            archived.append(_bid)
+
+    # ④ 软删除节点（不动物理行/任职/workgroups，便于恢复）
+    for _dn in sorted(scope, reverse=True):
+        dbe("UPDATE org_nodes SET deleted=1, deleted_at=datetime('now','localtime') WHERE id=?", (_dn,))
+
+    audit_log(username, client_ip(request), "org_node_delete",
+              '节点 %s (id=%s)' % (node["name"], nid),
+              "软删除：%d 个节点、封存 %d 个看板、保留 %d 个共享看板"
+              % (len(scope), len(archived), len(kept)), "success")
     if _fresh:
         _lock_release(_lk, username)
-    return {'ok': True, 'removed_children': len(desc), 'removed_appointments': appt_cnt}
+    return {"ok": True, "soft": True, "removed_children": len(desc),
+            "archived_boards": archived, "kept_boards": kept}
 
 class OrgMoveNodeReq(BaseModel):
     """移动节点只需目标上级；名称/类型不变"""

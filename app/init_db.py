@@ -1255,6 +1255,14 @@ def init_db(force_import=False):
         conn.execute("ALTER TABLE org_nodes ADD COLUMN participants TEXT NOT NULL DEFAULT ''")
     # 索引：权限判定要按节点查负责人/参与人
     conn.execute("CREATE INDEX IF NOT EXISTS idx_org_nodes_owner ON org_nodes(owner)")
+    # ---- org_nodes：软删除标记（T-267i115 用户 2026-12-04）----
+    #   删除节点改为**软删除**：标记 deleted=1，任职/workgroups/看板归属全部保留，
+    #   树与各类列表按 IFNULL(deleted,0)=0 过滤；数据可原样恢复。
+    _ncols = [r[1] for r in conn.execute('PRAGMA table_info(org_nodes)').fetchall()]
+    if 'deleted' not in _ncols:
+        conn.execute('ALTER TABLE org_nodes ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0')
+    if 'deleted_at' not in _ncols:
+        conn.execute('ALTER TABLE org_nodes ADD COLUMN deleted_at TEXT')
     # 事项层已有 owner / cc 两列（历史语义：存**姓名**），权限判定走 cc。
     # ⚠️ cards.owner 与 boards.owner 的存储口径不同（姓名 vs 账号），
     #    详见 docs/调试指南.md §五点二十四 —— 权限内核按「账号或姓名」双口径匹配。

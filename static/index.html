@@ -15554,17 +15554,20 @@ async function removeWg(gid){
   if(g&&g.node_type==='center'){toast('中心节点不可删除');return}
   const kids=(g&&g.children&&g.children.length)||0;
   const appts=(g&&g.appointments&&g.appointments.length)||0;
-  /* T-267i114（用户 2026-12-04「节点无法删除」）：原用原生 confirm() —— 
-     部分浏览器/嵌入环境会拦截 confirm（直接返回 false）→ 点【删除】**毫无反应**，
-     也不会有任何提示，用户只能判定为「删不掉」。改用项目统一弹窗 wxConfirm。 */
-  wxConfirm('删除节点',
-    '删除节点「'+(g?g.name:gid)+'」？'
-      +(kids?('其下 '+kids+' 个子节点会一并删除。'):'')
-      +(appts?('\n该节点的 '+appts+' 条任职关系也会解除。'):''),
+  /* T-267i114：原用原生 confirm()（部分浏览器会拦截 → 点了没反应）→ 改统一弹窗
+     T-267i115（用户口径）：删除为**软删除**，不再因「仍绑定看板」被拒；
+     该范围专属的看板会一并**封存**，仍被其他节点共用的看板保留。 */
+  const msg='删除节点「'+(g?g.name:gid)+'」？'
+    +(kids?('其下 '+kids+' 个子节点会一并删除。'):'')
+    +('\n该节点为软删除（可恢复），其专属看板将一并封存；仍被其他节点共用的看板保留。');
+  wxConfirm('删除节点', msg,
     async function(){
       try{
         const r=await api('/api/org/nodes/'+gid,{method:'DELETE'});
-        toast('已移除'+(r&&r.removed_children?('（含 '+r.removed_children+' 个子节点）'):''));
+        let t='已删除'+(r&&r.removed_children?('（含 '+r.removed_children+' 个子节点）'):'');
+        if(r&&r.archived_boards&&r.archived_boards.length)t+='；封存 '+r.archived_boards.length+' 个看板';
+        if(r&&r.kept_boards&&r.kept_boards.length)t+='；保留 '+r.kept_boards.length+' 个共享看板';
+        toast(t);
         ORG_SELECTED=0;
         await openWgModal();
       }catch(e){toast(e.message)}
