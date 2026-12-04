@@ -1957,7 +1957,22 @@ body{
 .combo-opt:hover{background:rgba(0,45,116,.07);color:var(--primary)}
 .combo-empty{padding:8px 10px;color:var(--text3);font-size:12px}
 /* 组织架构：节点行（可点击选中查看岗位）+ 任职人员 chip */
-.org-node-row{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--border);cursor:pointer;transition:background .12s;background:#fff}\n.org-brd{font-size:12px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;padding-left:8px}\n.org-brd.open{white-space:normal;overflow:visible;text-overflow:clip}\n.org-brd-more{color:var(--primary);cursor:pointer;font-size:11.5px;white-space:nowrap}\n.org-brd-more:hover{text-decoration:underline}
+.org-node-row{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--border);cursor:pointer;transition:background .12s;background:#fff}
+.org-brd{font-size:12px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;padding-left:8px}
+.org-brd.open{white-space:normal;overflow:visible;text-overflow:clip}
+.org-brd-more{color:var(--primary);cursor:pointer;font-size:11.5px;white-space:nowrap}
+.org-brd-more:hover{text-decoration:underline}
+/* T-267i117：架构树行分列对齐 —— 除名称列（左）外全部右对齐且列宽固定，
+   避免「有无删除按钮」「人数位数」把右边界顶得参差不齐。 */
+.orgc-indent{flex-shrink:0;display:block}
+.orgc-title{flex-shrink:0;width:330px;min-width:0;box-sizing:border-box;display:flex;align-items:center;gap:8px;overflow:hidden}
+.orgc-name{flex:0 1 auto;min-width:0;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.orgc-type{font-size:10.5px;border-radius:3px;padding:0 5px;flex-shrink:0;white-space:nowrap}
+.orgc-leader{color:var(--text2);font-size:11.5px;width:66px;flex-shrink:0;text-align:right;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.orgc-cnt{font-size:11.5px;color:var(--text3);width:48px;flex-shrink:0;text-align:right}
+.orgc-ops{flex-shrink:0;width:206px;display:flex;align-items:center;justify-content:flex-end;gap:2px}
 .org-node-row.root{background:#fafafa}
 .org-node-row:hover{background:#f5f8fc}
 .org-node-row.sel{background:#f0f7ff!important;box-shadow:inset 2px 0 0 var(--primary)}
@@ -15326,15 +15341,17 @@ function renderWgList(){
     const _olockDisp=n.locked_by_name||n.locked_by||'';
     const _olockHtml=_olocked?`<span class="lock-tag" title="${esc(_olockDisp)} 正在编辑该节点">🔒 ${esc(_olockDisp)} 已锁定</span>`:'';
     return `
-    <div class="org-node-row${rowCls}" data-org-id="${n.id}" style="padding-left:${10+dep*20}px"${clickAttr}${roTitle}>
+    <div class="org-node-row${rowCls}" data-org-id="${n.id}"${clickAttr}${roTitle}>
       ${(n.children&&n.children.length)?`<button class="icon-btn" onclick="event.stopPropagation();toggleWg(${n.id})" style="padding:0;width:20px;height:20px;flex-shrink:0" title="展开/折叠">${WG_COLLAPSED.has(n.id)?'▶':'▼'}</button>`:'<span style="width:20px;flex-shrink:0"></span>'}
-      <span style="font-weight:${n.parent_id?'normal':'600'};flex-shrink:0;min-width:76px">${st.icon} ${esc(n.name)}</span>
-      <span style="font-size:10.5px;color:${st.color};background:${st.bg};border:1px solid ${st.bd};border-radius:3px;padding:0 5px;flex-shrink:0">${esc(n.type_name||'')}</span>
+      <span class="orgc-title" style="padding-left:${dep*20}px">
+        <span class="orgc-name" style="font-weight:${n.parent_id?'normal':'600'}">${st.icon} ${esc(n.name)}</span>
+        <span class="orgc-type" style="color:${st.color};background:${st.bg};border:1px solid ${st.bd}">${esc(n.type_name||'')}</span>
+      </span>
       ${_olockHtml}
-      <span style="color:var(--text2);font-size:11.5px;width:66px;flex-shrink:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${(()=>{const l=leaderOf(n);return l?esc(l):'<span style="color:var(--text3)">未任命</span>'})()}</span>
-      <span style="font-size:11.5px;color:var(--text3);flex-shrink:0;min-width:44px;text-align:right" title="任职人数（一人多岗只计一次）">${apptCount(n)} 人</span>
+      <span class="orgc-leader">${(()=>{const l=leaderOf(n);return l?esc(l):'<span style="color:var(--text3)">未任命</span>'})()}</span>
+      <span class="orgc-cnt" title="任职人数（一人多岗只计一次）">${apptCount(n)} 人</span>
       <span class="org-brd${ORG_BRD_OPEN.has(n.id)?' open':''}" style="color:${(n.node_type==='dept'||n.node_type==='center')?(n.owned_boards&&n.owned_boards.length?'var(--primary)':'var(--text3)'):(n.wg_boards?'var(--primary)':'var(--text3)')}">${_orgBrdHtml(n)}</span>
-      <span style="flex-shrink:0" onclick="event.stopPropagation()">
+      <span class="orgc-ops" onclick="event.stopPropagation()">
         ${(canEdit&&sib)?(()=>{const si=sib.findIndex(x=>x.id===n.id);const up=si>0,down=si>=0&&si<sib.length-1;
           return `<button class="icon-btn" onclick="event.stopPropagation();orgMoveNode(${n.id},'up')" title="上移（同级交换，不跨层级）"${up?'':' disabled style="opacity:.4"'}>↑</button>`
                 +`<button class="icon-btn" onclick="event.stopPropagation();orgMoveNode(${n.id},'down')" title="下移（同级交换，不跨层级）"${down?'':' disabled style="opacity:.4"'}>↓</button>`;})():''}
