@@ -819,6 +819,100 @@ def _account_member_name(acc: str) -> str:
     return (rows[0]['name'] if rows else '') or acc
 
 
+# ==================== 小组归属（T-267i154，2026-12-04 用户口径） ====================
+# 业务规则：**板块负责人必须与看板负责人属于同一小组**；
+#           **事项负责人不受此限**（事项允许跨组协作，卡片层不做同组校验）。
+# 周报拉取（/api/weekly/pull）改为「板块负责人」口径后，读取侧与写入侧
+# （create/update 板块）共用本组函数 —— 查询逻辑 / 权限判断 / 规则校验同源，
+# 避免三处各写一套导致口径漂移。
+_GROUP_TEXT_SPLIT = re.compile(r'[,;，；/]')
+
+
+def _member_group_ids(who: str, _cache: dict = None) -> set:
+    """账号（或姓名）→ 所属「组」节点 id 集合。
+
+    两个来源取并集（与 _weekly_context 的组员判定同源）：
+      ① 架构任命：org_appointments 挂在 node_type='group' 节点上的任命（成员/组长）；
+      ② 文本绑定：team_members.workgroups / departments 中出现组名
+         （同名组按父部门消歧；无法消歧时不计入，避免误判）。
+    _cache：可选 dict，批量判定时复用查询结果。
+    """
+    who = (who or '').strip()
+    if not who:
+        return set()
+    if _cache is not None and who in _cache:
+        return _cache[who]
+    rows = dbq('SELECT id, account, name, departments, workgroups FROM team_members'
+               ' WHERE account=? OR name=?', (who, who))
+    out = set()
+    if rows:
+        ids = [r['id'] for r in rows]
+        marks = ','.join('?' * len(ids))
+        out = {r['node_id'] for r in dbq(
+            f"""SELECT a.node_id AS node_id FROM org_appointments a
+                JOIN org_nodes n ON n.id=a.node_id
+                WHERE a.member_id IN ({marks}) AND n.node_type='group'
+                  AND IFNULL(n.deleted,0)=0""", ids)}
+        groups = dbq("SELECT id, name, parent_id FROM org_nodes"
+                     " WHERE node_type='group' AND IFNULL(deleted,0)=0")
+        if groups:
+            dept_name = {r['id']: r['name'] for r in
+                         dbq("SELECT id, name FROM org_nodes WHERE node_type='dept'")}
+            by_name = defaultdict(list)
+            for g in groups:
+                by_name[g['name']].append(g)
+            for r in rows:
+                names = {x.strip() for x in _GROUP_TEXT_SPLIT.split(
+                    (r['departments'] or '') + ',' + (r['workgroups'] or '')) if x.strip()}
+                if not names:
+                    continue
+                depts = {x.strip() for x in _GROUP_TEXT_SPLIT.split(r['departments'] or '') if x.strip()}
+                for nm in names:
+                    cands = by_name.get(nm) or []
+                    if len(cands) == 1:
+                        out.add(cands[0]['id'])
+                    elif len(cands) > 1:      # 同名组（如两个「税务组」）：按父部门消歧
+                        for g in cands:
+                            if dept_name.get(g['parent_id']) in depts:
+                                out.add(g['id'])
+    if _cache is not None:
+        _cache[who] = out
+    return out
+
+
+GROUP_SAME_REQUIRED_MSG = '板块负责人必须与看板负责人属于同一小组'
+
+
+def _column_owner_group_error(board_id: str, col_owner: str, _cache: dict = None) -> str:
+    """校验板块负责人与看板负责人是否同一小组 → '' = 通过，否则返回提示文案。
+
+    放行情形（无法比对，不阻塞存量数据）：
+      · 未设置板块负责人（清空/不传该字段）
+      · 看板未设置负责人
+      · 任一方查不到小组归属（部门长 / 中心骨干 / 未建账号的外部人员等）
+    仅当双方都能判定小组且**无交集**时判为冲突。
+    """
+    co = (col_owner or '').strip()
+    if not co:
+        return ''
+    row = dbq('SELECT board_name, owner FROM boards WHERE board_id=?', (board_id,))
+    if not row:
+        return ''
+    bo = (row[0]['owner'] or '').strip()
+    if not bo:
+        return ''
+    gc = _member_group_ids(co, _cache)
+    gb = _member_group_ids(bo, _cache)
+    if not gc or not gb or (gc & gb):
+        return ''
+    gname = {r['id']: r['name'] for r in
+             dbq("SELECT id, name FROM org_nodes WHERE node_type='group'")}
+    gb_txt = '、'.join(sorted({gname.get(x, '') for x in gb if gname.get(x)})) or '其他小组'
+    gc_txt = '、'.join(sorted({gname.get(x, '') for x in gc if gname.get(x)})) or '其他小组'
+    return (f'{GROUP_SAME_REQUIRED_MSG}：看板负责人「{_account_member_name(bo)}」属{gb_txt}，'
+            f'板块负责人「{_account_member_name(co)}」属{gc_txt}')
+
+
 def _dept_names():
     """架构中的部门名称集合（架构为空时回退到历史固定清单）。"""
     names = {r['name'] for r in _dept_nodes()}
@@ -3577,6 +3671,11 @@ async def create_column(req: ColumnCreate, username: str = Depends(require_write
         _kept_p, _rm_p = _filter_acl_accounts([x for x in parts.split(',') if x.strip()], _col_allowed)
         _removed_col_create += _rm_p
         parts = ','.join(_kept_p)
+    # T-267i154：板块负责人必须与看板负责人属于同一小组（创建时负责人必填 → 硬校验）
+    if new_owner:
+        _grp_err = _column_owner_group_error(req.board_id, new_owner)
+        if _grp_err:
+            raise HTTPException(400, _grp_err)
     new_cid = 'COL' + str(int(time.time() * 1000))
     # 新建板块的完成情况（2026-11-04 需求3）：创建者声明，默认「进行中」（#205n）
     new_completion = (req.completion or '').strip() or 'progressing'
@@ -3718,6 +3817,12 @@ async def _update_column_locked(req: ColumnUpdate, username: str, request=None):
             if new_owner and _allowed_col is not None and new_owner not in _allowed_col:
                 _removed_col_owner.append(new_owner)
                 new_owner = ''
+            # T-267i154：板块负责人必须与看板负责人同组（仅当负责人**实际变更**时校验 ——
+            # 存量违规板块改名称/描述等字段不被历史配置卡死，规则从下一次显式改派生效）
+            if new_owner and new_owner != ((old['owner'] if old else '') or ''):
+                _grp_err = _column_owner_group_error(board_id, new_owner)
+                if _grp_err:
+                    raise HTTPException(400, _grp_err)
             dbe('UPDATE board_columns SET owner=? WHERE col_key=?', (new_owner, req.col_key))
         if new_completion is not None:
             dbe('UPDATE board_columns SET completion=? WHERE col_key=?', (new_completion, req.col_key))
@@ -6059,6 +6164,12 @@ def get_team(username: str = Depends(require_auth)):
                  LEFT JOIN users u ON u.username = m.account
                  ORDER BY m.id''')
     out = [dict(r) for r in rows]
+    # T-267i154：小组归属（板块负责人须与看板负责人同组）——
+    #   供前端板块负责人选人池做同口径过滤（后端 _column_owner_group_error 仍为硬校验）。
+    #   组 id 无敏感性，非管理员也下发。
+    _gcache = {}
+    for m in out:
+        m['group_ids'] = sorted(_member_group_ids(m.get('account') or m.get('name') or '', _gcache))
     # 组织归属来源（架构管理优先）——供前端标注「以架构管理为准 / 与架构管理冲突」
     appt_nodes = defaultdict(set)
     for r in dbq('SELECT a.member_id, n.name FROM org_appointments a '
@@ -12195,6 +12306,33 @@ def _wk_member_name(username):
     return ((r[0]['name'] if r else '') or username)
 
 
+def _weekly_owned_columns(username, nm: str = ''):
+    """本人作为**有效板块负责人**的板块列表（T-267i154，2026-12-04 用户口径）。
+
+    「有效」= ① board_columns.owner 含本人（账号/姓名双口径）
+             ② 看板未封存
+             ③ 板块负责人与看板负责人同一小组（_column_owner_group_error 无冲突）。
+    /api/weekly/pull（拉取范围）与 /api/weekly/link_cards（手工链接候选）共用本函数
+    —— 读取口径与板块负责人写入校验规则同源，避免各写一套口径漂移。
+    """
+    nm = nm or _wk_member_name(username)
+    me = {username, nm} - {''}
+    cache, out = {}, []
+    for c in dbq('''SELECT bc.board_id AS board_id, bc.column_id AS column_id,
+                           bc.column_name AS column_name, bc.owner AS col_owner,
+                           bc.category AS category, b.board_name AS board_name,
+                           b.archived AS archived
+                    FROM board_columns bc JOIN boards b ON b.board_id=bc.board_id'''):
+        owners = {x.strip() for x in
+                  (c['col_owner'] or '').replace('；', ';').replace(',', ';').split(';') if x.strip()}
+        if not (owners & me) or c['archived']:
+            continue
+        if _column_owner_group_error(c['board_id'], c['col_owner'], cache):
+            continue                       # 跨组配置 → 不算有效板块负责人
+        out.append(c)
+    return out
+
+
 def _wk_ancestor_chain(node_id):
     out, seen, cur = [], set(), node_id
     while cur and cur not in seen:
@@ -12621,35 +12759,51 @@ def weekly_info(week: str = '', role: str = '', username: str = Depends(require_
 
 @app.get('/api/weekly/pull')
 def weekly_pull(week: str = '', scope: str = '', username: str = Depends(require_auth)):
-    """组员按周拉取**本人负责**的板块事项 → **快照副本**（与 cards 零关联，不回写）。
-    T-250n（用户口径收束）：事项口径=owner 含本人——参与人（cc）不进周报。
-    T-260（用户口径收窄）：拉取只认**事项负责人**（owner 含本人）——板块负责人口径取消，
-    参与人不拉取；scope 参数保留兼容（owner/board 均按事项负责人口径）。"""
+    """组员按周拉取**本人负责的板块**下全部事项 → **快照副本**（与 cards 零关联，不回写）。
+
+    T-267i154（2026-12-04 用户口径，取代 T-260 的事项负责人口径）：
+      · 板块负责人口径：board_columns.owner 含本人（账号/姓名双口径都能命中）；
+      · 命中板块下的**全部事项**拉取，不再按事项负责人过滤
+        （事项负责人不受「与看板负责人同组」限制，本函数也不看 cards.owner）；
+      · 本人不是任何板块负责人 → 返回空 rows；
+      · 板块负责人须与看板负责人属于同一小组 —— 与 create/update 板块共用
+        _column_owner_group_error 判定（存量跨组配置视为无效，不参与拉取）。
+      · 参与人（cc）仍不进周报；封存看板不拉取。
+    scope：'board' = 追加拉取（按已保存 src_card 去重）；其他 = 覆盖拉取。
+    """
     week = _wk_norm_week(week or _wk_default_week())
     scope = (scope or '').strip().lower()
     if scope not in ('owner', 'board'):
         scope = ''
     nm = _wk_member_name(username)
-    rows = dbq('''SELECT cd.card_id AS card_id, cd.card_name AS item, cd.owner AS owner,
-                         bc.owner AS col_owner,
-                         bc.column_name AS board, b.archived AS archived, bc.category AS category,
-                         bc.column_name AS column_name, b.board_name AS board_name
-                  FROM cards cd JOIN boards b ON b.board_id=cd.board_id
-                  JOIN board_columns bc ON bc.column_id=cd.column_id
-                  WHERE cd.deleted=0 AND IFNULL(cd.parent_id,'')='' AND cd.week_no LIKE ?''',
-               ('%' + week + '%',))
+    # ① 本人负责的板块（owner 含本人账号或姓名；同组校验在公共函数内）
+    mine_cols = _weekly_owned_columns(username, nm)
+    if not mine_cols:
+        return {'week': week, 'rows': [], 'snapshot': True, 'is_column_owner': False,
+                'note': '您不是任何板块的负责人（或板块负责人与看板负责人不属于同一小组），'
+                        '没有可拉取的事项'}
+    # ② 命中板块下的全部事项（不按事项负责人过滤）
+    conds, args = [], ['%' + week + '%']
+    for c in mine_cols:
+        conds.append('(cd.board_id=? AND cd.column_id=?)')
+        args += [c['board_id'], c['column_id']]
+    rows = dbq(f'''SELECT cd.card_id AS card_id, cd.card_name AS item, cd.board_id AS board_id,
+                          cd.column_id AS column_id
+                   FROM cards cd
+                   WHERE cd.deleted=0 AND IFNULL(cd.parent_id,'')='' AND cd.week_no LIKE ?
+                     AND ({' OR '.join(conds)})''', tuple(args))
+    colinfo = {(c['board_id'], c['column_id']): c for c in mine_cols}
     out, seen = [], set()
     for r in rows:
-        if r['archived'] or r['card_id'] in seen:
-            continue
-        # T-260：仅事项负责人（owner 名单含本人姓名）；参与人与板块负责人口径均不拉取
-        owners = {x.strip() for x in (r['owner'] or '').replace('；', ';').replace(',', ';').split(';') if x.strip()}
-        if nm not in owners:
+        if r['card_id'] in seen:
             continue
         seen.add(r['card_id'])
+        ci = colinfo.get((r['board_id'], r['column_id']))
+        if not ci:
+            continue
         pr = dbq('SELECT content FROM card_week_progress WHERE card_id=? AND week=?', (r['card_id'], week))
-        out.append({'category': r['category'] or '其他重点工作', 'board': r['board'],
-                    'column_name': r['column_name'], 'board_name': r['board_name'], 'item': r['item'],
+        out.append({'category': ci['category'] or '其他重点工作', 'board': ci['column_name'],
+                    'column_name': ci['column_name'], 'board_name': ci['board_name'], 'item': r['item'],
                     'progress': pr[0]['content'] if pr else '',
                     'src_card': r['card_id'],          # T-250d：来源 id 仅作跳转导航（快照仍零回写）
                     'src_name': nm})                   # T-250t：拉取行来源=本人姓名
@@ -12672,8 +12826,9 @@ def weekly_pull(week: str = '', scope: str = '', username: str = Depends(require
             out = [x for x in out if (x.get('src_card') or '') not in _used]
             _skipped = _before - len(out)
     out.sort(key=lambda x: (x['category'], x['board'], x['item']))
-    return {'week': week, 'rows': out, 'snapshot': True,
-            'note': '仅拉取您作为事项负责人的事项（参与人不拉取）；快照副本的修改不会同步回事项工作台'}
+    return {'week': week, 'rows': out, 'snapshot': True, 'is_column_owner': True,
+            'note': '按您负责的板块拉取板块下全部事项（不按事项负责人过滤）；'
+                    '快照副本的修改不会同步回事项工作台'}
 
 
 @app.get('/api/weekly/assemble')
@@ -12761,13 +12916,17 @@ def weekly_link_cards(names: str = '', role: str = '', week: str = '', username:
             if r['name']:
                 people.add(r['name'])
     rows = _filter_cards_for_user(username, None, None, level='top', week=wk)[0]
+    # T-267i154：本人作为**有效板块负责人**的板块下全部事项也进候选 ——
+    # 与 /api/weekly/pull 的拉取范围同源（拉得到就必须手工选得到）。
+    own_cols = {(c['board_id'], c['column_id']) for c in _weekly_owned_columns(username)}
     want = {n.strip() for n in (names or '').replace('；', ';').split(';') if n.strip()}
     out = []
     for r in rows:
         owners = {x.strip() for x in (r.get('owner') or '').replace('；', ';').replace(',', ';').split(';') if x.strip()}
         if want and not (owners & want):
             continue                             # 来源锁定（T-250v）
-        if not (owners & people):
+        _in_my_col = (r.get('board_id'), r.get('column_id')) in own_cols
+        if not (owners & people) and not _in_my_col:
             continue                             # T-267i10：负责人超出角色作用域（含负责人为空）→ 不可选
         out.append({'card_id': r['card_id'], 'card_name': r['card_name'],
                     'board_name': r.get('board_name') or '', 'column_name': r.get('column_name') or '',

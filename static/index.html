@@ -10743,7 +10743,7 @@ function colRenderParticipants(){
 // 选人池（2026-11-17 层级约束）：**上级看板**的负责人与参与人 —— 与事项层级链
 // （cardPickPool：板块池 ⊆ 看板池）同思路闭环：板块的人只能来自看板的人。
 // 看板未配置负责人/参与人 → 池为空（picker 显示「无可选人员，请先配置上级」）。
-function colPickPool(boardId){
+function colPickPool(boardId,sameGroupOnly){
   const b=((ME&&ME.boards)||[]).find(function(x){return x.board_id===boardId});
   if(!b)return [];
   // #205q（2026-11-18 用户口径修订）：板块的选人/筛选受制于**看板** =
@@ -10761,11 +10761,23 @@ function colPickPool(boardId){
   // T-013c 同口径：离岗成员不进选人池（存量指派照常显示，新增不选）
   // #205q-fix：离岗判定改**账号层**（旧实现拿 label 比对姓名集合，永不命中）
   const departedAcc=new Set(BC_ACL_MEMBERS.filter(function(x){return x.status==='departed'}).map(function(x){return x.account}));
-  const labels=accs.filter(Boolean).filter(function(a){return !departedAcc.has(a);}).map(function(a){
+  let pairs=accs.filter(Boolean).filter(function(a){return !departedAcc.has(a);}).map(function(a){
     const m=BC_ACL_MEMBERS.filter(function(x){return x.account===a})[0];
-    return m?m.label:a;
-  }).filter(Boolean);
-  return [...new Set(labels)];
+    return {label:(m?m.label:a),ids:(m&&m.groupIds)||[]};
+  }).filter(function(x){return !!x.label});
+  /* T-267i154：板块负责人须与看板负责人**同一小组**（与后端 _column_owner_group_error 同口径：
+     任一方无小组归属 → 放行；仅双方可判定且无交集才从候选剔除）。
+     sameGroupOnly=true 仅用于「板块负责人」选择器；板块参与人不受此限。 */
+  if(sameGroupOnly){
+    const bm=BC_ACL_MEMBERS.filter(function(x){return x.account===(b.owner||'')})[0];
+    const bg=(bm&&bm.groupIds)||[];
+    if(bg.length){
+      pairs=pairs.filter(function(x){
+        return !x.ids.length||x.ids.some(function(id){return bg.indexOf(id)>=0});
+      });
+    }
+  }
+  return [...new Set(pairs.map(function(x){return x.label}))];
 }
 function colNamesToAccounts(names){
   return (names||[]).map(function(n){
@@ -10781,9 +10793,11 @@ function colInitPickers(){
   // 编辑模式看板锁定为 COLUMN_EDIT_BOARD。
   const bid=COLUMN_MODE==='edit'?COLUMN_EDIT_BOARD:((document.getElementById('c_board')||{}).value||'');
   const pool=colPickPool(bid);
+  /* T-267i154：板块负责人候选收口到「与看板负责人同组」；参与人仍用原池（不受同组限制） */
+  const poolOwner=colPickPool(bid,true);
   window._colOwnerArr=(COL_OWNER?[colOwnerLabel(COL_OWNER)]:[]);
   window._colPartsArr=COL_PARTS.map(colPartsLabel);
-  initPersonPicker('c_owner',window._colOwnerArr,pool,'c_parts',true);
+  initPersonPicker('c_owner',window._colOwnerArr,poolOwner,'c_parts',true);
   initPersonPicker('c_parts',window._colPartsArr,pool,'c_owner',false);
   colPaintPickerPerm();
 }
@@ -17560,7 +17574,8 @@ async function bcLoadAclMembers(){
         if(!acc)return null;                  // 没有登录账号的成员不能作为负责人
         return {account:acc,name:m.name||acc,label:(m.name||acc)+(m.name&&m.name!==acc?'('+acc+')':''),
                 status:m.status||'',         // T-013c：离岗标记（label 映射保留完整，选人池过滤）
-                depts:m.departments||[]};    // #165 部门（数组）：看板选人部门约束用
+                depts:m.departments||[],     // #165 部门（数组）：看板选人部门约束用
+                groupIds:m.group_ids||[]};   // T-267i154 小组归属（板块负责人同组过滤用，与后端同源）
       }).filter(function(x){return x});
       BC_ACL_LOADED=true;
     }catch(e){ BC_ACL_MEMBERS=[]; }
@@ -18469,8 +18484,8 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
     /* ── 第一部分：周报集成（T-267i45 大改：原【下级状态】→【周报集成】；我行排第一；三键常显按勾选调度） ── */
     h+='<div class="wk-sec" id="wkAsmSec"><div style="display:flex;align-items:center;gap:10px"><h4 style="margin:0">周报集成</h4><span style="flex:1"></span>'
       +'<span style="display:flex;gap:8px;flex:none">'
-      +'<button class="wk-btn" onclick="wkIntegrate()" title="按勾选执行：勾选【我】=拉取自己负责的事项（覆盖本组）；勾选其他人员=集成其已审核周报（覆盖更新其集成行）">集成</button>'
-      +'<button class="wk-btn" onclick="wkIntegrateAppend()" title="按勾选执行：勾选【我】=追加拉取自己的事项；勾选其他人员=追加集成其周报（纯追加不覆盖）">追加</button>'
+      +'<button class="wk-btn" onclick="wkIntegrate()" title="按勾选执行：勾选【我】=拉取自己负责的板块下全部事项（覆盖本组）；勾选其他人员=集成其已审核周报（覆盖更新其集成行）">集成</button>'
+      +'<button class="wk-btn" onclick="wkIntegrateAppend()" title="按勾选执行：勾选【我】=追加拉取自己负责的板块下全部事项；勾选其他人员=追加集成其周报（纯追加不覆盖）">追加</button>'
       +'<button class="wk-btn d" onclick="wkIntegrateClear()" title="按勾选执行：勾选【我】=剔除拉取数据；勾选其他人员=剔除其集成数据">剔除</button>'
       +'</span></div>';
     h+='<div id="wkChildrenBrief"></div>';
@@ -19576,7 +19591,11 @@ function wkPull(scope){
   var grp=scope==='board'?'p2':'p1';
   var label=scope==='board'?'追加拉取':'拉取事项';
   api('/api/weekly/pull?week='+encodeURIComponent(WK.week)+'&scope='+scope).then(function(r){
-    if(!r.rows.length){toast('所选周没有可'+label+'的板块事项');return}
+    if(!r.rows.length){
+      /* T-267i154：拉取口径 = 板块负责人（非板块负责人结果必为空，单独说明原因） */
+      toast(r.is_column_owner===false?'您不是任何板块的负责人，没有可拉取的事项':('所选周没有可'+label+'的板块事项'));
+      return;
+    }
     var doApply=function(){
       wkPushHist();
       /* T-267i39：按事项 card_id 全表去重——候选已在当前周报任意行（p1/p2/带链接手工行/集成行）中则跳过；
@@ -19631,7 +19650,7 @@ function wkChildrenBrief(info){
   var mySt=info.my?info.my.status:'';
   var nc=WK.rows.length?'':' wk-nc';   // T-267i49：无数据时姓名不可选（视觉+行为）
   var meRow='<div class="wk-child wk-grid">'
-    +'<input type="checkbox" style="cursor:pointer" '+(WK.asmSel['__me__']?'checked':'')+' onchange="wkAsmSel(\'__me__\',this.checked)" title="勾选【我】后点【集成/追加/剔除】= 对自己负责的事项执行拉取组操作">'
+    +'<input type="checkbox" style="cursor:pointer" '+(WK.asmSel['__me__']?'checked':'')+' onchange="wkAsmSel(\'__me__\',this.checked)" title="勾选【我】后点【集成/追加/剔除】= 对自己负责的板块执行拉取组操作">'
     +'<b class="wk-name'+(_wkSrcHas(myNm)?' on':'')+nc+'" onclick="wkSrcToggleName(\''+wkEsc(myNm)+'\')" title="点击按来源人筛选下方表格行">我</b>'
     +'<span class="wk-badge">'+wkEsc(info.ctx?info.ctx.role_name:'')+'</span>'
     +'<span class="hk-c">'+wkStBadge(mySt)+'</span>'   /* T-267i60/61：【我】行与其他行同一徽标渲染 */
