@@ -15474,12 +15474,24 @@ function renderWgList(){
 function applyOrgDefaultFold(){
   if(typeof WG_COLLAPSED==='undefined'||!WG_COLLAPSED)window.WG_COLLAPSED=new Set();
   WG_COLLAPSED.clear();
+  var byId={};
+  (ORG_FLAT||[]).forEach(function(nd){byId[nd.id]=nd;});
+  var keep=new Set();
+  /* 有权限的节点 = 展开；并且**沿祖先链向上全部展开** ——
+     否则组长（如 lsy 只在「成本组」有权限）会因上级部门无权限而被折叠，
+     小组根本不渲染、他连自己负责的组都看不到（用户 2026-12-04 报障）。 */
   (ORG_FLAT||[]).forEach(function(nd){
-    /* 顶层节点（中心）**始终展开** —— 否则整棵树被折叠成一行，用户连「哪些部门存在」都看不到，
-       更谈不上点开有权限的部门（用户 2026-12-04 报障：财务中心被折叠） */
-    if(!nd.parent_id)return;
     var can=!!(nd.in_my_scope||nd.can_manage_node||nd.can_add_child||nd.can_config_bind);
-    if(!can)WG_COLLAPSED.add(nd.id);
+    if(!can)return;
+    var cur=nd,guard=0;
+    while(cur&&guard<30){
+      guard++;
+      keep.add(cur.id);
+      cur=cur.parent_id?byId[cur.parent_id]:null;
+    }
+  });
+  (ORG_FLAT||[]).forEach(function(nd){
+    if(!keep.has(nd.id) && nd.parent_id)WG_COLLAPSED.add(nd.id);   /* 顶层始终展开 */
   });
 }
 function toggleWg(id){
