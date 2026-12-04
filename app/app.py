@@ -1437,10 +1437,8 @@ def _ensure_board_not_archived(board_id: str):
     在封存状态下一律 403，启用后才能再编辑。管理员同样受限（封存=冻结编辑）。"""
     row = dbq('SELECT archived FROM boards WHERE board_id=?', (board_id,))
     if row and (row[0]['archived'] or 0) == 1:
-        # T-267i147（2026-12-04 用户口径）：已删除架构下的看板**不再用封存态限制编辑** ——
-        # 该页是它们唯一入口，若还要求「先启用」就没有可操作路径了。
-        if _is_orphan_board(board_id):
-            return
+        # T-267i148（2026-12-04 用户口径）：【已删除架构】页**不再涉及看板的编辑与管理**，
+        # 封存看板统一回【看板管理】由部门长启用 → 恢复原本的「封存即冻结编辑」语义。
         raise HTTPException(403, '看板已封存，启用后才能编辑配置')
 
 
@@ -8868,11 +8866,11 @@ def delete_org_node(nid: int, username: str = Depends(require_auth), request: Re
         if _s:
             _bc_link[r["board_id"]] = _s
 
+    # T-267i148（2026-12-04 用户口径）：**架构被删除 → 其关联看板一律封存**，
+    # 不再区分「是否还有其他存活节点共享」。封存后这些看板从常规视图（侧栏/列表/
+    # 搜索/统计）退出，由**看板归属部门的部门长**在【看板管理】里看到并决定是否启用。
     archived, kept = [], []
     for _bid in sorted(board_ids):
-        if _wg_owner.get(_bid) or _bc_link.get(_bid):
-            kept.append(_bid)
-            continue
         _n = dbe("UPDATE boards SET archived=1, archived_at=datetime('now','localtime'), "
                  "archived_by=? WHERE board_id=? AND IFNULL(archived,0)=0",
                  ("node-delete:" + username, _bid))

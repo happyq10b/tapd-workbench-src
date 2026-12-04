@@ -15721,7 +15721,7 @@ function renderOrgDeleted(box){
   const list=ORG_DELETED||[];
   if(!list.length){
     box.innerHTML='<div style="padding:36px 20px;text-align:center;color:var(--text2);font-size:12.5px;line-height:1.9">'
-      +'暂无已删除的架构节点<br><span style="font-size:11.5px;color:var(--text3)">删除架构节点后可在本页查看、恢复或彻底删除</span></div>';
+      +'暂无已删除的架构节点<br><span style="font-size:11.5px;color:var(--text3)">删除架构节点后可在本页恢复或彻底删除</span></div>';
     return;
   }
   const ids=new Set(list.map(function(n){return n.id;}));
@@ -15729,63 +15729,28 @@ function renderOrgDeleted(box){
   list.forEach(function(x){(byP[x.parent_id]=byP[x.parent_id]||[]).push(x);});
   const typeName={center:'中心',dept:'部门',group:'常规小组',special:'专项小组'};
   const rows=[];
-  const boardRow=function(b,dep){
-    return '<div style="display:flex;align-items:center;gap:8px;padding:6px 12px;padding-left:'+(12+dep*18+22)+'px;'
-      +'border-bottom:1px dashed var(--border);background:rgba(0,0,0,.015);font-size:12.5px">'
-      +'<span style="color:var(--text3);flex-shrink:0;font-size:11px">🗂</span>'
-      +'<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer"'
-      +' onclick="openOrphanBoard(\''+esc(b.board_id)+'\',\''+esc(b.board_name)+'\')" title="打开该看板查看事项">'+esc(b.board_name)+'</span>'
-      +(b.archived?'<span style="font-size:10.5px;color:#854F0B;background:#FAEEDA;border-radius:3px;padding:0 5px;flex-shrink:0">封存中</span>':'')
-      +'<span style="flex:1"></span>'
-      +'<button class="icon-btn" onclick="orphanEditBoard(\''+esc(b.board_id)+'\')" title="编辑看板（不校验封存状态）">编辑</button>'
-      +'<button class="icon-btn delete" onclick="orphanDeleteBoard(\''+esc(b.board_id)+'\',\''+esc(b.board_name)+'\')" title="彻底删除该看板（连带板块与事项，不可逆）">删除</button>'
-      +'</div>';
-  };
   (function walk(nodes,dep){
     (nodes||[]).sort(function(a,b){return (a.id-b.id);}).forEach(function(x){
       const pad=12+dep*18;
       const ts=x.deleted_at?esc(x.deleted_at.slice(0,16)):'—';
       const parent=x.parent_name?('上级：'+esc(x.parent_name)):'顶级节点';
-      const blist=x.boards||[];
-      const open=ORG_DEL_OPEN.has(x.id);
-      rows.push('<div style="display:flex;align-items:center;gap:8px;padding:8px 12px;padding-left:'+pad+'px;'
+      rows.push('<div style="display:flex;align-items:center;gap:8px;padding:9px 12px;padding-left:'+pad+'px;'
         +'border-bottom:1px dashed var(--border);font-size:12.5px">'
-        +'<span onclick="toggleDelNode('+x.id+')" style="cursor:pointer;color:var(--text2);font-size:11px;flex-shrink:0;width:12px"'
-        +' title="'+(blist.length?'展开/收起其关联看板':'无关联看板')+'">'+(blist.length?(open?'▼':'▶'):'·')+'</span>'
+        +'<span style="color:var(--text3);flex-shrink:0;font-size:11px">◻</span>'
         +'<span style="font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(x.name)+'</span>'
         +'<span style="font-size:10.5px;color:var(--text3);background:var(--bg);border:1px solid var(--border);border-radius:3px;padding:0 5px;flex-shrink:0">'
         +(typeName[x.node_type]||esc(x.node_type))+'</span>'
         +'<span style="font-size:11px;color:var(--text3);flex-shrink:0">'+parent+' · 删除于 '+ts+'</span>'
-        +(blist.length?('<span style="font-size:10.5px;color:var(--text3);flex-shrink:0">关联看板 '+blist.length+'</span>'):'')
         +'<span style="flex:1"></span>'
         +'<button class="icon-btn" onclick="restoreOrgNode('+x.id+',\''+esc(x.name)+'\')" title="恢复该节点及其同批删除的下级">恢复</button>'
         +(x.can_purge?('<button class="icon-btn delete" onclick="purgeOrgNode('+x.id+',\''+esc(x.name)+'\')" title="彻底删除（物理删除，不可恢复）">彻底删除</button>'):'')
         +'</div>');
-      if(open){
-        rows.push(blist.length
-          ? blist.map(function(b){return boardRow(b,dep);}).join('')
-          : '<div style="padding:6px 12px;padding-left:'+(pad+22)+'px;font-size:11.5px;color:var(--text3)">该架构下无独占看板</div>');
-      }
       if(byP[x.id])walk(byP[x.id],dep+1);
     });
   })(list.filter(function(x){return !ids.has(x.parent_id);}),0);
   box.innerHTML=rows.join('')
     +'<div style="margin-top:10px;font-size:11.5px;color:var(--text3);padding:0 10px;line-height:1.8">'
-    +'共 '+list.length+' 个已删除节点 · 展开可见其独占看板（同时挂在其他架构下的看板不在此显示）· 看板可直接编辑，不再校验封存状态</div>';
-}
-function toggleDelNode(nid){
-  ORG_DEL_OPEN.has(nid)?ORG_DEL_OPEN.delete(nid):ORG_DEL_OPEN.add(nid);
-  renderWgList();
-}
-async function purgeOrgNode(nid,name){
-  if(!confirm('彻底删除架构「'+name+'」？\n\n⚠️ 不可恢复：该节点及其已删除的下级将被物理删除，节点任职记录一并清除。\n（其下看板不会被删除，可在本页单独删除）'))return;
-  try{
-    const r=await api('/api/org/nodes/'+nid+'/purge',{method:'POST'});
-    toast('已彻底删除「'+name+'」');
-    await ensureOrgTree(true);
-    ME=await api('/api/me');
-    renderWgList();
-  }catch(e){toast(e.message)}
+    +'共 '+list.length+' 个已删除节点 · 本页只做架构的恢复与彻底删除；看板请在【看板管理】中启用或删除</div>';
 }
 async function restoreOrgNode(nid,name){
   if(!confirm('恢复架构节点「'+name+'」？\n\n该节点及其同批删除的下级将重新可见；\n因删除而封存的看板会一并启用（看板归属不变）。'))return;
