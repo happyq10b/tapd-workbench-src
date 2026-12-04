@@ -1380,17 +1380,15 @@ def _orphan_ctx():
 
 
 def _board_alive_links(bid: str, alive, cfg, node_wg, wg) -> set:
-    """看板仍挂靠的**存活**节点集合（归属 / 协同 / 工作组绑定 三条路径）。"""
+    """看板仍被哪些**存活节点绑定**（只看 workgroups.boards「节点绑定」这一条路径）。
+
+    T-267i147-bis（2026-12-04 用户澄清口径）：判定「是否同时挂靠在其他架构下」
+    **以节点绑定为准，不看归属部门** —— 归属部门只是看板挂在哪个部门下，
+    而节点绑定才是「这个架构在用哪些看板」。
+    例：统筹绑定了「综合工作事项 / 海南工作专项」，两者归属核算部（存活），
+    但它们并没有绑定到别的架构 → 删除统筹后仍应在【已删除架构】页可见可编辑。
+    """
     links = set()
-    for r in cfg:
-        if r['board_id'] != bid:
-            continue
-        if r['dept_node_id'] in alive:
-            links.add(r['dept_node_id'])
-        for x in (r['collab_depts'] or '').split(','):
-            x = x.strip()
-            if x.isdigit() and int(x) in alive:
-                links.add(int(x))
     for nid in alive:
         w = node_wg.get(nid) or 0
         if not w:
@@ -1421,19 +1419,16 @@ def _node_linked_boards(nid: int, alive, cfg, node_wg, wg) -> list:
 
 
 def _is_orphan_board(bid: str) -> bool:
-    """看板是否「只挂靠在已软删节点上」（归属节点已删 + 无任何存活挂靠）。
+    """看板是否属于【已删除架构】页管辖（出现在任一已删节点的关联看板里）。
 
-    用于豁免封存态对编辑的限制（用户：已删除架构页内不再按封存/启用判断操作）。
+    用于豁免封存态对编辑的限制（用户：该页内不再按封存/启用判断操作）。
     """
-    row = dbq('SELECT dept_node_id FROM board_config WHERE board_id=?', (bid,))
-    if not row or not row[0]['dept_node_id']:
-        return False
-    nid = row[0]['dept_node_id']
-    nr = dbq('SELECT IFNULL(deleted,0) AS d FROM org_nodes WHERE id=?', (nid,))
-    if not nr or not nr[0]['d']:
-        return False
     alive, cfg, node_wg, wg = _orphan_ctx()
-    return not _board_alive_links(bid, alive, cfg, node_wg, wg)
+    deleted = [r['id'] for r in dbq('SELECT id FROM org_nodes WHERE IFNULL(deleted,0)=1')]
+    for nid in deleted:
+        if bid in _node_linked_boards(nid, alive, cfg, node_wg, wg):
+            return True
+    return False
 
 
 def _ensure_board_not_archived(board_id: str):
