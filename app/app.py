@@ -1366,12 +1366,86 @@ def _archived_board_ids():
         return set()   # 库尚未迁移（无 archived 列）时按「无封存」处理
 
 
+def _orphan_ctx():
+    """一次性取出「挂靠关系」计算所需数据（节点/看板/绑定）。
+
+    2026-12-04 T-267i147：已删除架构页需要判断「看板是否只挂靠在已删节点上」，
+    节点 25 / 看板 24 规模很小，一次性取全量比逐条查快得多。
+    """
+    alive = {r['id'] for r in dbq('SELECT id FROM org_nodes WHERE IFNULL(deleted,0)=0')}
+    cfg = [dict(r) for r in dbq('SELECT board_id, dept_node_id, collab_depts FROM board_config')]
+    node_wg = {r['id']: (r['wg_id'] or 0) for r in dbq('SELECT id, wg_id FROM org_nodes')}
+    wg = {r['id']: (r['boards'] or '') for r in dbq('SELECT id, boards FROM workgroups')}
+    return alive, cfg, node_wg, wg
+
+
+def _board_alive_links(bid: str, alive, cfg, node_wg, wg) -> set:
+    """看板仍挂靠的**存活**节点集合（归属 / 协同 / 工作组绑定 三条路径）。"""
+    links = set()
+    for r in cfg:
+        if r['board_id'] != bid:
+            continue
+        if r['dept_node_id'] in alive:
+            links.add(r['dept_node_id'])
+        for x in (r['collab_depts'] or '').split(','):
+            x = x.strip()
+            if x.isdigit() and int(x) in alive:
+                links.add(int(x))
+    for nid in alive:
+        w = node_wg.get(nid) or 0
+        if not w:
+            continue
+        if bid in [y.strip() for y in (wg.get(w) or '').split(',') if y.strip()]:
+            links.add(nid)
+    return links
+
+
+def _node_linked_boards(nid: int, alive, cfg, node_wg, wg) -> list:
+    """某（已删）节点下应展示的看板：挂靠它、且**没有**存活挂靠的。
+
+    用户口径（2026-12-04）：若看板同时挂靠在其他架构下（任一存活节点），
+    则该看板仍在原架构正常访问，**不在已删除架构页体现**。
+    """
+    cand = set()
+    for r in cfg:
+        if r['dept_node_id'] == nid:
+            cand.add(r['board_id'])
+        for x in (r['collab_depts'] or '').split(','):
+            x = x.strip()
+            if x.isdigit() and int(x) == nid:
+                cand.add(r['board_id'])
+    w = node_wg.get(nid) or 0
+    if w:
+        cand |= {y.strip() for y in (wg.get(w) or '').split(',') if y.strip()}
+    return sorted(b for b in cand if not _board_alive_links(b, alive, cfg, node_wg, wg))
+
+
+def _is_orphan_board(bid: str) -> bool:
+    """看板是否「只挂靠在已软删节点上」（归属节点已删 + 无任何存活挂靠）。
+
+    用于豁免封存态对编辑的限制（用户：已删除架构页内不再按封存/启用判断操作）。
+    """
+    row = dbq('SELECT dept_node_id FROM board_config WHERE board_id=?', (bid,))
+    if not row or not row[0]['dept_node_id']:
+        return False
+    nid = row[0]['dept_node_id']
+    nr = dbq('SELECT IFNULL(deleted,0) AS d FROM org_nodes WHERE id=?', (nid,))
+    if not nr or not nr[0]['d']:
+        return False
+    alive, cfg, node_wg, wg = _orphan_ctx()
+    return not _board_alive_links(bid, alive, cfg, node_wg, wg)
+
+
 def _ensure_board_not_archived(board_id: str):
     """#205ad-bis-2（用户需求）：封存看板的**配置编辑一并锁定** ——
     配置保存（PUT board-config）与负责人/参与人变更（PUT boards/{bid}/acl）
     在封存状态下一律 403，启用后才能再编辑。管理员同样受限（封存=冻结编辑）。"""
     row = dbq('SELECT archived FROM boards WHERE board_id=?', (board_id,))
     if row and (row[0]['archived'] or 0) == 1:
+        # T-267i147（2026-12-04 用户口径）：已删除架构下的看板**不再用封存态限制编辑** ——
+        # 该页是它们唯一入口，若还要求「先启用」就没有可操作路径了。
+        if _is_orphan_board(board_id):
+            return
         raise HTTPException(403, '看板已封存，启用后才能编辑配置')
 
 
@@ -8523,6 +8597,10 @@ def get_org_tree(username: str = Depends(require_auth)):
     _nmap_all = {r['id']: dict(r) for r in dbq(
         'SELECT id, name, node_type, parent_id, IFNULL(deleted,0) deleted, deleted_at FROM org_nodes')}
     _heads_tree = set() if is_admin(username) else _arch_head_nodes(dbq, username)
+    # T-267i147：已删除架构页 = 节点 + 其下**无存活挂靠**的关联看板（可直接编辑/删除）
+    _ectx = _orphan_ctx()
+    _brow = {b['board_id']: dict(b) for b in dbq(
+        'SELECT board_id, board_name, IFNULL(archived,0) AS archived FROM boards')}
     _del_nodes = []
     for r in dbq('SELECT id, name, node_type, parent_id, deleted_at FROM org_nodes '
                  'WHERE IFNULL(deleted,0)=1 ORDER BY deleted_at DESC, id'):
@@ -8530,12 +8608,20 @@ def get_org_tree(username: str = Depends(require_auth)):
         _nr['parent_id'] = _nr['parent_id'] or 0
         if not _org_can_delete_node(username, dict(_nr, deleted=1), _nmap_all, _heads_tree):
             continue
+        _bids = _node_linked_boards(_nr['id'], *_ectx)
+        _nr['boards'] = [{
+            'board_id': _b, 
+            'board_name': (_brow.get(_b) or {}).get('board_name', '') or _b,
+            'archived': int((_brow.get(_b) or {}).get('archived') or 0),
+        } for _b in _bids]
         _del_nodes.append({
             'id': _nr['id'], 'name': _nr['name'], 'node_type': _nr['node_type'],
             'parent_id': _nr['parent_id'],
             'parent_name': (_nmap_all.get(_nr['parent_id']) or {}).get('name', ''),
             'deleted_at': _nr['deleted_at'] or '',
             'can_restore': True,
+            'can_purge': username == SUPER_ADMIN,
+            'boards': _nr['boards'],
         })
     _resp = {'tree': build(0), 'roles_by_type': roles_by_type,
              'type_names': ORG_TYPE_NAMES, 'unassigned_boards': _unassigned,
@@ -8906,6 +8992,60 @@ def restore_org_node(nid: int, username: str = Depends(require_auth), request: R
         return {'ok': True, 'restored_nodes': len(scope),
                 'unarchived_boards': unarchived,
                 'node_id': nid, 'node_name': node['name']}
+    finally:
+        if _fresh:
+            _lock_release(_lk, username)
+
+@app.post('/api/org/nodes/{nid}/purge')
+def purge_org_node(nid: int, username: str = Depends(require_auth), request: Request = None):
+    """彻底删除已软删的架构节点（物理删除，不可恢复）—— T-267i147。
+
+    用户口径（2026-12-04）：【已删除架构】页支持对架构执行彻底删除。
+    · **仅内置超级管理员**（username == SUPER_ADMIN），无其他后门
+    · 仅允许删除**已软删**节点（存活节点必须先走「删除」再彻底删除，防误操作）
+    · 级联：同批已删后代一并物理删除；对应 workgroups 行在无节点引用时清掉
+    · 节点下若仍有**存活**下级 → 拒绝（避免把存活节点变孤儿）
+    · 不动物理看板；看板请在该页或看板管理里单独删除
+    """
+    if username != SUPER_ADMIN:
+        raise HTTPException(403, '仅超级管理员可彻底删除架构节点')
+    node = _org_node(nid)
+    if not node:
+        raise HTTPException(404, '节点不存在')
+    _d = dbq('SELECT IFNULL(deleted,0) AS d FROM org_nodes WHERE id=?', (nid,))
+    if not _d or not _d[0]['d']:
+        raise HTTPException(409, '该节点未被删除，请先删除后再彻底删除')
+
+    _rows = [dict(r) for r in dbq('SELECT id, parent_id, IFNULL(deleted,0) AS d FROM org_nodes')]
+    _alive_children = [r['id'] for r in _rows
+                       if r['parent_id'] == nid and not r['d']]
+    if _alive_children:
+        raise HTTPException(409, '该节点下仍有存活子节点，请先删除它们')
+    _desc = _org_node_descendants(nid, rows=[r for r in _rows if r['d']])
+    scope = {nid} | _desc
+
+    _node_wg = {r['id']: (r['wg_id'] or 0) for r in dbq('SELECT id, wg_id FROM org_nodes')}
+    _lk = 'org:' + str(nid)
+    _fresh = _lock_oneshot(_lk, username, '节点', '彻底删除')
+    try:
+        for _n in sorted(scope):
+            dbe('DELETE FROM org_appointments WHERE node_id=?', (_n,))
+            dbe('DELETE FROM org_nodes WHERE id=?', (_n,))
+        # workgroups 兼容行：无任何节点再引用时清理
+        _wg_del = 0
+        for _n in sorted(scope):
+            _wgid = _node_wg.get(_n) or 0
+            if not _wgid:
+                continue
+            if dbq('SELECT 1 FROM org_nodes WHERE wg_id=? LIMIT 1', (_wgid,)):
+                continue
+            dbe('DELETE FROM workgroups WHERE id=?', (_wgid,))
+            _wg_del += 1
+        audit_log(username, client_ip(request), 'org_node_purge',
+                  '节点 %s (id=%s)' % (node['name'], nid),
+                  '彻底删除：%d 个节点、清理 %d 个工作组行' % (len(scope), _wg_del), 'success')
+        return {'ok': True, 'purged_nodes': len(scope), 'purged_workgroups': _wg_del,
+                'node_name': node['name']}
     finally:
         if _fresh:
             _lock_release(_lk, username)
