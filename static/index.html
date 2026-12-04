@@ -15499,6 +15499,11 @@ async function ensureOrgTree(force){
     ORG_UNASSIGNED=od.unassigned_boards||[];
     ORG_ORPHAN=od.orphan_boards||[];   // T-267i144：非超管后端不返回该字段 → 恒为空
     ORG_DELETED=od.deleted_nodes||[];  // T-267i145：已删节点（后端只下发有权恢复的）
+    /* T-267i146（2026-12-04 故障修复）：/api/org/tree **不下发 wg_boards**，
+       必须用 WG_FLAT 重新补齐 —— 否则刷新后小组行「看板：xxx」变「未绑定看板」、
+       编辑面板勾选清空，此时一保存就会把 workgroups.boards 写成空（真实绑定丢失）。
+       原实现只在 WS edit_lock 分支补，凡是其他地方调 ensureOrgTree(true) 都会中招。 */
+    if(typeof syncWgBoards==='function')syncWgBoards();
     ORG_ROLES_BY_TYPE=od.roles_by_type||ORG_ROLES_BY_TYPE;
     ORG_TYPE_NAMES=od.type_names||ORG_TYPE_NAMES;
     // 汇总架构里的全部人员姓名
@@ -15753,6 +15758,7 @@ async function restoreOrgNode(nid,name){
     const extra=(r&&r.unarchived_boards&&r.unarchived_boards.length)?('，并启用 '+r.unarchived_boards.length+' 个看板'):'';
     toast('已恢复「'+name+'」'+extra);
     await ensureOrgTree(true);
+    if(typeof syncWgBoards==='function')syncWgBoards();   // T-267i146：恢复后重同步节点绑定
     ME=await api('/api/me');
     renderWgList(); renderTabs();
   }catch(e){toast(e.message)}
