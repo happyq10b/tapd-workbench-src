@@ -2021,8 +2021,8 @@ word-break:break-all;-webkit-user-select:all;user-select:all;text-align:left}
 padding:10px 22px;border-radius:6px;font-size:14px;font-weight:600;text-decoration:none;cursor:pointer}
 #fileGuard .fg-btn:hover{background:#003d99}
 </style>
-/* ===== T-267i91 BEGIN 内联块 ===== */
-/* ① 字段注册表（系统唯一真源 · 与后端 app/text_limits.py 同 key 集合） */
+<!-- ===== T-267i91 BEGIN 内联块 ===== -->
+<!-- ① 字段注册表（系统唯一真源 · 与后端 app/text_limits.py 同 key 集合） -->
 <script>
 /* =======================================================================
    文本字段字数限制 —— 字段注册表（系统唯一真源）
@@ -2058,7 +2058,7 @@ window.TEXT_FIELDS = [
   {key:'column_year',      name:'归属年份',      module:'板块编辑/新增', page:'事项工作台', loc:'编辑板块弹窗 · 归属年份',      max:4,    min:4, storage:1, hint:'固定 4 位年份'},
 
   /* ── 看板管理 ── */
-  {key:'board_name',       name:'看板名称',      module:'看板管理',      page:'事项工作台', loc:'新建/编辑看板弹窗 · 名称',      max:0,    min:1, storage:1, hint:''},
+  {key:'board_name',       name:'看板名称',      module:'看板管理',      page:'事项工作台', loc:'新建/编辑看板弹窗 · 名称',      max:100   ,    min:1, storage:1, hint:''},
   {key:'board_remark',     name:'看板备注',      module:'看板管理',      page:'事项工作台', loc:'新建看板弹窗 · 备注',            max:0,    min:0, storage:1, hint:'多行文本'},
   {key:'board_col_name',   name:'看板名称（表内）', module:'看板管理',    page:'事项工作台', loc:'看板表格 · 行内编辑',            max:100,  min:0, storage:1, hint:''},
 
@@ -2075,8 +2075,8 @@ window.TEXT_FIELDS = [
   /* ── 部门管理 ── */
   {key:'dept_slogan',      name:'部门口号',      module:'部门管理',      page:'人员管理',   loc:'部门编辑弹窗 · 口号',            max:200,  min:0, storage:1, hint:''},
   {key:'dept_intro',       name:'部门介绍',      module:'部门管理',      page:'人员管理',   loc:'部门编辑弹窗 · 介绍',            max:4000, min:0, storage:1, hint:'多行文本'},
-  {key:'dept_honor_name',  name:'荣誉名称',      module:'部门管理',      page:'人员管理',   loc:'部门荣誉列表 · 名称',            max:0,    min:0, storage:1, hint:''},
-  {key:'dept_honor_remark',name:'荣誉备注',      module:'部门管理',      page:'人员管理',   loc:'部门荣誉列表 · 备注',            max:0,    min:0, storage:1, hint:''},
+  {key:'dept_honor_name',  name:'荣誉名称',      module:'部门管理',      page:'人员管理',   loc:'部门荣誉列表 · 名称',            max:60    ,    min:0, storage:1, hint:''},
+  {key:'dept_honor_remark',name:'荣誉备注',      module:'部门管理',      page:'人员管理',   loc:'部门荣誉列表 · 备注',            max:200   ,    min:0, storage:1, hint:''},
 
   /* ── 人员管理 ── */
   {key:'staff_empno',      name:'工号',          module:'人员管理',      page:'人员管理',   loc:'人员信息表 · 行内编辑',          max:0,    min:0, storage:1, hint:''},
@@ -2108,7 +2108,7 @@ window.TEXT_FIELDS = [
   {key:'column_comment',   name:'板块评论',      module:'评论',          page:'事项工作台', loc:'板块详情 · 评论框',              max:2000, min:1, storage:1, hint:'后端原限 2000'},
 
   /* ── 导入导出模板 ── */
-  {key:'export_tpl_name',  name:'导入模板名',    module:'导入导出模板',  page:'导入导出',   loc:'导出模板弹窗 · 名称',            max:0,    min:1, storage:1, hint:''},
+  {key:'export_tpl_name',  name:'导入模板名',    module:'导入导出模板',  page:'导入导出',   loc:'导出模板弹窗 · 名称',            max:50    ,    min:1, storage:1, hint:''},
 
   /* ── 查询/筛选类（不落库，仅前端提示） ── */
   {key:'q_search',         name:'全局搜索',      module:'查询筛选',      page:'事项工作台', loc:'顶部工具栏 · 搜索框',            max:0, min:0, storage:0, hint:'查询用，不落库'},
@@ -2132,7 +2132,7 @@ window.TEXT_FIELDS = [
   {key:'q_org_member',     name:'任命成员姓名',  module:'查询筛选',      page:'架构管理',   loc:'架构节点 · 任命输入框',          max:0, min:0, storage:1, hint:'联想搜索后写入任命'}
 ];
 </script>
-/* ② 配置页样式 */
+<!-- ② 配置页样式 -->
 <style>
 /* =======================================================================
    文本字段字数限制配置页 —— 样式（T-267i91）
@@ -2210,7 +2210,7 @@ window.TEXT_FIELDS = [
   .tl-search{width:200px}
 }
 </style>
-/* ③ 配置页逻辑 */
+<!-- ③ 配置页逻辑 -->
 <script>
 /* =======================================================================
    文本字段字数限制 —— 独立配置页（T-267i91）
@@ -2550,7 +2550,7 @@ window.__tlRender=function(){ tlRender(); };
 
 })();
 </script>
-/* ===== T-267i91 END 内联块 ===== */
+<!-- ===== T-267i91 END 内联块 ===== -->
 <script>
 /* =======================================================================
    组件：WkTable —— 零溢出表格（可拖拽列宽）· T-267i77
