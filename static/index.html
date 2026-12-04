@@ -1303,6 +1303,10 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .modal-wide .comment-item{padding:7px 0;font-size:13px}
 .modal-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;cursor:move;-webkit-user-select:none;user-select:none}
 .modal-header h2{font-size:16px;font-weight:600}
+/* T-267i138（用户 2026-12-04）：所有弹窗标题**允许复制** ——
+   .modal-header 为支持拖动设了 user-select:none，把标题也一起禁掉了。 */
+.modal-header h2,.modal-header .modal-title{
+  -webkit-user-select:text;user-select:text;cursor:text}
 .modal-close{border:none;background:none;font-size:18px;color:var(--text2);cursor:pointer;line-height:1}
 .modal-close:hover{color:var(--danger)}
 .modal-header:active{cursor:grabbing}
@@ -4788,6 +4792,8 @@ function setupDraggableModals(root){
       // T-221（用户口径）：仅按住**顶部标题栏**才可拖动 —— 正文/按钮/输入框不响应。
       // 标题栏内的按钮/输入/链接（状态按钮、✕ 等）仍不触发拖拽
       if(!e.target.closest('.modal-header'))return;
+      /* T-267i138：标题文字要能选中复制 → 标题上不启动拖动（可从标题栏空白处拖） */
+      if(e.target.closest('h2,.modal-title'))return;
       if(e.target.closest('button,input,select,textarea,a,[contenteditable]'))return;
       e.preventDefault();
       closeTreePick();
