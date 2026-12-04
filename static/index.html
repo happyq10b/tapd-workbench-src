@@ -18245,7 +18245,10 @@ function wkLoadPage(){
     _wkAutoGrow();                                   // T-265k：textarea 按内容增高
     wkFillWeekSel();                                // T-250z9：周选项填充（动态周数条）
     // T-267i46：wkBarBtnsRender 已移除——拉取/集成按钮迁周报集成卡，保存/提交迁周报编辑头
-    if(info.ctx&&info.ctx.level>=2)wkChildrenBrief(info);
+    /* T-267i157：**组员也渲染【我】行** —— T-267i154 起拉取按「板块负责人」口径，
+       组员（level=1）同样需要勾选【我】执行拉取/追加/剔除；原 level>=2 限制会让组员
+       在集成卡里看不到自己（用户 2026-12-04 反馈「我消失了」）。无下级时仅一行【我】。 */
+    if(info.ctx)wkChildrenBrief(info);
   }).catch(function(e){body.innerHTML='<div class="wk-sec">加载失败：'+wkEsc(e.message||e)+'</div>'});
 }
 function wkStBadge(st){
