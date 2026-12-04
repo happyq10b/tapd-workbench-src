@@ -3980,7 +3980,7 @@ function goLogin(){
               <div id="g_roles_box" style="margin-top:6px;max-height:240px;overflow:auto"></div>
             </div>
             <div class="form-group" style="margin-top:10px;display:flex;flex-direction:column;min-height:0;flex-shrink:0">
-              <label id="g_boards_label" style="flex-shrink:0">板块绑定（可选）</label>
+              <label id="g_boards_label" style="flex-shrink:0">看板绑定（可选）</label>
               <input type="text" id="g_boards_search" class="form-input" placeholder="搜索板块（名称/ID）" style="margin-top:6px;flex-shrink:0;height:32px;font-size:13px">
               <div id="g_new_boards" style="display:flex;flex-direction:column;gap:6px;max-height:120px;overflow:auto;margin-top:6px"></div>
               <div style="font-size:12px;color:var(--text3);margin-top:4px;flex-shrink:0" id="g_boards_hint">先为部门配置看板，其子组只能选择部门范围内的看板；留空=不限制。</div>
@@ -14973,10 +14973,10 @@ function renderOrgIdle(){
   const wrap=document.getElementById('g_new_boards');
   if(wrap){
     wrap.dataset.boards=''; wrap.dataset.limit='[]'; wrap.dataset.readonly='';
-    wrap.innerHTML='<div style="color:var(--text3);font-size:12px;padding:10px 0;text-align:center">在左侧选中一个节点后<br>可在此配置板块绑定</div>';
+    wrap.innerHTML='<div style="color:var(--text3);font-size:12px;padding:10px 0;text-align:center">在左侧选中一个节点后<br>可在此配置看板绑定</div>';
   }
   // 下方 hint 已删（2026-11-04 用户反馈：与框内占位「在左侧选中一个节点后
-  // 可在此配置板块绑定」重复，留一个即可 —— 保留框内占位）。
+  // 可在此配置看板绑定」重复，留一个即可 —— 保留框内占位）。
   const hint=document.getElementById('g_boards_hint');
   if(hint)hint.textContent='';
   const s=document.getElementById('g_boards_search');
@@ -15095,13 +15095,21 @@ function renderBoardChecks(boards, limit, searchTerm, readonly){
   const node=ORG_FLAT.find(x=>x.id===ORG_SELECTED);
   const bindAllowed=!node||node.can_config_bind!==false;
   if(!bindAllowed)readonly=true;
+  /* T-267i112（用户 2026-12-04）：部门/中心节点的看板归属由「看板管理 · 归属部门」
+     统一决定 → 本面板对这类节点**只读**，且只列**归属该节点**的看板。
+     原实现把 WG_BOARDS 全量列出，导致核算部的看板出现在商务部节点下、
+     且看似可勾选（与提示语自相矛盾）。 */
+  const isDeptNode=!!node&&(node.node_type==='dept'||node.node_type==='center');
+  if(isDeptNode)readonly=true;
   if(input){ input.style.display=readonly?'none':''; input.disabled=!!readonly; }
-  const sel=boards==='*'?[]:(boards||'').split(',').filter(Boolean);
+  const sel=isDeptNode?((node&&node.owned_boards)||[]).slice()
+                          :(boards==='*'?[]:(boards||'').split(',').filter(Boolean));
   wrap.dataset.boards=sel.join(',');
   wrap.dataset.limit=JSON.stringify(limit||[]);
   wrap.dataset.readonly=readonly?'1':'';
   let pool=WG_BOARDS;
-  if(limit) pool=WG_BOARDS.filter(b=>limit.includes(b.board_id));
+  if(isDeptNode) pool=WG_BOARDS.filter(b=>sel.includes(b.board_id));   /* 只列归属本节点的看板 */
+  else if(limit) pool=WG_BOARDS.filter(b=>limit.includes(b.board_id));
   // 绑定池口径（2026-11-04 用户需求）：非管理员只能看到/选择**自己是负责人或参与人**的看板。
   // ⚠️ 本节点已绑定的看板**始终保留显示**（含管理员或他人此前绑的）——
   //    否则保存时不在池里的已绑项会被当成「取消勾选」误清掉。
@@ -15110,11 +15118,11 @@ function renderBoardChecks(boards, limit, searchTerm, readonly){
   const totalPool=pool.length;
   if(search) pool=pool.filter(b=>((b.board_name||'').toLowerCase().includes(search))||((b.board_id||'').toLowerCase().includes(search)));
   const chk=pool.map(b=>`<label class="tm-grp-opt${sel.includes(b.board_id)?' on':''}" style="display:flex;align-items:center;gap:6px;height:28px;box-sizing:border-box;border:1px solid var(--border);border-radius:4px;padding:2px 8px;background:var(--bg)"><input type="checkbox" class="g_brd_chk" value="${esc(b.board_id)}" ${sel.includes(b.board_id)?'checked':''}${readonly?' disabled':''}><span style="font-size:12.5px">${esc(b.board_name)}</span>${(!mineIds||mineIds.includes(b.board_id))?'':'<span style="font-size:10px;color:var(--text3);flex-shrink:0">已绑定</span>'}</label>`).join('');
-  wrap.innerHTML=(chk||'<span style="color:var(--text3);font-size:12px">'+(search?'无匹配板块':(limit?'上级部门未绑定看板，暂无可用选项':'暂无看板数据'))+'</span>');
+  wrap.innerHTML=(chk||'<span style="color:var(--text3);font-size:12px">'+(search?'无匹配看板':(limit?'上级部门未绑定看板，暂无可用选项':(isDeptNode?'该节点暂无归属看板（在「看板管理 · 归属部门」中指定）':'暂无看板数据')))+'</span>');
   if(!bindAllowed){
     hint.textContent='⚠ 该节点不在你的管辖范围内，看板绑定为只读，不可修改。';
   }else if(readonly){
-    hint.textContent='部门/中心节点的板块由「看板管理 · 归属部门」统一决定（当前 '+sel.length+' 个）；小组级节点仍可在此手动勾选。';
+    hint.textContent='部门/中心节点的看板由「看板管理 · 归属部门」统一决定（当前 '+sel.length+' 个，此处只读展示）；小组级节点仍可在此手动勾选。';
   }else if(mineIds){
     // 2026-11-04 绑定口径：候选 = 我可绑的看板 ∪ 本节点已绑定；
     // 架构负责人（arch）= 管辖架构下全部看板；部门长/组长（own）= 负责人/参与人
@@ -15305,7 +15313,7 @@ function renderWgList(){
       ${_olockHtml}
       <span style="color:var(--text2);font-size:11.5px;width:66px;flex-shrink:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${(()=>{const l=leaderOf(n);return l?esc(l):'<span style="color:var(--text3)">未任命</span>'})()}</span>
       <span style="font-size:11.5px;color:var(--text3);flex-shrink:0;min-width:44px;text-align:right" title="任职人数（一人多岗只计一次）">${apptCount(n)} 人</span>
-      <span style="color:${(n.node_type==='dept'||n.node_type==='center')?(n.owned_boards&&n.owned_boards.length?'var(--primary)':'var(--text3)'):(n.wg_boards?'var(--primary)':'var(--text3)')};font-size:12px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;padding-left:8px">${n.node_type==='center'?'🔒 全部看板（中心）':(n.node_type==='dept'?((n.owned_boards&&n.owned_boards.length)?('板块：'+boardNames(n.owned_boards.join(','))):'未归属板块（看板管理中指定）'):(n.wg_boards?('板块：'+boardNames(n.wg_boards)):'未绑定板块'))}</span>
+      <span style="color:${(n.node_type==='dept'||n.node_type==='center')?(n.owned_boards&&n.owned_boards.length?'var(--primary)':'var(--text3)'):(n.wg_boards?'var(--primary)':'var(--text3)')};font-size:12px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;padding-left:8px">${n.node_type==='center'?'🔒 全部看板（中心）':(n.node_type==='dept'?((n.owned_boards&&n.owned_boards.length)?('板块：'+boardNames(n.owned_boards.join(','))):'未归属看板（看板管理中指定）'):(n.wg_boards?('板块：'+boardNames(n.wg_boards)):'未绑定板块'))}</span>
       <span style="flex-shrink:0" onclick="event.stopPropagation()">
         ${(canEdit&&sib)?(()=>{const si=sib.findIndex(x=>x.id===n.id);const up=si>0,down=si>=0&&si<sib.length-1;
           return `<button class="icon-btn" onclick="event.stopPropagation();orgMoveNode(${n.id},'up')" title="上移（同级交换，不跨层级）"${up?'':' disabled style="opacity:.4"'}>↑</button>`
@@ -15504,8 +15512,11 @@ async function submitWgForm(){
     if(WG_EDIT_ID){
       if(ME.is_admin){
         await api('/api/org/nodes/'+WG_EDIT_ID,{method:'PUT',body:JSON.stringify(body)});
-        // 板块绑定走旧接口（workgroups），与新模型节点一一对应
-        if(node&&!isCenter){
+        // 看板绑定走旧接口（workgroups），与新模型节点一一对应
+        // T-267i112：**只有小组节点**才提交 boards —— 部门/中心节点的看板归属由
+        // 「看板管理 · 归属部门」(board_config) 决定，面板只是只读展示；
+        // 原条件 !isCenter 会把部门节点也提交 → 把只读展示值写进 workgroups.boards。
+        if(node&&node.node_type==='group'){
           const wg=WG_FLAT.find(x=>x.name===node.name);
           if(wg)await api('/api/workgroups/'+wg.id,{method:'PUT',body:JSON.stringify({name,parent_id:wg.parent_id,leader:wg.leader||'',function:node.function||'',boards})});
         }
