@@ -8254,6 +8254,35 @@ def _check_unique_slot(node_id: int, role_key: str, member_id: int, exclude_id: 
                                 f'当前已由 {rows[0]["name"]} 担任')
 
 
+# T-267i165（2026-12-05 用户口径）：每人只能隶属**一个常规小组**；专项小组不限；
+# 骨干（中心/部门骨干）与文书（中心/部门文书）不受此限制（跨组协作角色，不占组名额）。
+_GROUP_EXEMPT_ROLES = ('center_backbone', 'dept_backbone', 'dept_clerk', 'center_clerk')
+
+
+def _single_group_scope_error(member_id: int, node: dict, role_key: str,
+                              exclude_appt_id: int = 0) -> str:
+    """组员/组长的「一人一个常规小组」校验 → 错误文案（空=通过）。"""
+    if (node or {}).get('node_type') != 'group':
+        return ''                       # 部门/中心/专项小组不占常规组名额
+    if role_key not in ('member', 'group_leader'):
+        return ''                       # 骨干/文书等岗位不占
+    ex = dbq('SELECT 1 AS hit FROM org_appointments WHERE member_id=? AND role_key IN (%s) LIMIT 1'
+             % ','.join('?' * len(_GROUP_EXEMPT_ROLES)),
+             (member_id,) + _GROUP_EXEMPT_ROLES)
+    if ex:
+        return ''                       # 骨干/文书豁免
+    rows = dbq("""SELECT n.name AS name FROM org_appointments a
+                  JOIN org_nodes n ON n.id=a.node_id
+                  WHERE a.member_id=? AND a.node_id!=? AND a.id!=?
+                    AND n.node_type='group' AND n.deleted=0
+                    AND a.role_key IN ('member','group_leader') LIMIT 1""",
+               (member_id, node['id'], exclude_appt_id or 0))
+    if rows:
+        return ('该成员已隶属常规小组「%s」；每人只能隶属一个常规小组'
+                '（专项小组不限，骨干/文书除外）' % rows[0]['name'])
+    return ''
+
+
 def _role_scope_nodes(username: str, role_keys) -> set:
     """担任指定岗位的节点**及其全部后代**（任命管辖范围的通用闭包）。
 
@@ -9395,6 +9424,10 @@ def create_org_appointment(req: OrgAppointmentReq, username: str = Depends(requi
     _check_role_allowed(node['node_type'], role_key)
     _check_appoint_perm(username, node, role_key)
     _check_unique_slot(req.node_id, role_key, req.member_id)
+    # T-267i165：一人只能隶属一个常规小组（专项小组不限；骨干/文书豁免）
+    _grp_err = _single_group_scope_error(req.member_id, node, role_key)
+    if _grp_err:
+        raise HTTPException(400, _grp_err)
     # T-0172 同一小组内组长与组员不可由同一人兼任（与前端提交拦截同口径兜底）
     if role_key in ('group_leader', 'member'):
         other = 'member' if role_key == 'group_leader' else 'group_leader'
@@ -9492,6 +9525,11 @@ def move_org_appointment(req: OrgMoveApptReq, username: str = Depends(require_ad
     _fresh = _lock_oneshot(_lk, username, '节点', '调整任命')
     _check_role_allowed(node['node_type'], new_role)
     _check_unique_slot(new_node, new_role, row[0]['member_id'], exclude_id=req.appt_id)
+    # T-267i165：调整任命同样受「一人一个常规小组」约束（排除自身）
+    _grp_err = _single_group_scope_error(row[0]['member_id'], node, new_role,
+                                         exclude_appt_id=req.appt_id)
+    if _grp_err:
+        raise HTTPException(400, _grp_err)
     try:
         dbe('UPDATE org_appointments SET node_id=?, role_key=? WHERE id=?',
             (new_node, new_role, req.appt_id))
