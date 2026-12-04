@@ -15345,6 +15345,11 @@ function syncWgBoards(){
   })(ORG_TREE);
 }
 async function openWgModal(){
+  /* T-267i120：本次是否为「弹窗由关变开」——只有这种场景才重置默认展开/折叠态 */
+  var _wgWasClosed=(function(){
+    var m=document.getElementById('wgModal');
+    return !m||m.style.display==='none'||!m.style.display;
+  })();
   // 准入（2026-11-03）：管理员，或**架构负责人**（有管辖节点）。
   // 架构负责人进入后只能配置自己范围内的节点（见 renderWgList 的能力位）。
   const p=myPermProfile();
@@ -15375,6 +15380,7 @@ async function openWgModal(){
   // 视线回到未选中态，还得重新点一次。
   ORG_SELECTED=0;
   resetWgForm();
+  if(_wgWasClosed) applyOrgDefaultFold();      /* T-267i120：按权限默认展开/折叠 */
   if(keepSel && ORG_FLAT.some(x=>x.id===keepSel)){
     // 保持选中：只重绘树与右侧面板，不重置表单内容
     renderWgList();
@@ -15459,6 +15465,19 @@ function renderWgList(){
       共 ${total} 个节点 · ${apptTotal} 条任职 · ${multi} 人跨组织任职
     </div>`;
   paintOrgSelection();   // 选中态唯一来源：渲染后统一回写，杜绝残留高亮
+}
+/* T-267i120（用户 2026-12-04）：进入架构管理时，**有权限的架构默认展开、无权限的默认折叠**。
+   判定用能力位组合 —— 注意 in_my_scope 只表示「架构负责人/部门长的管辖范围」，
+   **超管在该字段上是 false**（实测），所以必须并入 can_manage_node / can_add_child /
+   can_config_bind，否则超管进去会看到整棵树被折叠。
+   只在「弹窗由关变开」时应用一次，弹窗内刷新（任命后重绘）不覆盖用户手动折叠。 */
+function applyOrgDefaultFold(){
+  if(typeof WG_COLLAPSED==='undefined'||!WG_COLLAPSED)window.WG_COLLAPSED=new Set();
+  WG_COLLAPSED.clear();
+  (ORG_FLAT||[]).forEach(function(nd){
+    var can=!!(nd.in_my_scope||nd.can_manage_node||nd.can_add_child||nd.can_config_bind);
+    if(!can)WG_COLLAPSED.add(nd.id);
+  });
 }
 function toggleWg(id){
   WG_COLLAPSED.has(id)?WG_COLLAPSED.delete(id):WG_COLLAPSED.add(id);
