@@ -4001,8 +4001,7 @@ function goLogin(){
             <!-- T-267i145：页签切换 当前架构 / 已删除架构（软删节点可恢复） -->
             <span id="wg_tab_cur" onclick="switchWgTab(false)" style="cursor:pointer;padding:2px 9px;border-radius:10px;font-size:12px;font-weight:500">当前架构</span>
             <span id="wg_tab_del" onclick="switchWgTab(true)" style="cursor:pointer;padding:2px 9px;border-radius:10px;font-size:12px;color:var(--text2)">已删除架构 <b id="wgDelCnt">0</b></span>
-            <!-- 新增节点 = 结构维护 → 仅管理员可见/可操作（2026-11-04 用户需求；后端 create_org_node 本就 require_admin） -->
-            <button class="icon-btn" id="g_add_node_btn" style="margin-left:auto" onclick="newWgNode()">＋ 新增节点</button>
+            <!-- T-267i152（2026-12-04 用户要求）：取消顶部「＋ 新增节点」入口 —— 新增统一走行内「+ 子节点」 -->
           </div>
           <div id="wgList" style="flex:1;min-height:0;border:1px solid var(--border);border-radius:8px;padding:8px 4px;overflow:auto"></div>
         </div>
@@ -4010,6 +4009,11 @@ function goLogin(){
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-shrink:0">
             <span style="font-size:12px;color:var(--text2)">配置区 · <strong id="g_form_title">新增工作组节点</strong></span>
             <button class="icon-btn" id="g_cancel_edit" style="display:none" onclick="resetWgForm()">取消编辑</button>
+          </div>
+          <div id="g_idle_tip" style="display:none;flex:1;min-height:160px;flex-direction:column;align-items:center;justify-content:center;gap:8px;border:1px dashed var(--border);border-radius:8px;padding:40px 20px;color:var(--text3);font-size:13px;text-align:center;line-height:2">
+            <div style="font-size:22px;opacity:.35">◻</div>
+            <div>请选择结构节点</div>
+            <div style="font-size:11.5px;color:var(--text3);line-height:1.9">点击左侧节点行可预览<br>点【编辑】可修改 · 点【+ 子节点】可新增</div>
           </div>
           <div id="g_form_box" style="flex-shrink:0;max-height:100%;overflow-y:auto;border:1px solid var(--border);border-radius:8px;padding:14px;display:flex;flex-direction:column">
             <div class="form-group" style="flex-shrink:0"><label>名称 *</label><input type="text" class="form-input" id="g_new_name" placeholder="如：核算部 / 收入组 / 成本优化专项组"></div>
@@ -15134,6 +15138,8 @@ function renderOrgIdle(){
 function clearOrgSelection(){
   ORG_SELECTED=0;
   WG_EDIT_ID=0;
+  if(typeof _showOrgForm==='function')_showOrgForm(false);   // T-267i152：取消选中 → 收起表单
+
   const _fb=document.getElementById('g_form_box');
   if(_fb)_fb.classList.remove('org-preview');
   document.getElementById('g_submit_btn').style.display='';
@@ -15483,6 +15489,7 @@ function resetWgForm(){
   rebuildWgParentOptions(0, top?top.id:0, true);
   fillOrgTypeOptions('', top?top.id:0);
   renderOrgIdle();
+  if(typeof _showOrgForm==='function')_showOrgForm(false);   // T-267i152：重置 = 空闲态 → 收起表单
   renderOrgRoles();
   paintOrgSelection();
 }
@@ -15556,9 +15563,7 @@ async function openWgModal(){
   WG_BOARDS=gd.all_boards||[];
   WG_MY_BINDABLE=gd.bindable_board_ids||null;   // 非管理员：绑定候选池（own=负责人/参与人；arch=管辖架构下全部）
   WG_BINDING_SCOPE=gd.binding_scope||'own';
-  // 「＋ 新增节点」仅管理员可见（2026-11-04 用户需求）
-  const _addBtn=document.getElementById('g_add_node_btn');
-  if(_addBtn)_addBtn.style.display=(ME&&ME.is_admin)?'':'none';
+  // T-267i152：顶部「＋ 新增节点」入口已取消，新增统一走行内「+ 子节点」
   // 新模型：节点树 + 岗位 + 任职。
   // **必须强制刷新** —— 任命/免职后树上的「负责人」「任职人数」都来自
   // node.appointments，用缓存会拿到旧数据，表现为「弹窗未及时刷新」。
@@ -15586,6 +15591,13 @@ async function openWgModal(){
   }
   openModal('wgModal');
   if(typeof _orgBrdAutoFit==='function')setTimeout(_orgBrdAutoFit,0);   /* 宽度就绪后再量 */
+}
+// T-267i152：右侧配置区在「无任何选择」时收起表单、显示「请选择结构节点」提示。
+function _showOrgForm(on){
+  const fb=document.getElementById('g_form_box');
+  const tip=document.getElementById('g_idle_tip');
+  if(fb)fb.style.display=on?'':'none';
+  if(tip)tip.style.display=on?'none':'flex';
 }
 function renderWgList(){
   const canEdit=ME.is_admin;
@@ -15673,6 +15685,8 @@ function renderWgList(){
       共 ${total} 个节点 · ${apptTotal} 条任职 · ${multi} 人跨组织任职
     </div>`;
   paintOrgSelection();   // 选中态唯一来源：渲染后统一回写，杜绝残留高亮
+  // T-267i152：无选择（且不在「已删除架构」页）→ 收起表单显示提示
+  _showOrgForm(!WG_SHOW_DELETED && !!(ORG_SELECTED||WG_EDIT_ID||WG_NEW_CHILD));
   if(typeof _orgBrdAutoFit==='function')setTimeout(_orgBrdAutoFit,0);   /* T-267i130：重绘后按实际宽度重新适配 */
 }
 /* T-267i120（用户 2026-12-04）：进入架构管理时，**有权限的架构默认展开、无权限的默认折叠**。
@@ -15927,6 +15941,7 @@ function addWgChild(pid){
   // 权限（2026-11-05）：「+子节点」只对管辖范围内的节点开放（后端 can_add_child 能力位）。
   if(n&&n.can_add_child===false){toast('你无权在此节点下新增子节点');return;}
   resetWgForm();
+  if(typeof _showOrgForm==='function')_showOrgForm(true);   // T-267i152：+子节点 → 展开表单
   WG_NEW_CHILD=pid;            // 新增子节点预览态：岗位区显示子节点岗位，不是父节点的
   ORG_SELECTED=pid;
   // 上级锁定为该节点（2026-11-05 用户需求：+子节点 依托现有上级，
@@ -15953,6 +15968,7 @@ var ORG_LOCK_KEY='';   // 架构节点编辑锁 key（org:<nid>；新增模式�
    （因此不会触发保存），标题显示「预览：xxx」。 */
 function previewOrgNode(nid){
   const g=ORG_FLAT.find(x=>x.id===nid); if(!g)return;
+  if(typeof _showOrgForm==='function')_showOrgForm(true);   // T-267i152：进入配置/预览态 → 展开表单
   const pid=g.parent_id||0;
   const isRoot=g.node_type==='center';
   if(typeof clearApptDraft==='function')clearApptDraft();
@@ -15987,6 +16003,7 @@ function previewOrgNode(nid){
   paintOrgSelection();
 }
 function editWg(gid){
+  if(typeof _showOrgForm==='function')_showOrgForm(true);   // T-267i152：编辑态 → 展开表单
   const g=ORG_FLAT.find(x=>x.id===gid); if(!g)return;
   const isRoot=g.node_type==='center';
   // 编辑锁（2026-11-12）：节点编辑认领 org:<nid>；他人持有 → 409 姓名 toast
