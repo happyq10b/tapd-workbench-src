@@ -11931,10 +11931,17 @@ function bindTpSearch(){
   });
   inp.addEventListener('input',e=>{
     // 组合中 → 忽略（拼音串还没上屏，此时过滤会把树清空）
+    /* T-267i134（用户 2026-12-04 搜「朱」无结果）：compositionend 一旦丢失
+       （输入法中断 / 点别处 / Esc 取消组合），TP_COMPOSING 会**永久为 true**，
+       此后所有 input 都被这行忽略 → 搜索彻底失效。用 isComposing=false 兜底复位。 */
+    if(TP_COMPOSING&&!(e&&e.isComposing))TP_COMPOSING=false;
     if(TP_COMPOSING||(e&&e.isComposing))return;
     tpSearch(inp.value);
   });
-  inp.addEventListener('keydown',e=>{ if(e.key==='Escape')tpSearch(''); });
+  /* 失焦 / 重新聚焦 / Esc 都是「组合已中断」的确定信号 → 复位标志，避免搜索卡死 */
+  inp.addEventListener('blur',()=>{ TP_COMPOSING=false; });
+  inp.addEventListener('focus',()=>{ TP_COMPOSING=false; });
+  inp.addEventListener('keydown',e=>{ if(e.key==='Escape'){ TP_COMPOSING=false; tpSearch(''); } });
 }
 // 只刷新**树内容区**（#tp_body）与底部计数 —— 不动工具栏/搜索框。
 // ⚠️ 关键：搜索框 DOM 节点保持不变，输入焦点、光标位置与
