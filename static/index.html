@@ -1960,7 +1960,8 @@ body{
 .org-node-row{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border);cursor:pointer;transition:background .12s;background:#fff}
 .org-brd{font-size:12px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;padding-left:8px}
 .org-brd.open{white-space:normal;overflow:visible;text-overflow:clip}
-.org-brd-more{color:var(--primary);cursor:pointer;font-size:11.5px;white-space:nowrap}
+.org-brd-more{color:#d46b08;cursor:pointer;font-size:11.5px;font-weight:600;white-space:nowrap;padding:0 2px;border-radius:3px}
+.org-brd-more:hover{background:#fff7e6;text-decoration:underline}
 .org-brd-more:hover{text-decoration:underline}
 /* T-267i117：架构树行分列对齐 —— 除名称列（左）外全部右对齐且列宽固定，
    避免「有无删除按钮」「人数位数」把右边界顶得参差不齐。 */
@@ -1973,6 +1974,7 @@ body{
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .orgc-cnt{font-size:11.5px;color:var(--text3);width:48px;flex-shrink:0;text-align:right}
 .orgc-ops{flex-shrink:0;width:240px;display:flex;align-items:center;justify-content:flex-end;gap:2px}
+.orgc-slot{flex-shrink:0;display:flex;align-items:center;justify-content:center}
 .org-edit-btn{white-space:nowrap}
 .org-edit-btn:active{background:var(--primary);color:#fff}
 /* T-267i123：右侧配置区「预览态」——可看不可改（点击行进入预览；编辑需按【编辑】） */
@@ -15120,7 +15122,7 @@ function _orgBrdAutoFit(){
     var pick=null;
     for(var k2=names.length;k2>=1&&!pick;k2--){
       for(var si=0;si<sizes.length;si++){
-        var txt='看板：'+names.slice(0,k2).join('、')+(k2<names.length?'…':'');
+        var txt='看板：'+names.slice(0,k2).join('、');   /* T-267i124：省略号统一由 .org-brd-more 提供，避免出现两个「…」 */
         if(_orgTextW(txt,sizes[si],ff)<=avail){
           pick={txt:txt,size:sizes[si],full:k2===names.length};
           break;
@@ -15457,11 +15459,12 @@ function renderWgList(){
       <span class="org-brd${ORG_BRD_OPEN.has(n.id)?' open':''}" style="color:${(n.node_type==='dept'||n.node_type==='center')?(n.owned_boards&&n.owned_boards.length?'var(--primary)':'var(--text3)'):(n.wg_boards?'var(--primary)':'var(--text3)')}">${_orgBrdHtml(n)}</span>
       <span class="orgc-ops" onclick="event.stopPropagation()">
         ${(canEdit&&sib)?(()=>{const si=sib.findIndex(x=>x.id===n.id);const up=si>0,down=si>=0&&si<sib.length-1;
-          return `<button class="icon-btn" onclick="event.stopPropagation();orgMoveNode(${n.id},'up')" title="上移（同级交换，不跨层级）"${up?'':' disabled style="opacity:.4"'}>↑</button>`
-                +`<button class="icon-btn" onclick="event.stopPropagation();orgMoveNode(${n.id},'down')" title="下移（同级交换，不跨层级）"${down?'':' disabled style="opacity:.4"'}>↓</button>`;})():''}
-        <button class="icon-btn" onclick="addWgChild(${n.id})" title="${addTip}"${canAdd?'':' disabled'}>+ 子节点</button>
-        ${(n.node_type!=='center'&&n.can_delete_node===true)?`<button class="icon-btn delete" onclick="removeWg(${n.id})" title="删除节点（分级权限：部门层仅超级管理员；小组层为超级管理员/管理员/所属部门负责人）">删除</button>`:''}
-        <button class="icon-btn org-edit-btn" onmousedown="orgEditPress(event,${n.id})" onmouseup="orgEditRelease()" onmouseleave="orgEditRelease()" ontouchstart="orgEditPress(event,${n.id})" ontouchend="orgEditRelease()" onclick="orgEditClick(event,${n.id})" title="长按进入编辑；单击仅预览">编辑</button>
+          return `<span class="orgc-slot" style="width:26px"><button class="icon-btn" onclick="event.stopPropagation();orgMoveNode(${n.id},'up')" title="上移（同级交换，不跨层级）"${up?'':' disabled style="opacity:.4"'}>↑</button></span>`
+                +`<span class="orgc-slot" style="width:26px"><button class="icon-btn" onclick="event.stopPropagation();orgMoveNode(${n.id},'down')" title="下移（同级交换，不跨层级）"${down?'':' disabled style="opacity:.4"'}>↓</button></span>`;})()
+          :'<span class="orgc-slot" style="width:26px"></span><span class="orgc-slot" style="width:26px"></span>'}
+        <span class="orgc-slot" style="width:74px"><button class="icon-btn" onclick="addWgChild(${n.id})" title="${addTip}"${canAdd?'':' disabled'}>+ 子节点</button></span>
+        ${(n.node_type!=='center'&&n.can_delete_node===true)?`<span class="orgc-slot" style="width:46px"><button class="icon-btn delete" onclick="removeWg(${n.id})" title="删除节点（分级权限：部门层仅超级管理员；小组层为超级管理员/管理员/所属部门负责人）">删除</button></span>`:'<span class="orgc-slot" style="width:46px"></span>'}
+        <span class="orgc-slot" style="width:46px"><button class="icon-btn org-edit-btn" onmousedown="orgEditPress(event,${n.id})" onmouseup="orgEditRelease()" onmouseleave="orgEditRelease()" ontouchstart="orgEditPress(event,${n.id})" ontouchend="orgEditRelease()" onclick="orgEditClick(event,${n.id})" title="长按进入编辑；单击仅预览">编辑</button></span>
       </span>
     </div>
     ${(n.children&&!WG_COLLAPSED.has(n.id))?n.children.map(c=>row(c,dep+1,n.children)).join(''):''}
