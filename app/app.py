@@ -3868,6 +3868,11 @@ async def _update_column_locked(req: ColumnUpdate, username: str, request=None):
             dbe('UPDATE board_columns SET overdue_days=? WHERE col_key=?',
                 (_settle_days(_final_due), new_key))
     else:
+        # T-267i154：首次登记时设置负责人 → 同组硬校验（存量板块补登记同理）
+        if new_owner:
+            _grp_err = _column_owner_group_error(board_id, new_owner)
+            if _grp_err:
+                raise HTTPException(400, _grp_err)
         new_cid = 'COL' + str(int(time.time() * 1000))
         parts = _norm_acl_participants(req.participants) if req.participants else ''
         # #205t（2026-11-18）：首次登记同样落 #205n 默认「进行中」（表默认是 'open'）
@@ -4784,8 +4789,9 @@ async def copy_board(board_id: str, req: CopyBoardReq, username: str = Depends(r
         raise
     # ── 整套复制（deep）：连带板块 + 事项 + 子事项（2026-11-03）──
     copied_cols = copied_cards = 0
+    _grp_removed = []
     if getattr(req, 'deep', False):
-        copied_cols, copied_cards = _deep_copy_board_content(
+        copied_cols, copied_cards, _grp_removed = _deep_copy_board_content(
             board_id, new_bid, name, username)
     log_action('__board__', username, 'copy', f'复制看板 {name}')
     audit_log(username, client_ip(request), 'board_copy', f'看板 {board_id}',
@@ -4796,7 +4802,8 @@ async def copy_board(board_id: str, req: CopyBoardReq, username: str = Depends(r
     return {'ok': True, 'board_id': new_bid, 'board_name': name, 'copy_from': board_id,
             'dept': dept, 'dept_node_id': dept_node_id, 'attr': attr, 'status': status,
             'deep': bool(getattr(req, 'deep', False)),
-            'copied_columns': copied_cols, 'copied_cards': copied_cards}
+            'copied_columns': copied_cols, 'copied_cards': copied_cards,
+            'group_removed': _account_names(_grp_removed)}   # T-267i154：跨组负责人未复制
 
 
 # ---------------- API：删除看板（连同其板块与事项） ----------------
@@ -5029,6 +5036,12 @@ async def copy_column(req: CopyColumnReq, username: str = Depends(require_writer
     # #205t（2026-11-18）：副本继承源板块完成情况（原缺省落表默认 'open'，状态凭空改变）
     _src_completion = (src['completion'] or '').strip() or 'progressing'
     # #205ab：板块配置完整随附 —— 负责人 / 参与人一并复制（原实现遗漏这两列）。
+    # T-267i154：目标看板负责人与源板块负责人不同组时，**不复制负责人**（保持规则一致）。
+    _copy_owner = (src.get('owner') or '').strip()
+    _grp_removed = []
+    if _copy_owner and _column_owner_group_error(req.board_id, _copy_owner):
+        _grp_removed.append(_copy_owner)
+        _copy_owner = ''
     # ⚠️ 事务原子性：板块行与连带的事项/勾选在同一事务内，任一步失败整体回滚
     #（不会留下「空板块副本」）—— 因此这里用 conn.execute 而不是 dbe（dbe 逐句提交）
     conn = get_conn()
@@ -5040,7 +5053,7 @@ async def copy_column(req: CopyColumnReq, username: str = Depends(require_writer
             ' description, due_date, overdue_days)'
             ' VALUES (?,?,?,?,?,?,?,?,?,0,?,?,?,?,?,?,?)',
             (key, new_cid, req.board_id, name, created, username, nature, category, year, src['col_key'],
-             _src_completion, src.get('owner') or '', src.get('participants') or '',
+             _src_completion, _copy_owner, src.get('participants') or '',
              src.get('description') or '', src.get('due_date') or '', src.get('overdue_days')))
         # #205ab-cis（用户反馈「板块的待办和截止时间没有一并复制」）：板块行补随附
         # description（板块说明）/ due_date（截止时间/倒计时）/ overdue_days（逾期结算，T-191j）
@@ -5061,7 +5074,8 @@ async def copy_column(req: CopyColumnReq, username: str = Depends(require_writer
     return {'ok': True, 'col_key': key, 'column_id': new_cid, 'column_name': name,
             'board_id': req.board_id, 'copy_from': src['col_key'],
             'created_at': created, 'creator': username, 'nature': nature, 'category': category, 'year': year,
-            'copied_cards': copied_cards, 'copied_subtasks': copied_subtasks, 'copied_week_progress': copied_wp}
+            'copied_cards': copied_cards, 'copied_subtasks': copied_subtasks, 'copied_week_progress': copied_wp,
+            'group_removed': _account_names(_grp_removed)}   # T-267i154：跨组负责人未复制
 
 
 def _topo_order_cards(cards):
@@ -5207,7 +5221,9 @@ CARD_COPY_FIELDS = ['owner', 'cc', 'follower', 'begin', 'due', 'description', 'p
 def _deep_copy_board_content(src_board_id, new_board_id, new_board_name, username):
     """看板**整套复制**的正文部分（2026-11-03）：板块 + 事项 + 子事项。
 
-    返回 (板块数, 事项数, 待办数)。
+    返回 (板块数, 事项数, 跨组未复制的负责人账号列表)。
+    T-267i154：副本看板负责人 = 操作者；源板块负责人若与其不同组 → 不复制负责人
+    （group_removed 回传供前端提示，规则与板块创建/改派校验一致）。
 
     口径与既有 copy_column / copy_card 保持一致：
       · 板块：col_key = board_id::column_name → 新板块用新 board_id 前缀；
@@ -5224,9 +5240,15 @@ def _deep_copy_board_content(src_board_id, new_board_id, new_board_name, usernam
         'SELECT * FROM board_columns WHERE board_id=? ORDER BY id', (src_board_id,))]
     col_id_map = {}          # 原 column_id → 新 column_id
     key_map = {}             # 原 col_key → 新 col_key
+    _grp_removed = []        # T-267i154：跨组板块负责人随复制清空
     for i, c in enumerate(src_cols):
         new_cid = 'COLD' + stamp + str(i)
         new_key = new_board_id + '::' + c['column_name']
+        # T-267i154：副本看板负责人 = 操作者；源板块负责人若与其不同组 → 不复制负责人
+        _co = (c.get('owner') or '').strip()
+        if _co and _column_owner_group_error(new_board_id, _co):
+            _grp_removed.append(_co)
+            _co = ''
         conn.execute(
             'INSERT INTO board_columns (col_key, column_id, board_id, column_name, created_at,'
             ' creator, nature, category, pinned, year, copy_from, owner, participants, completion,'
@@ -5234,7 +5256,7 @@ def _deep_copy_board_content(src_board_id, new_board_id, new_board_name, usernam
             ' VALUES (?,?,?,?,?,?,?,0,?,?,?,?,?,?,?,?,?)',
             (new_key, new_cid, new_board_id, c['column_name'], c['created_at'],
              username, c['nature'], c['category'], c['year'], c['col_key'],
-             c.get('owner') or '', c.get('participants') or '',
+             _co, c.get('participants') or '',
              (c.get('completion') or '').strip() or 'progressing',
              c.get('description') or '', c.get('due_date') or '', c.get('overdue_days')))
         col_id_map[c['column_id']] = new_cid
@@ -5309,7 +5331,7 @@ def _deep_copy_board_content(src_board_id, new_board_id, new_board_name, usernam
                 'VALUES (?,?,?,?,?)',
                 (card_id_map.get(r['card_id'], ''), r['week'] or '', r['content'] or '',
                  r['updated_by'] or '', r['updated_at'] or ''))
-    return len(col_id_map), len(card_id_map)
+    return len(col_id_map), len(card_id_map), _grp_removed
 
 
 @app.post('/api/cards/copy')
@@ -9906,13 +9928,18 @@ async def set_column_acl(col_key: str, req: AclReq, username: str = Depends(requ
     row = dbq('SELECT board_id, column_id FROM board_columns WHERE col_key=? LIMIT 1', (key,))
     if not row:
         raise HTTPException(404, '板块不存在')
+    # T-267i154：板块负责人必须与看板负责人同组 —— 先校验再认锁（失败不占锁）
+    owner = _norm_acl_owner(req.owner)
+    if owner:
+        _grp_err = _column_owner_group_error(row[0]['board_id'], owner)
+        if _grp_err:
+            raise HTTPException(400, _grp_err)
     # 编辑锁（2026-11-12 补缺）：板块配置纳入板块锁
     _lk = 'column:' + key
     _fresh = _lock_oneshot(_lk, username, '板块', '设置负责人')
     # 分级权限（2026-11-02）：指派板块负责人 = 看板负责人及以上
     perm_check(username, perm_chain(board_id=row[0]['board_id'], column_id=row[0]['column_id']),
                OP_ASSIGN_OWNER, LV_COLUMN_OWNER, 'column:' + key, min_level=LV_BOARD_OWNER)
-    owner = _norm_acl_owner(req.owner)
     # 范围剔除（2026-11-17 用户要求）：板块负责人候选 = 上级看板负责人+参与人
     # （继承链），池外直接除名（响应带回 removed）
     _allowed = _column_allowed_accounts(row[0]['board_id'], username)

@@ -11526,9 +11526,12 @@ async function submitCopy(){
         attr:document.getElementById('cp_attr').value,
         status:document.getElementById('cp_status').value,
         deep:deep})});
-      toast(deep
+      const _gr=(r.group_removed||[]);
+      /* T-267i154：跨组板块负责人不复制 —— 操作反馈里说明，避免用户以为负责人丢了 */
+      const _grTxt=_gr.length?('；另有 '+_gr.length+' 个板块负责人因与看板负责人不同组未复制（'+_gr.join('、')+'）'):'';
+      toast((deep
         ? ('看板副本已创建：'+(r.board_name||name)+'（含 '+r.copied_columns+' 个板块、'+r.copied_cards+' 条事项）')
-        : ('看板副本已创建：'+(r.board_name||name)));
+        : ('看板副本已创建：'+(r.board_name||name)))+_grTxt);
       closeModal('copyModal');
       if(typeof loadBoardConfig==='function')loadBoardConfig();
       ME=await api('/api/me');
@@ -11541,7 +11544,9 @@ async function submitCopy(){
         created_at:document.getElementById('cp_created').value,
         nature:document.getElementById('cp_nature').value,
         year:document.getElementById('cp_col_year').value.trim()})});
-      toast('板块副本已创建：'+(r.column_name||name));
+      const _gr=(r.group_removed||[]);
+      toast('板块副本已创建：'+(r.column_name||name)
+        +(_gr.length?('；负责人 '+_gr.join('、')+' 与目标看板负责人不同组，未复制'):''));
       closeModal('copyModal');
       if(curBoard!==bid){curBoard=bid;ensureDeptOpen(bid)}
       reload(1);renderProgress();
