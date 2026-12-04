@@ -18245,10 +18245,9 @@ function wkLoadPage(){
     _wkAutoGrow();                                   // T-265k：textarea 按内容增高
     wkFillWeekSel();                                // T-250z9：周选项填充（动态周数条）
     // T-267i46：wkBarBtnsRender 已移除——拉取/集成按钮迁周报集成卡，保存/提交迁周报编辑头
-    /* T-267i157：**组员也渲染【我】行** —— T-267i154 起拉取按「板块负责人」口径，
-       组员（level=1）同样需要勾选【我】执行拉取/追加/剔除；原 level>=2 限制会让组员
-       在集成卡里看不到自己（用户 2026-12-04 反馈「我消失了」）。无下级时仅一行【我】。 */
-    if(info.ctx)wkChildrenBrief(info);
+    /* T-267i158：组员界面**不渲染勾选行**（【我】在 _wkIntSel 内固定勾选、不可取消）；
+       组长及以上维持【我】+ 链下级人员行（勾选调度拉取/集成）。 */
+    if(info.ctx&&info.ctx.level>=2)wkChildrenBrief(info);
   }).catch(function(e){body.innerHTML='<div class="wk-sec">加载失败：'+wkEsc(e.message||e)+'</div>'});
 }
 function wkStBadge(st){
@@ -18492,12 +18491,19 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
     +'<span class="wk-alert-x" title="关闭" onclick="this.parentElement.style.display=\'none\'" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);cursor:pointer;font-size:15px;line-height:1;color:inherit;opacity:.55">✕</span></div>';
   if(info.ctx){
     /* ── 第一部分：周报集成（T-267i45 大改：原【下级状态】→【周报集成】；我行排第一；三键常显按勾选调度） ── */
+    /* T-267i158：组员界面【我】= **固定勾选、不可取消、不显示勾选框**（用户口径）——
+       三键退化为纯拉取操作：【集成】→【拉取】；追加/剔除名称不变，作用对象恒为本人负责的板块。
+       组长及以上保持原样（勾选【我】/下级人员后调度拉取与集成）。 */
+    var _isMember=(info.ctx.level===1);
+    var _asmBtns=_isMember
+      ?('<button class="wk-btn" onclick="wkIntegrate()" title="拉取：把你负责的板块下全部事项拉取到表格（覆盖上次拉取结果）">拉取</button>'
+        +'<button class="wk-btn" onclick="wkIntegrateAppend()" title="追加拉取：把你负责的板块下全部事项追加到表格（不覆盖已有行）">追加</button>'
+        +'<button class="wk-btn d" onclick="wkIntegrateClear()" title="剔除：移除表格中由拉取产生的行（可撤回）">剔除</button>')
+      :('<button class="wk-btn" onclick="wkIntegrate()" title="按勾选执行：勾选【我】=拉取自己负责的板块下全部事项（覆盖本组）；勾选其他人员=集成其已审核周报（覆盖更新其集成行）">集成</button>'
+        +'<button class="wk-btn" onclick="wkIntegrateAppend()" title="按勾选执行：勾选【我】=追加拉取自己负责的板块下全部事项；勾选其他人员=追加集成其周报（纯追加不覆盖）">追加</button>'
+        +'<button class="wk-btn d" onclick="wkIntegrateClear()" title="按勾选执行：勾选【我】=剔除拉取数据；勾选其他人员=剔除其集成数据">剔除</button>');
     h+='<div class="wk-sec" id="wkAsmSec"><div style="display:flex;align-items:center;gap:10px"><h4 style="margin:0">周报集成</h4><span style="flex:1"></span>'
-      +'<span style="display:flex;gap:8px;flex:none">'
-      +'<button class="wk-btn" onclick="wkIntegrate()" title="按勾选执行：勾选【我】=拉取自己负责的板块下全部事项（覆盖本组）；勾选其他人员=集成其已审核周报（覆盖更新其集成行）">集成</button>'
-      +'<button class="wk-btn" onclick="wkIntegrateAppend()" title="按勾选执行：勾选【我】=追加拉取自己负责的板块下全部事项；勾选其他人员=追加集成其周报（纯追加不覆盖）">追加</button>'
-      +'<button class="wk-btn d" onclick="wkIntegrateClear()" title="按勾选执行：勾选【我】=剔除拉取数据；勾选其他人员=剔除其集成数据">剔除</button>'
-      +'</span></div>';
+      +'<span style="display:flex;gap:8px;flex:none">'+_asmBtns+'</span></div>';
     h+='<div id="wkChildrenBrief"></div>';
     h+=wkFlowNote(info);           // T-250z3：上推解锁提示挪到卡片最底部
     h+='</div>';
@@ -19308,8 +19314,12 @@ function wkAsmClear(){
 /* T-267i45：集成三键调度——勾选【我】→拉取组操作（拉取事项/追加拉取/剔除拉取）；
    勾选他人→集成组操作（集成下级/追加集成/清空集成）；混合勾选时两组都执行，各自保留确认弹窗 */
 function _wkIntSel(){
-  var hasMe=!!WK.asmSel['__me__'];
-  var others=Object.keys(WK.asmSel).filter(function(a){return a!=='__me__'&&WK.asmSel[a];});
+  /* T-267i158：组员界面【我】= **固定勾选、不可取消**（界面上不显示勾选行）——
+     用户口径：组员只需【拉取/追加/剔除】三键，作用对象恒为「我」，不暴露勾选概念。
+     组长及以上仍按勾选调度（拉取组 / 集成组）。 */
+  var isMember=!!(WK.info&&WK.info.ctx&&WK.info.ctx.level===1);
+  var hasMe=isMember||!!WK.asmSel['__me__'];
+  var others=isMember?[]:Object.keys(WK.asmSel).filter(function(a){return a!=='__me__'&&WK.asmSel[a];});
   return {hasMe:hasMe,others:others};
 }
 function wkIntegrate(){
