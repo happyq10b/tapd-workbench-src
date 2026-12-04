@@ -12058,14 +12058,20 @@ function tpNodeMatches(n,kw){
   if(hitName)return true;
   const mem=(n.members||[]).filter(m=>!m.node_id||m.node_id===n.id);
   if(mem.some(m=>(m.name||'').toLowerCase().includes(kw)))return true;
-  return (n.children||[]).some(tpNodeMatches);
+  /* T-267i135：⚠️ 必须显式传 kw —— .some(fn) 会把**数组下标**当第二参传给 fn，
+     原写法 kw 变成 0/1/2…，includes(数字) 永不命中；index=0 时又因 !kw 直接 return true，
+     看似正常实则递归判断全错。 */
+  return (n.children||[]).some(c=>tpNodeMatches(c,kw));
 }
 // 该节点的**子树**里是否有匹配的人员（用于搜索时自动展开到命中项的路径）
 function tpSubtreeHasMatch(n,kw){
   if(!kw)return false;
   const mem=(n.members||[]).filter(m=>!m.node_id||m.node_id===n.id);
   if(mem.some(m=>(m.name||'').toLowerCase().includes(kw)))return true;
-  return (n.children||[]).some(tpSubtreeHasMatch);
+  /* T-267i135（用户 2026-12-04 搜「朱」看不到「朱志娟」的真因）：
+     .some(tpSubtreeHasMatch) 把下标当 kw 传进去 → 递归恒为 false →
+     「命中路径自动展开」失效，命中的人被藏在折叠的祖先节点里，树上看什么都没有。 */
+  return (n.children||[]).some(c=>tpSubtreeHasMatch(c,kw));
 }
 function treePickNodes(nodes,dep){
   const kw=TREE_PICK.keyword||'';
