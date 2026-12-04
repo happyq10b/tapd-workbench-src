@@ -12428,6 +12428,27 @@ def _weekly_owned_columns(username, nm: str = ''):
     return out
 
 
+def _wk_pull_state(username, week):
+    """当前用户在当前周是否有可拉取事项 → (pullable, reason)。
+
+    T-267i162（2026-12-04 用户口径）：不是任何板块负责人，或负责的板块当周没有任何
+    事项 → 【拉取】按钮置灰不可按。reason：'no_column'（无有效板块负责人）/
+    'no_cards'（板块当周无事项）/''（可拉取）。
+    与 /api/weekly/pull 的取数口径完全一致（同一 _weekly_owned_columns + 同一周过滤）。
+    """
+    cols = _weekly_owned_columns(username)
+    if not cols:
+        return False, 'no_column'
+    conds, args = [], ['%' + week + '%']
+    for c in cols:
+        conds.append('(cd.board_id=? AND cd.column_id=?)')
+        args += [c['board_id'], c['column_id']]
+    rows = dbq(f'''SELECT 1 AS hit FROM cards cd
+                   WHERE cd.deleted=0 AND IFNULL(cd.parent_id,'')='' AND cd.week_no LIKE ?
+                     AND ({' OR '.join(conds)}) LIMIT 1''', tuple(args))
+    return (True, '') if rows else (False, 'no_cards')
+
+
 def _wk_ancestor_chain(node_id):
     out, seen, cur = [], set(), node_id
     while cur and cur not in seen:
@@ -12846,9 +12867,16 @@ def weekly_info(week: str = '', role: str = '', username: str = Depends(require_
         # T-250d：已保存的快照行（含 src_card 跳转来源）随 info 下发，前端恢复表格
         items = [dict(r) for r in dbq('SELECT seq, category, board, item, progress, src_card, src_name, src_grp'
                                       ' FROM weekly_report_items WHERE report_id=? ORDER BY seq', (my['id'],))]
+    # 仅组员视角需要【拉取】可用性（组长及以上走勾选集成，不做无谓查询）
+    if ctx and ctx['level'] == 1:
+        _pullable, _pull_reason = _wk_pull_state(username, week)
+    else:
+        _pullable, _pull_reason = True, ''
     return {'week': week, 'ctx': ctx, 'my': my, 'children': children, 'unlocked': unlocked,
             'chain_pend': chain_pend, 'reject': reject, 'flows': flows, 'items': items,
             'week_archived': _wk_week_archived(week),
+            # T-267i162：组员【拉取】按钮可用性（无板块负责/当周无事项 → 置灰）
+            'pullable': _pullable, 'pull_reason': _pull_reason,
             'today': _date.today().isoformat()}
 
 

@@ -1615,6 +1615,7 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-st.s2{background:#f6ffed;color:#389e0d;border:1px solid #b7eb8f}
 .wk-st.s3{background:#eef3fb;color:#2563eb;border:1px solid #c9dbf5}
 .wk-btn{padding:3px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:#fff;color:var(--text);font-size:12px;cursor:pointer}
+.wk-btn:disabled{opacity:.45;cursor:not-allowed;background:#f7f8fa;color:var(--text3)}
 .wk-btn.p{background:#2563eb;border-color:#2563eb;color:#fff}
 .wk-btn.d{color:var(--danger);border-color:var(--danger)}
 .wk-view{background:#f8fafc;border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 12px;margin:8px 0;font-size:12.5px;min-width:0;max-width:100%;overflow:hidden}   /* T-267i74：不加滚轮也不许溢出（用户口径）——面板硬钳制，内容只能换行收纳 */
@@ -18498,9 +18499,18 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
        三键退化为纯拉取操作：【集成】→【拉取】；追加/剔除名称不变，作用对象恒为本人负责的板块。
        组长及以上保持原样（勾选【我】/下级人员后调度拉取与集成）。 */
     var _isMember=(info.ctx.level===1);
+    /* T-267i162：组员【拉取/追加】可用性 —— 不是任何板块负责人、或负责的板块当周无事项
+       → 按钮置灰不可按（后端 info.pullable / pull_reason 与 /api/weekly/pull 同口径）。 */
+    var _pullOk=!!info.pullable;
+    var _pullOff=_pullOk?'':' disabled';
+    var _pullWhy=(info.pull_reason==='no_column')
+      ?'你不是任何板块的负责人，无可拉取事项'
+      :'你负责的板块在本周没有事项，暂无可拉取内容';
+    var _pullTip=_pullOk?'拉取：把你负责的板块下全部事项拉取到表格（覆盖上次拉取结果）':_pullWhy;
+    var _appendTip=_pullOk?'追加拉取：把你负责的板块下全部事项追加到表格（不覆盖已有行）':_pullWhy;
     var _asmBtns=_isMember
-      ?('<button class="wk-btn" onclick="wkIntegrate()" title="拉取：把你负责的板块下全部事项拉取到表格（覆盖上次拉取结果）">拉取</button>'
-        +'<button class="wk-btn" onclick="wkIntegrateAppend()" title="追加拉取：把你负责的板块下全部事项追加到表格（不覆盖已有行）">追加</button>'
+      ?('<button class="wk-btn" onclick="wkIntegrate()"'+_pullOff+' title="'+_pullTip+'">拉取</button>'
+        +'<button class="wk-btn" onclick="wkIntegrateAppend()"'+_pullOff+' title="'+_appendTip+'">追加</button>'
         +'<button class="wk-btn d" onclick="wkIntegrateClear()" title="剔除：移除表格中由拉取产生的行（可撤回）">剔除</button>')
       :('<button class="wk-btn" onclick="wkIntegrate()" title="按勾选执行：勾选【我】=拉取自己负责的板块下全部事项（覆盖本组）；勾选其他人员=集成其已审核周报（覆盖更新其集成行）">集成</button>'
         +'<button class="wk-btn" onclick="wkIntegrateAppend()" title="按勾选执行：勾选【我】=追加拉取自己负责的板块下全部事项；勾选其他人员=追加集成其周报（纯追加不覆盖）">追加</button>'
