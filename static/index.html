@@ -15102,8 +15102,11 @@ function _orgBrdAutoFit(){
     if(!names.length)return;
     var host=el.parentNode;
     var moreEl=host?host.querySelector('.org-brd-more'):null;
-    var avail=(host&&host.clientWidth?host.clientWidth:0)-12;
-    if(avail<40)return;
+    var base=(host&&host.clientWidth?host.clientWidth:0)-12;
+    if(base<24)return;   /* T-267i130：过窄时不再整块放弃（原 40px 阈值会把 38px 的窄列直接跳过，文本全量溢出 → 只剩 CSS 灰色省略号） */
+    /* T-267i130：给「…」元素预留宽度 —— 原来只算文本，txt+more 一起超宽，
+       more 被容器裁掉（用户看到的灰色省略号是 CSS 文本截断，不可点）。 */
+    var moreReserve=22;
     var ff=getComputedStyle(el).fontFamily;
     /* 优先级（用户口径）：**先降字号**（全部名称仍显示），
        最低字号仍放不下，才**减少数量**并以「…」收尾。 */
@@ -15111,8 +15114,10 @@ function _orgBrdAutoFit(){
     var pick=null;
     for(var k2=names.length;k2>=1&&!pick;k2--){
       for(var si=0;si<sizes.length;si++){
-        var txt='看板：'+names.slice(0,k2).join('、');   /* T-267i124：省略号统一由 .org-brd-more 提供，避免出现两个「…」 */
-        if(_orgTextW(txt,sizes[si],ff)<=avail){
+        var txt='看板：'+names.slice(0,k2).join('、');
+        var needMore=(k2<names.length);
+        var lim=base-(needMore?moreReserve:0);   /* T-267i124：省略号统一由 .org-brd-more 提供，避免出现两个「…」 */
+        if(_orgTextW(txt,sizes[si],ff)<=lim){
           pick={txt:txt,size:sizes[si],full:k2===names.length};
           break;
         }
@@ -15125,7 +15130,7 @@ function _orgBrdAutoFit(){
       if(moreEl) moreEl.style.display=pick.full?'none':'';
     }else{
       el.style.fontSize='10px';
-      el.textContent='看板：'+names[0]+'…';
+      el.textContent='';   /* T-267i130：极窄时只保留可点的「…」，不写文本省略号 */
       if(moreEl) moreEl.style.display='';
     }
   });
@@ -15473,6 +15478,7 @@ function renderWgList(){
       共 ${total} 个节点 · ${apptTotal} 条任职 · ${multi} 人跨组织任职
     </div>`;
   paintOrgSelection();   // 选中态唯一来源：渲染后统一回写，杜绝残留高亮
+  if(typeof _orgBrdAutoFit==='function')setTimeout(_orgBrdAutoFit,0);   /* T-267i130：重绘后按实际宽度重新适配 */
 }
 /* T-267i120（用户 2026-12-04）：进入架构管理时，**有权限的架构默认展开、无权限的默认折叠**。
    判定用能力位组合 —— 注意 in_my_scope 只表示「架构负责人/部门长的管辖范围」，
