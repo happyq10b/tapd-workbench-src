@@ -1529,7 +1529,7 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-tbl td{padding:4px 6px;border:1px solid var(--border);word-break:break-word;vertical-align:middle}
 .wk-tbl input{width:100%;border:1px solid transparent;background:transparent;padding:4px 6px;font-size:12.5px;color:var(--text);border-radius:4px}
 .wk-tbl input:focus{border-color:#9db8e8;background:#fff;outline:none}
-.wk-tbl textarea{width:100%;border:1px solid transparent;background:transparent;padding:4px 6px;font-size:12.5px;color:var(--text);border-radius:4px;min-height:48px;resize:vertical;font-family:inherit}
+.wk-tbl textarea{width:100%;border:1px solid transparent;background:transparent;padding:4px 6px;font-size:12.5px;color:var(--text);border-radius:4px;min-height:56px;resize:vertical;font-family:inherit}
 .wk-tbl textarea:focus{border-color:#9db8e8;background:#fff;outline:none}
 /* T-262：周报历史查看内容表 —— 固定布局 + 列宽拖拽手柄（用户自调列宽，localStorage 持久化） */
 .wk-tbl.colrs{table-layout:fixed}
@@ -17924,9 +17924,9 @@ function wkRowsHtml(){
         }).join(' ')
         +'<span class="wk-chipadd" title="勾选事项链接（可多选）" onclick="wkPickLink('+e.i+')">＋</span>';
       h+='<tr>'+(picking?'<td class="wk-pick-td">'+_wkPickBox(r,e.i)+'</td>':'')
-        +'<td><textarea onchange="wkSetField('+e.i+',\'board\',this.value)" oninput="this.style.height=\'auto\';this.style.height=Math.min(Math.max(this.scrollHeight+4,48),400)+\'px\'">'+wkEsc(r.board)+'</textarea></td>'
+        +'<td><textarea onchange="wkSetField('+e.i+',\'board\',this.value)" oninput="_wkTaFit(this)">'+wkEsc(r.board)+'</textarea></td>'
         /* T-267i87：【完成情况】列 = 事项标题 + 句号 + 进展文本；编辑该列 → 整段写入 progress */
-        +'<td class="wk-pg-td"><textarea onchange="wkSetDone('+e.i+',this.value)" oninput="this.style.height=\'auto\';this.style.height=Math.min(Math.max(this.scrollHeight+4,48),400)+\'px\';wkUpdCnt(this)">'+wkEsc(_wkDoneText(r))+'</textarea><span class="wk-pgcnt">'+_wkCntTxt(_wkDoneText(r))+'</span></td>'
+        +'<td class="wk-pg-td"><textarea onchange="wkSetDone('+e.i+',this.value)" oninput="_wkTaFit(this);wkUpdCnt(this)">'+wkEsc(_wkDoneText(r))+'</textarea><span class="wk-pgcnt">'+_wkCntTxt(_wkDoneText(r))+'</span></td>'
         +'<td>'+linkCell+'</td>'
         +'<td>'+srcCell+'</td>'
         +'<td class="wk-delcol"><button class="wk-rowdel" title="删除此行（可撤回）" onclick="wkDelRow('+e.i+')" aria-label="删除此行">'
@@ -18878,11 +18878,28 @@ function _wkColWFit(tbls){
   tbls.forEach(function(t){_wkColWRefit(t,needMap);});
 }
 /* T-265k：textarea 按内容自动增高（渲染后与输入时），上限 400px 防极端炸高 */
+/* T-267i107（用户 2026-12-04）：行高必须能**完整显示 2 行字**，2 行以上自适应。
+   原实现硬编码 min 48px / max 400px —— 而 textarea 继承 body 的 line-height:1.6、
+   字号 12.5px（每行 20px），2 行需 40px + padding 8 + border 2 = 50px > 48px →
+   第二行被切掉；且超过 400px 后不再增高（多行内容出滚动条）。
+   现按**实际计算行高**取下限，上限放宽到 1200px（约 60 行）防极端。 */
+function _wkTaMinH(t){
+  var cs=window.getComputedStyle(t);
+  var lh=parseFloat(cs.lineHeight);
+  if(!lh||isNaN(lh)){var fs=parseFloat(cs.fontSize)||12.5;lh=fs*1.6;}
+  var pad=(parseFloat(cs.paddingTop)||0)+(parseFloat(cs.paddingBottom)||0);
+  var bor=(parseFloat(cs.borderTopWidth)||0)+(parseFloat(cs.borderBottomWidth)||0);
+  return Math.ceil(lh*2+pad+bor+2);       /* 2 行 + 内边距 + 边框 + 2px 余量 */
+}
+function _wkTaFit(t){
+  if(!t)return;
+  t.style.height='auto';
+  var min=_wkTaMinH(t);
+  var h=Math.max(t.scrollHeight+2,min);
+  t.style.height=Math.min(h,1200)+'px';
+}
 function _wkAutoGrow(){
-  [].slice.call(document.querySelectorAll('#wkRows textarea')).forEach(function(t){
-    t.style.height='auto';
-    t.style.height=Math.min(Math.max(t.scrollHeight+4,48),400)+'px';
-  });
+  [].slice.call(document.querySelectorAll('#wkRows textarea')).forEach(function(t){_wkTaFit(t);});
 }
 function wkRefreshRows(){var el=document.getElementById('wkRows');if(el)el.innerHTML=wkRowsHtml();wkApplyColW();_wkAutoGrow();_wkSrcFilterLabel();if(typeof wkEditBadgeRefresh==='function')wkEditBadgeRefresh();if(typeof wkPickBarRefresh==='function')wkPickBarRefresh();var exw=document.getElementById('wkExtrasWrap');if(exw)exw.style.display=WK.rows.length?'':'none'}   // T-267i25/i48：行变更同步编辑标识与备注块显隐
 /* ---------- 行级撤回/前进（T-250i）----------
