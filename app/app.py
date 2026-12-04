@@ -8126,6 +8126,34 @@ def _org_sync_member_legacy(member_id: int):
     if keep != gs:
         dbe('UPDATE team_members SET workgroups=? WHERE id=?', (';'.join(keep), member_id))
 
+
+def _org_sync_member_depts(member_id: int, node_id: int):
+    """T-267i113（用户 2026-12-04）：罢免负责人后同步 team_members.departments。
+
+    背景：departments 是**权限口径**（部门同事可见性、看板负责人候选池都按它挂人），
+    但此前只有 workgroups 被 _org_sync_member_legacy 同步、departments 没人维护 →
+    赵静卸任商务部负责人后 departments 仍留着「商务部」，
+    看板负责人选择器里她依旧挂在商务部下（用户报障）。
+
+    规则（保守）：仅当该成员在这个节点上**已无任何任命**时，才把该节点名从
+    departments 移除；只做移除，不重建、不覆盖手工配置的其他部门。
+    """
+    node = _org_node(node_id)
+    if not node:
+        return
+    left = dbq("SELECT COUNT(*) AS c FROM org_appointments WHERE member_id=? AND node_id=?",
+               (member_id, node_id))
+    if left and left[0]["c"]:
+        return                      # 该节点仍有其他任命 → 仍属该部门
+    row = dbq("SELECT departments FROM team_members WHERE id=?", (member_id,))
+    if not row:
+        return
+    ds = [x.strip() for x in (row[0]["departments"] or "").split(",") if x.strip()]
+    name = (node.get("name") or "").strip()
+    if name and name in ds:
+        ds = [d for d in ds if d != name]
+        dbe("UPDATE team_members SET departments=? WHERE id=?", (",".join(ds), member_id))
+
 class OrgNodeReq(BaseModel):
     name: str
     node_type: str = 'group'
@@ -8688,6 +8716,10 @@ def delete_org_appointment(aid: int, username: str = Depends(require_auth), requ
     dbe('DELETE FROM org_appointments WHERE id=?', (aid,))
     _org_sync_legacy(row[0]['node_id'])
     _org_sync_member_legacy(row[0]['member_id'])
+    # T-267i113：罢免**部门/中心负责人** → 若该部门已无其任命，同步清掉 departments 里的部门名，
+    #   否则会残留在看板负责人候选池（候选池按 departments 挂人）。
+    if row[0]['role_key'] in ('dept_head', 'center_head'):
+        _org_sync_member_depts(row[0]['member_id'], row[0]['node_id'])
     audit_log(username, client_ip(request), 'org_appointment_delete',
               f'{row[0]["member_name"]}', '删除任职关系', 'success')
     if _fresh:
