@@ -428,22 +428,6 @@ button{font-family:inherit}
    ⚠️ 宽度要求「不超过公告栏」：两者同属 .topbar-aside 这一列，
       宽度由该列宽（minmax(300px,420px)）决定 → 天然对齐，不会超出。 */
 .tb-stat-band{grid-column:auto;flex-shrink:0;width:100%}
-/* T-267i200（用户 2026-12-07）：统计与「事项」的关系用**设计语言**表达，而不是小字标注 ——
-   ① 统计带底部引出一条 1px 竖线，落到下方「事项」卡片顶边（占用的是两者之间原有的 12px 空隙，
-      不改变任何容器尺寸）；② 「事项」标题旁挂统计摘要 chip（见 .card-count-chip）。
-   统计卡保持右列原位（不迁移，避免撑高公告卡 / 拉矮板块栏）。 */
-.topbar-aside .tb-stat-band{position:relative}
-.topbar-aside .tb-stat-band::after{
-  content:'';position:absolute;left:26px;bottom:-12px;width:1px;height:12px;
-  background:linear-gradient(to bottom,#d6e6fa,#9cc4ee);pointer-events:none}
-/* 「事项」标题旁的统计摘要 chip：共 N ｜ 未完成 M —— 与上方统计卡同色系，形成呼应 */
-.card-count-chip{display:inline-flex;align-items:center;gap:7px;padding:2px 10px;border-radius:999px;
-  background:#eef5ff;border:1px solid #d7e7fb;color:var(--primary);
-  font-size:11.5px;font-weight:600;white-space:nowrap;letter-spacing:.2px}
-.card-count-chip b{font-weight:700}
-.card-count-chip .sep{width:1px;height:10px;background:#c9defa}
-.card-count-chip .muted{color:#5b7ea8;font-weight:500}
-.card-count-chip .warn{color:#e08a00}
 .tb-stat-band .progress-overview{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:0}   /* #205r：5 卡等宽一行 */
 .tb-stat-band .progress-cards{display:contents}
 /* 兼容性收尾（2026-11-13 浏览器适配 P1-3）：删除旧的 1180/900/640 断点块 ——
@@ -3098,7 +3082,6 @@ function goLogin(){
     <div class="toolbar-main" id="cardFilterBar">
       <div class="toolbar-title-row">
         <div class="tb-band-title">事项</div>
-        <span id="cardCountChip" class="card-count-chip" hidden title="与上方统计卡同口径（当前看板/架构范围）"></span>
         <span id="cardFilterHint" class="band-sel-hint" title="当前生效的事项筛选条件"></span>
         <span class="toolbar-title-btns">
           <button id="chkAllBtn" class="btn-clear btn-cat btn-cat-all" style="display:none" onclick="selectAllCurrent()" title="一键勾选当前筛选结果中的全部事项（板块随之全选/半选）">全选当前</button>
@@ -7748,13 +7731,6 @@ async function renderProgress(){
       ${card('progressing','进行中','blue',ov.progressing||0)}
       ${card('done','已完成','green',ov.done)}
       ${card('open','未完成','orange',ov.open)}`;
-  }
-  // T-267i200：把同一份统计结果摘要到「事项」标题旁（与上方统计卡同口径，杜绝两套数字）
-  const chip=document.getElementById('cardCountChip');
-  if(chip){
-    chip.hidden=false;
-    chip.innerHTML='共 <b>'+(ov.total||0)+'</b><span class="sep"></span>'
-      +'<span class="muted">未完成</span> <b class="warn">'+(ov.open||0)+'</b>';
   }
   await renderNoticeBar();
   // 负责人下拉已下线（与「人员」筛选重复）：人员候选统一走
