@@ -18674,19 +18674,19 @@ function _wkWeekLabels(n){
 }
 /* T-265：短周显示「第49周」（仅展示层；DB/API 仍用全格式「2026年第49周」） */
 function _wkShortWeek(lab){return String(lab||'').replace(/^\d{4}年第/,'第');}
-/* 某年的周标签（降序）：当年取近 12 周内该年的周；过去年取该年最后 6 周 */
+/* 某年的周标签（降序）：**该年全部 ISO 周**（1..52/53）。
+   T-267i204（用户 2026-12-07「周数筛选应该支持全年的」）：原实现当年只取近 12 周、
+   往年只取最后 6 周 → 年初的周根本选不到（截图里下拉只到第39周就到底了）。
+   ISO 周数 = 该年 12/28（必落在最后一个 ISO 周）的周序号（2020/2026 为 53 周）。 */
 function _wkYearWeeks(y){
-  y=String(y);
-  var inY=_wkWeekLabels(12).filter(function(l){return l.indexOf(y+'年第')===0;});
-  if(inY.length)return inY;
-  var out=[],d=new Date(parseInt(y,10),11,28);
-  for(var i=0;i<60&&out.length<6;i++){
-    var t=new Date(d.getTime()-i*7*86400000);t.setHours(0,0,0,0);
-    t.setDate(t.getDate()+3-((t.getDay()+6)%7));
-    var w1=new Date(t.getFullYear(),0,4);
-    var wk=1+Math.round(((t-w1)/86400000-3+((w1.getDay()+6)%7))/7);
-    if(t.getFullYear()===parseInt(y,10)){var lab=y+'年第'+wk+'周';if(out.indexOf(lab)<0)out.push(lab);}
-  }
+  var yr=parseInt(y,10);
+  if(!yr)return _wkWeekLabels(6);
+  var d=new Date(yr,11,28);
+  var w1=new Date(yr,0,4);
+  var last=1+Math.round(((d-w1)/86400000-3+((w1.getDay()+6)%7))/7);
+  if(!(last>=52&&last<=53))last=52;          // 兜底：异常年份按 52 周
+  var out=[];
+  for(var wk=last;wk>=1;wk--)out.push(yr+'年第'+wk+'周');
   return out;
 }
 function _wkYearOpts(){
