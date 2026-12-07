@@ -359,6 +359,10 @@ button{font-family:inherit}
   max-height:102px;overflow-y:auto;overflow-x:hidden;
   /* 滚动条留出内边距，避免末行文字被滚动条压住 */
   padding-right:2px;
+  /* T-267i178（用户 2026-12-07「选中时边框上边被遮挡」）：容器是裁剪区（overflow 滚动 +
+     固定高度），首行卡片贴顶时选中态的上边框/阴影会被切掉 —— 顶部留 2px 呼吸位
+     （JS 高度余量 6px，扣掉 2px 仍够两行完整显示）。 */
+  padding-top:2px;
   /* 滚动条样式：细窄低调，不抢视觉 */
   scrollbar-width:thin;scrollbar-color:var(--border) transparent;
 }
@@ -473,7 +477,7 @@ button{font-family:inherit}
 .tree-dept.open .dept-count{background:var(--primary);color:#fff}
 /* 架构节点选中态（2026-11-17 #141 多选）：实底高亮，区别于 open（展开）——
    选中即展开，两者并存；多选可同时点亮多个架构节点 */
-.tree-dept.sel{background:var(--primary);border-color:var(--primary);color:#fff}
+.tree-dept.sel{background:var(--primary);border-color:var(--primary);color:#fff;box-shadow:none}
 .tree-dept.sel .dept-count{background:#fff;color:var(--primary)}
 .tree-dept.sel .chev{transform:rotate(90deg);color:#fff}
 /* 空部门：仍展示节点，虚线+弱化配色，视觉上可辨识但明显区别于有内容的部门 */
@@ -1885,6 +1889,8 @@ body{
 /* Tabs */
 .board-tabs{gap:0}
 .tree-dept{border-radius:10px;padding:8px 15px;transition:all .2s;box-shadow:var(--shadow-sm)}
+/* T-267i178：架构带是裁剪区 → 悬停上移 1px 会让上边框被切，带内改为不位移、用阴影反馈 */
+.tb-dept-band .tb-grid .tree-dept:hover{transform:none;box-shadow:0 2px 10px rgba(22,119,255,.14)}
 .tree-dept:hover{transform:translateY(-1px)}
 .tree-dept.empty{box-shadow:none}
 .tree-children{gap:7px}
