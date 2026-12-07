@@ -18722,7 +18722,14 @@ function wkFlowNote(info){
     var pendAcc=(info.children||[]).filter(function(c){
       return c.is_chain&&!c.no_items&&['','draft','rejected'].indexOf(c.status)>=0;
     }).map(function(c){return c.account;});
-    return '<div class="wx-alert warn"><b>本周尚未提交：'+wkEsc(info.chain_pend.join('、'))+'</b>'
+    /* T-267i183（用户 2026-12-07「无需催促的人名不要显示」）：
+       名单里同样剔除「当周无汇报事项」的成员 —— 只列真正需要催促的人。
+       若剔除后一个都不剩 → 整条不显示（没有人需要催，不必再提示）。 */
+    var noItemsNm={};
+    (info.children||[]).forEach(function(c){if(c.no_items)noItemsNm[c.name]=1;});
+    var pendNames=(info.chain_pend||[]).filter(function(nm){return !noItemsNm[nm];});
+    if(!pendNames.length)return '';
+    return '<div class="wx-alert warn"><b>本周尚未提交：'+wkEsc(pendNames.join('、'))+'</b>'
       +(pendAcc.length?'<button class="wx-ghost" onclick="wkRemindDo('+JSON.stringify(pendAcc).replace(/"/g,'&quot;')+')">一键催促</button>':'')
       +'</div>';
   }
