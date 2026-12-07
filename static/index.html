@@ -10303,15 +10303,12 @@ async function cardPickPool(boardId,columnName){
       (b.participants||'').split(',').forEach(a=>{if(a)accs.push(a);});
     }
   }
-  /* T-267i185（用户 2026-12-07）：事项的负责人/参与人**允许指派本部门长**（特殊放行）——
-     部门长不能担任看板/板块负责人（B16 规则），但事项层可直接指派给他；
-     只追加「归属部门 = 该看板归属部门」的部门长，不放大到其他部门。 */
-  const _bdept=b?String(b.dept||'').trim():'';
-  if(_bdept){
-    BC_ACL_MEMBERS.forEach(function(m){
-      if(m.isDeptHead&&(m.depts||[]).indexOf(_bdept)>=0)accs.push(m.account);
-    });
-  }
+  /* T-267i185/i186（用户 2026-12-07）：事项的负责人/参与人**允许指派部门长**（特殊放行）——
+     部门长不能担任看板/板块负责人（B16 规则），但事项层可直接指派给他。
+     T-267i186：改为**全部部门长**都可选（原「仅本部门长」过严 → 用户反馈「参与人选部门长无法保存」）。 */
+  BC_ACL_MEMBERS.forEach(function(m){
+    if(m.isDeptHead)accs.push(m.account);
+  });
   // #205q：事项层池 = 板块名单（板块未登记回退看板 ACL）——不再与架构部门池
   // 做交集（事项的参与人/负责人范围取决于板块所配置的人员，板块层已受制于看板）
   const names=accs.filter(Boolean).map(n2).filter(Boolean);
