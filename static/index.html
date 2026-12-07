@@ -1066,6 +1066,9 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
   box-shadow:0 6px 20px rgba(0,0,0,.12);padding:4px;min-width:128px}
 .row-ops-item{padding:7px 12px;font-size:12.5px;color:var(--text);cursor:pointer;border-radius:5px;white-space:nowrap}
 .row-ops-item:hover{background:#f0f5ff;color:var(--primary)}
+/* T-267i197：依赖「勾选模式」的菜单项在未开启时置灰不可点 */
+.row-ops-item.disabled{color:var(--text3);cursor:not-allowed;opacity:.5}
+.row-ops-item.disabled:hover{background:transparent;color:var(--text3)}
 .row-ops-sep{padding:5px 12px 3px;font-size:11px;color:var(--text3);border-top:1px solid var(--border);margin-top:4px;cursor:default}
 .row-ops-item + .row-ops-sep{border-top:none;margin-top:0}
 /* T-267i195：菜单二级（如「启用勾选」下的子项）—— 悬停展开，位置贴右 */
@@ -5770,12 +5773,15 @@ function refreshToolbarOps(canEdit){
     {label:'展开子事项',fn:function(){foldAllItems(true);}},
     {label:'折叠子事项',fn:function(){foldAllItems(false);}},
     {label:'排序设定',fn:function(){openSortSetModal();}},
+    /* T-267i197（用户 2026-12-07）：「启用勾选」二级里，未开启勾选模式时批量按钮全部置灰；
+       【导出勾选】也放进这一组（按用户后续要求恢复，仅二级菜单可见）。 */
     {label:'启用勾选',children:[
       {label:'开启 / 关闭勾选',fn:function(){toggleChkMode();}},
-      {label:'全选当前',fn:function(){selectAllCurrent();}},
-      {label:'负责板块',fn:function(){selectCategoryCols();}},
-      {label:'负责事项',fn:function(){selectCategoryCards('owner');}},
-      {label:'参与事项',fn:function(){selectCategoryCards('cc');}}]}];
+      {label:'全选当前',needChk:true,fn:function(){selectAllCurrent();}},
+      {label:'负责板块',needChk:true,fn:function(){selectCategoryCols();}},
+      {label:'负责事项',needChk:true,fn:function(){selectCategoryCards('owner');}},
+      {label:'参与事项',needChk:true,fn:function(){selectCategoryCards('cc');}},
+      {label:'导出勾选',needChk:true,fn:function(){openExportModal();}}]}];
 }
 
 // #158 批量删除板块：严格以**当前用户本人勾选**为准（COL_CHECKED 本地会话状态，
@@ -12053,8 +12059,13 @@ function rowOpsShow(ev,id){
   m.innerHTML=items.map((it,i)=>{
     if(it.disabled)return `<div class="row-ops-sep">${it.label}</div>`;
     if(it.children&&it.children.length){
-      const sub=it.children.map((c,j)=>
-        `<div class="row-ops-item" onclick="ROW_OPS_EXEC_SUB('${id}',${i},${j})">${c.label}</div>`).join('');
+      const chkOn=(typeof CHK_MODE!=='undefined'&&CHK_MODE);
+      const sub=it.children.map((c,j)=>{
+        const dis=!!c.disabled||(c.needChk&&!chkOn);
+        return `<div class="row-ops-item${dis?' disabled':''}"`
+          +(dis?` title="请先「开启勾选」"`:` onclick="ROW_OPS_EXEC_SUB('${id}',${i},${j})"`)
+          +`>${c.label}</div>`;
+      }).join('');
       return `<div class="row-ops-item has-sub">${it.label}<span class="row-ops-caret">▸</span>`
         +`<div class="row-ops-sub">${sub}</div></div>`;
     }
@@ -12086,7 +12097,12 @@ function ROW_OPS_EXEC_SUB(id,i,j){
   const it=((ROW_OPS[id]||[])[i]||{}).children||[];
   const sub=it[j];
   closeRowOps();
-  if(sub&&!sub.disabled&&sub.fn)sub.fn();
+  if(!sub||sub.disabled)return;
+  if(sub.needChk&&!(typeof CHK_MODE!=='undefined'&&CHK_MODE)){
+    toast('请先「开启勾选」再使用该操作');
+    return;
+  }
+  if(sub.fn)sub.fn();
 }
 function closeRowOps(){const m=document.getElementById('rowOpsMenu');if(m)m.remove();}
 document.addEventListener('click',function(e){
