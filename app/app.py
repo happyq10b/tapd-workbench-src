@@ -909,6 +909,32 @@ def _excl_owner_pair(owner_val: str, parts_val: str, sep: str = ';'):
 
 GROUP_SAME_REQUIRED_MSG = '板块负责人必须与看板负责人属于同一小组'
 DEPT_HEAD_CANNOT_OWN_COL_MSG = '部门长不能担任自己管辖架构下看板下的板块负责人，请改由本组组长或组员担任'
+# T-267i184（2026-12-07 用户口径）：部门长不得兼任**自己架构下**任何看板/板块负责人（事项除外）
+BOARD_HEAD_CANNOT_OWN_MSG = '部门长不能担任自己管辖架构下看板的负责人，请改由本部门其他成员担任'
+FLOW_ROLE_CONFLICT_MSG = '流程岗位不得兼任（文书类除外）：该成员已担任其他流程岗位'
+
+
+def _dept_head_board_in_scope(board_id: str, account: str) -> bool:
+    """该账号是部门长，且看板归属节点落在其管辖架构（部门子树）内。"""
+    co = (account or '').strip()
+    if not co:
+        return False
+    scope = _dept_head_scope_nodes(co)
+    if not scope:
+        return False
+    cfg = dbq('SELECT dept, dept_node_id FROM board_config WHERE board_id=?', (board_id,))
+    nid = _dept_node_of_board(cfg[0]['dept'], cfg[0]['dept_node_id']) if cfg else 0
+    if not nid:
+        return False
+    try:
+        return int(nid) in scope
+    except (TypeError, ValueError):
+        return False
+
+
+def _dept_head_board_error(board_id: str, account: str) -> str:
+    """T-267i184：看板负责人 = 部门长且看板在其架构下 → 拒绝文案（空=通过）。"""
+    return BOARD_HEAD_CANNOT_OWN_MSG if _dept_head_board_in_scope(board_id, account) else ''
 
 
 def _dept_head_scope_nodes(account: str) -> set:
@@ -938,12 +964,8 @@ def _column_owner_dept_error(board_id: str, col_owner: str) -> str:
     co = (col_owner or '').strip()
     if not co:
         return ''
-    scope = _dept_head_scope_nodes(co)
-    if not scope:
-        return ''
-    cfg = dbq('SELECT dept, dept_node_id FROM board_config WHERE board_id=?', (board_id,))
-    nid = _dept_node_of_board(cfg[0]['dept'], cfg[0]['dept_node_id']) if cfg else 0
-    return DEPT_HEAD_CANNOT_OWN_COL_MSG if (nid and int(nid) in scope) else ''
+    # T-267i184：与「看板负责人」共用同一套架构归属判定，避免两处口径漂移
+    return DEPT_HEAD_CANNOT_OWN_COL_MSG if _dept_head_board_in_scope(board_id, co) else ''
 
 
 def _column_owner_reject_error(board_id: str, col_owner: str, _cache: dict = None) -> str:
@@ -8279,6 +8301,47 @@ def _single_group_scope_error(member_id: int, node: dict, role_key: str,
     return ''
 
 
+# T-267i184（用户 2026-12-07）：**流程角色互斥**（文书类除外）——
+#   center_head / gm / dept_head / group_leader / member 五类流程岗位，同一人只能拥有一个；
+#   中心文书 / 部门文书视为"文书类"，可与其他岗位共存（例如部门长兼部门文书）。
+#   背景：lsy 既是成本组组长又被组名绑定算成组员 → 自己的下级列表里出现自己（自审风险）。
+_WK_FLOW_ROLES = ('center_head', 'gm', 'dept_head', 'group_leader', 'member')
+
+
+_WK_HIGH_ROLES = ('dept_head', 'center_head', 'gm')
+
+
+def _role_exclusive_error(member_id: int, role_key: str, node_id: int = 0,
+                          exclude_appt_id: int = 0) -> str:
+    """流程岗位互斥校验 → 错误文案（空=通过）。
+
+    例外（不视为"兼任"，放行并交由既有逻辑自动收敛）：
+      · 同一小组内 组长 ⇄ 组员（_excl_same_node_appoint 自动切换，T-267i166）；
+      · 升任 部门长 / 中心负责人 / 总经理 时的组长、组员任命（自动除名，T-267i175）。
+    """
+    rk = (role_key or '').strip()
+    if rk not in _WK_FLOW_ROLES:
+        return ''                       # 文书类/其他岗位不参与互斥
+    marks = ','.join('?' * len(_WK_FLOW_ROLES))
+    rows = dbq(f"""SELECT n.name AS nname, a.role_key AS rk, a.node_id AS nid, a.id AS aid
+                   FROM org_appointments a JOIN org_nodes n ON n.id=a.node_id
+                   WHERE a.member_id=? AND IFNULL(n.deleted,0)=0 AND a.id!=?
+                     AND a.role_key IN ({marks}) AND a.role_key<>? """,
+               (member_id, exclude_appt_id or 0) + _WK_FLOW_ROLES + (rk,))
+    for r in rows:
+        # ① 同组 组长 ⇄ 组员：自动切换（i166）
+        if rk in ('group_leader', 'member') and r['rk'] in ('group_leader', 'member')                 and node_id and int(r['nid'] or 0) == int(node_id):
+            continue
+        # ② 升任高岗：其组长/组员任命会被自动移除（i175 同思路，扩展到中心负责人/总经理）
+        if rk in _WK_HIGH_ROLES and r['rk'] in ('group_leader', 'member'):
+            continue
+        cur = _WEEKLY_ROLE_NAME.get(r['rk'], r['rk'])
+        want = _WEEKLY_ROLE_NAME.get(rk, rk)
+        return (f'流程岗位不得兼任（文书类除外）：该成员已是「{r["nname"]}」的{cur}，'
+                f'不能再担任{want}')
+    return ''
+
+
 def _is_dept_head(member_id: int) -> bool:
     """是否部门长（任一有效部门节点上的 dept_head 任命）。"""
     return bool(dbq("SELECT 1 AS hit FROM org_appointments a JOIN org_nodes n ON n.id=a.node_id"
@@ -9480,6 +9543,10 @@ def create_org_appointment(req: OrgAppointmentReq, username: str = Depends(requi
     _dh_err = _dept_head_group_error(req.member_id, node, role_key)
     if _dh_err:
         raise HTTPException(400, _dh_err)
+    # T-267i184：流程岗位互斥（文书除外）
+    _rk_err = _role_exclusive_error(req.member_id, role_key, req.node_id)
+    if _rk_err:
+        raise HTTPException(400, _rk_err)
     # T-267i166（2026-12-05 用户口径）：组长 ⇄ 组员 互斥，套用负责人/参与人同一套逻辑 ——
     # 当选组长时**自动从该小组组员除名**（静默、无提示）；已是组长时再加组员 → 静默忽略。
     if role_key in ('group_leader', 'member') and node['node_type'] in ('group', 'special'):
@@ -9493,8 +9560,8 @@ def create_org_appointment(req: OrgAppointmentReq, username: str = Depends(requi
     except sqlite3.IntegrityError:
         raise HTTPException(409, '该成员在此节点已有该岗位')
     _org_sync_legacy(req.node_id)
-    # T-267i175：当选部门长 → 自动移除其组长/组员任命（部门长优先，静默）
-    if role_key == 'dept_head':
+    # T-267i175/i184：当选部门长/中心负责人/总经理 → 自动移除其组长/组员任命（高岗优先，静默）
+    if role_key in _WK_HIGH_ROLES:
         _excl_group_roles_for_dept_head(req.member_id)
     # 任命组长/组员/部门骨干 → 默认成为所属部门的**架构参与人**
     # （角色配置参照表：部门层面架构参与人来源 = 部门骨干、组长、组员）
@@ -9586,6 +9653,10 @@ def move_org_appointment(req: OrgMoveApptReq, username: str = Depends(require_ad
     _dh_err = _dept_head_group_error(row[0]['member_id'], node, new_role)
     if _dh_err:
         raise HTTPException(400, _dh_err)
+    # T-267i184：调整任命同样受流程岗位互斥约束（排除自身这条任命）
+    _rk_err = _role_exclusive_error(row[0]['member_id'], new_role, new_node, req.appt_id)
+    if _rk_err:
+        raise HTTPException(400, _rk_err)
     # T-267i166：调整任命同样遵循组长/组员互斥（当选组长 → 删同组组员）
     if new_role in ('group_leader', 'member') and node['node_type'] in ('group', 'special'):
         if not _excl_same_node_appoint(new_node, row[0]['member_id'], new_role,
@@ -9598,8 +9669,8 @@ def move_org_appointment(req: OrgMoveApptReq, username: str = Depends(require_ad
         raise HTTPException(409, '该成员在目标节点已有该岗位')
     _org_sync_legacy(old_node)
     _org_sync_legacy(new_node)
-    # T-267i175：调整为部门长 → 自动移除其组长/组员任命（部门长优先，静默）
-    if new_role == 'dept_head':
+    # T-267i175/i184：调整为高岗（部门长/中心负责人/总经理）→ 自动移除其组长/组员任命
+    if new_role in _WK_HIGH_ROLES:
         _excl_group_roles_for_dept_head(row[0]['member_id'])
     _org_sync_member_legacy(row[0]['member_id'])
     audit_log(username, client_ip(request), 'org_appointment_move',
@@ -9985,6 +10056,14 @@ async def set_board_acl(board_id: str, req: AclReq, username: str = Depends(requ
     _lk = 'board:' + bid
     _fresh = _lock_oneshot(_lk, username, '看板', '设置负责人')
     owner = _norm_acl_owner(req.owner)
+    # T-267i184（用户 2026-12-07）：部门长不得兼任自己架构下看板的负责人（事项除外）
+    #   ⚠️ 必须在「部门池剔除」之前判断 —— 否则会先被静默剔除（owner 变空），用户看不到原因
+    if owner:
+        _dh_board_msg = _dept_head_board_error(bid, owner)
+        if _dh_board_msg:
+            if _fresh:
+                _lock_release(_lk, username)
+            raise HTTPException(400, _dh_board_msg)
     # 部门约束（2026-11-12）+ 范围剔除（2026-11-17 用户要求：写入直接除名而非 400）：
     # 负责人不属于归属部门 → 剔除为空（响应带回 removed）
     _removed_owner = []
@@ -12937,8 +13016,14 @@ def _wk_children(username, ctx, week):
                         WHERE a.node_id=? AND a.role_key='member' ''', (nid,)):
             cands.append(r['account'])
         if gn:
+            # T-267i184：本组**已有任命**的账号不再按组名绑定并入组员候选
+            #   （lsy 是组长、workgroups 也写着成本组 → 曾在自己下级列表里出现为「组员」，自审风险）
+            _appointed = {x['account'] for x in dbq(
+                '''SELECT DISTINCT m.account AS account FROM org_appointments a
+                   JOIN team_members m ON m.id=a.member_id WHERE a.node_id=?''', (nid,))}
             for r in _wk_bound_accounts([gn[0]['name']]):
-                cands.append(r['account'])
+                if r['account'] not in _appointed:
+                    cands.append(r['account'])
         for acc in cands:
             _add(acc, 'member', nid, gn[0]['name'] if gn else '')
     elif lv in (3, 4):              # 部门文书/部门长 → 部门子树内「审核边=我×当前角色」的直连下级
