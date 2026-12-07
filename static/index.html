@@ -10285,6 +10285,7 @@ async function cardPickPool(boardId,columnName){
   const n2=function(a){const m=BC_ACL_MEMBERS.filter(x=>x.account===a)[0];return m?(m.name||a):a;};
   let accs=[];
   let metaFound=false;
+  const b=(ME.boards||[]).find(x=>x.board_id===boardId);
   if(columnName&&boardId){
     try{
       const d=await api('/api/boards/'+encodeURIComponent(boardId)+'/columns');
@@ -10297,11 +10298,19 @@ async function cardPickPool(boardId,columnName){
     }catch(e){/* 接口异常 → 回退看板池（与未登记同路径） */}
   }
   if(!metaFound){
-    const b=(ME.boards||[]).find(x=>x.board_id===boardId);
     if(b){
       if(b.owner)accs.push(b.owner);
       (b.participants||'').split(',').forEach(a=>{if(a)accs.push(a);});
     }
+  }
+  /* T-267i185（用户 2026-12-07）：事项的负责人/参与人**允许指派本部门长**（特殊放行）——
+     部门长不能担任看板/板块负责人（B16 规则），但事项层可直接指派给他；
+     只追加「归属部门 = 该看板归属部门」的部门长，不放大到其他部门。 */
+  const _bdept=b?String(b.dept||'').trim():'';
+  if(_bdept){
+    BC_ACL_MEMBERS.forEach(function(m){
+      if(m.isDeptHead&&(m.depts||[]).indexOf(_bdept)>=0)accs.push(m.account);
+    });
   }
   // #205q：事项层池 = 板块名单（板块未登记回退看板 ACL）——不再与架构部门池
   // 做交集（事项的参与人/负责人范围取决于板块所配置的人员，板块层已受制于看板）
