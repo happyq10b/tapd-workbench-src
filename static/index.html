@@ -3401,7 +3401,9 @@ function goLogin(){
         </div>
         <div class="form-row">
           <div class="form-group"><label>创建日期 <span style="color:var(--danger)">*</span></label><input type="date" class="form-input" id="c_created" title="创建日期（必填）" onchange="syncYearFromDate()"></div>
-          <div class="form-group"><label>周数（自动回填）</label><input type="text" class="form-input" id="c_week" readonly placeholder="按开始～截止时间自动计算" title="按开始～截止时间自动回填（自然周，多周以、分隔）"></div>
+          <!-- T-267i205（用户 2026-12-07）：周数**默认自动回填、也允许手动填写/修改** ——
+               去掉 readonly，保存前统一归一（2026年第41周 / 2026-41；多周以、分隔）。 -->
+          <div class="form-group"><label>周数</label><input type="text" class="form-input" id="c_week" autocomplete="off" placeholder="默认按开始～截止自动回填，可手动修改" title="默认按开始～截止时间自动回填（自然周，多周以、分隔）；可直接手动输入/修改，如 2026年第41周 或 2026-41"></div>
         </div>
         <div class="form-group"><label>板块说明</label><textarea class="form-textarea" id="c_desc" style="min-height:147px" placeholder="板块说明（选填），鼠标悬停板块标题即可查看" oninput="wklCntUpdate(this)"></textarea></div>
         <div id="c_tip" style="font-size:12px;color:var(--text3)">创建后该板块会出现在当前看板的板块列表中，可立即向其添加事项。</div>
@@ -11269,6 +11271,9 @@ function openColumnModal(){
   // 归属年份：默认取创建年份
   document.getElementById('c_year').value=String(d.getFullYear());
   // T-191l：创建人字段已移除（创建人由系统按登录账号锁定，仅浏览界面展示）
+  // 开始时间 / 周数：新建时清空（T-267i205：原来会残留上一次编辑的日期与周数）
+  const _cbNew=document.getElementById('c_begin'); if(_cbNew)_cbNew.value='';
+  const _cwNew=document.getElementById('c_week'); if(_cwNew)_cwNew.value='';
   // 截止日期：新建时默认空（T-0188 倒计时）
   document.getElementById('c_due').value='';
   document.getElementById('c_nature').value='日常';
@@ -11322,7 +11327,9 @@ async function openColumnEdit(d,fromDetail){
     if(_cb)_cb.value=(d.begin_date||d.created||'').slice(0,10);
     const _cw=document.getElementById('c_week');
     if(_cw)_cw.value=(d.week_no||'').split(';').filter(Boolean).join('、');
-    if(typeof colWeekAuto==='function')colWeekAuto();
+    /* T-267i205：这里**不再**调 colWeekAuto() —— 原实现在 c_due 赋值之前重算周数，
+       会把已保存的（含手填的）周数按“上一次弹窗残留的截止日期 + 本次开始日期”覆盖掉。
+       自动回填只在用户改开始/截止日期时触发（onchange=colWeekAuto）。 */
   }
   // 截止日期回填（T-0188 倒计时）
   document.getElementById('c_due').value=(d.due||'').slice(0,10);
@@ -11599,6 +11606,26 @@ function backToColumnDetail(d){
   renderColumnDetail(d);
   openModal('columnDetailModal');
 }
+/* T-267i205（用户 2026-12-07）：板块周数**支持手填** —— 提交前归一与校验。
+   接受「2026年第41周」「2026-41」，多值用 、，;；空格 分隔；非法项返回 bad 由调用方拦截。
+   复用事项弹窗同一套 normWeekInput / weekSortAsc，保证前后端与事项口径一致。 */
+function colWeekNormalize(){
+  const inp=document.getElementById('c_week');
+  if(!inp)return {ok:true,val:''};
+  const raw=(inp.value||'').trim();
+  if(!raw)return {ok:true,val:''};
+  const out=[],seen=new Set(),bad=[];
+  raw.split(/[、;；,，\s]+/).map(function(x){return x.trim();}).filter(Boolean).forEach(function(p){
+    const w=normWeekInput(p);
+    const m=/^(\d{4})年第(\d{1,2})周$/.exec(w||'');
+    // 与后端 _norm_week 同口径：必须是 1~53 周（「2026-99」这类越界值前端先拦）
+    if(!w||!m||+m[2]<1||+m[2]>53){bad.push(p);return;}
+    if(!seen.has(w)){seen.add(w);out.push(w);}
+  });
+  if(bad.length)return {ok:false,bad:bad,val:''};
+  out.sort(weekSortAsc);
+  return {ok:true,val:out.join('、')};
+}
 /* T-267i141：板块周数自动回填（按开始～截止；与事项弹窗同一套 weekRangeOf） */
 function colWeekAuto(){
   const b=(document.getElementById('c_begin')||{}).value||'';
@@ -11614,7 +11641,15 @@ async function saveColumn(){
   const created_at=document.getElementById('c_created').value;
   const begin_date=(document.getElementById('c_begin')||{value:''}).value.trim();   // T-267i141 开始时间
   const due_date=document.getElementById('c_due').value.trim();   // T-0188 倒计时
-  const week_no=(document.getElementById('c_week')||{value:''}).value.trim();       // 自动回填
+  // T-267i205：周数（自动回填值或手填值）→ 归一；非法项阻止保存
+  const _wn=colWeekNormalize();
+  if(!_wn.ok){
+    toast('周数格式不正确：'+_wn.bad.join('、')+'（示例：2026年第41周 或 2026-41，多周用、分隔）');
+    return;
+  }
+  const week_no=_wn.val;
+  const _cwEl=document.getElementById('c_week');
+  if(_cwEl)_cwEl.value=week_no;          // 回显归一后的标准格式
   const year=document.getElementById('c_year').value.trim();
   const nature=document.getElementById('c_nature').value||'日常';
   const category=document.getElementById('c_category').value||'年度重点工作';   // T-209
