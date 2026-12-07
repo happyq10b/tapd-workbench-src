@@ -15074,19 +15074,45 @@ function orgLeaderMemberClash(node,roleKey,memberIds){
   const conflict=node.appointments.filter(a=>a.role_key===other&&ids.indexOf(Number(a.member_id))>=0);
   return conflict.length?conflict.map(a=>a.member_name):null;
 }
-/* T-267i171（用户 2026-12-07）：架构管理任命树 —— 按**真实架构节点**分组
-   （中心 / 部门 / 小组 / 专项组），人员挂在各自任职节点下；
-   只保留本岗位候选（其余节点与人员剪掉）；无架构数据时退回扁平池。 */
+/* T-267i171（用户 2026-12-07）：架构管理任命树 —— 按**归属架构节点**分组
+   （中心 / 部门），人员挂在各自任职节点下；只保留本岗位候选（其余节点与人员剪掉）；
+   无架构数据时退回扁平池。
+   T-267i172（用户 2026-12-07「不需要小组这个节点，因为这个就是配置小组用的」）：
+   **小组 / 专项组节点不显示** —— 其成员上移到最近的上级（部门/中心）节点下，
+   避免「在配置某个小组时，树里又出现小组节点」的自我引用与视觉噪音。 */
 function orgPersonPickTree(names,label){
   if(!ORG_TREE||!ORG_TREE.length)return poolTree(names,label);
   const want=new Set(names||[]);
+  const SKIP={group:1,special:1};          // 小组/专项组：不渲染节点（成员上移）
+  // ① 节点 id → 最近的「非小组」祖先 id（自身是小组则取祖先）
+  const up={};
+  (function walk(ns,anc){
+    (ns||[]).forEach(function(n){
+      const keep=SKIP[n.node_type]?anc:n.id;
+      up[n.id]=keep||0;
+      walk(n.children||[],keep);
+    });
+  })(ORG_TREE,0);
+  // ② 候选人员按「最近非小组祖先」挂载
+  const mounted={};
+  (function walk(ns){
+    (ns||[]).forEach(function(n){
+      (n.members||[]).forEach(function(m){
+        if(m.node_id&&m.node_id!==n.id)return;      // members 含后代 → 只取直属
+        if(!want.has(m.name))return;
+        const tgt=up[n.id]||n.id;
+        (mounted[tgt]=mounted[tgt]||[]).push({name:m.name,node_id:tgt,role_name:m.role_name});
+      });
+      walk(n.children||[]);
+    });
+  })(ORG_TREE);
+  // ③ 只用非小组节点构树（空节点递归剪枝）
   function shape(ns){
     const out=[];
     (ns||[]).forEach(function(n){
+      if(SKIP[n.node_type])return;                   // 小组节点整枝跳过
       const kids=shape(n.children||[]);
-      const mem=(n.members||[]).filter(function(m){
-        return (!m.node_id||m.node_id===n.id)&&want.has(m.name);
-      });
+      const mem=mounted[n.id]||[];
       if(!mem.length&&!kids.length)return;
       out.push(Object.assign({},n,{children:kids,members:mem}));
     });
