@@ -301,7 +301,7 @@ button{font-family:inherit}
    左列 .topbar-main：再分三列（repeat(3,1fr)），三个「带」各占一整行，
    每带内部也是三列小栅格 → 形成「三列多行」的矩阵式排布。
    右列 .topbar-aside：独立边框的公告区，跨整列高度（align-self:stretch）。 */
-.topbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,420px);
+.topbar{display:grid;grid-template-columns:minmax(0,58fr) minmax(320px,42fr);
   gap:14px;align-items:stretch;max-width:1440px;margin:0 auto;padding:12px 24px 0;
   /* 底边对齐（2026-11-03 用户需求）：右侧统计卡的底边 == 左侧**白底卡片**（.tb-navgroup）的底边。
      ✅ 天然对齐，无需任何偏移量：
@@ -441,7 +441,7 @@ button{font-family:inherit}
 /* ---- 目录树：按归属部门分组折叠 ---- */
 /* 部门层：所有部门节点排在同一行（紧凑），空部门同样占位不隐藏 */
 .tree-dept-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;width:100%;margin-bottom:4px}
-.tree-dept{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border:1px solid var(--border);border-radius:8px;background:#fff;color:var(--text);font-size:13.5px;cursor:pointer;transition:all .15s;font-weight:600;flex-shrink:0}
+.tree-dept{display:inline-flex;align-items:center;gap:5px;padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:#fff;color:var(--text);font-size:13px;cursor:pointer;transition:all .15s;font-weight:600;flex-shrink:0}
 /* 部门主页入口：独立的「🏠 主页」小按钮，与「点击展开板块」区分开。
    stopPropagation 阻止冒泡到外层 .tree-dept（否则会同时触发展开/收起）。 */
 .dept-home{display:inline-flex;align-items:center;gap:3px;margin-left:auto;padding:3px 7px;border:1px solid var(--border);border-radius:10px;background:#fff;color:var(--text2);font-size:11.5px;font-weight:400;cursor:pointer;white-space:nowrap;transition:all .15s}
@@ -505,11 +505,33 @@ button{font-family:inherit}
 #bandNewBoardBtn:hover{box-shadow:none!important;transform:none!important}
 /* 「＋ 新建看板」按钮：虚线描边、强调色，与管理员操作呼应 */
 .wrap{max-width:1440px;margin:0 auto;padding:12px 24px 60px}
-.toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#fff;border:1px solid var(--border);border-radius:var(--radius);padding:12px 16px;margin-bottom:16px}
+/* T-267i193（用户 2026-12-07）：筛选栏拆两段 —— 左段（标题+搜索+筛选控件）与
+   「架构/看板」左列等宽；右段（启用勾选/到期筛选/排序设定/清空筛选）与右列等宽。
+   列比例与 .topbar 使用同一组值，保证上下严格对齐（容器同为 .wrap，宽度天然一致）。 */
+.toolbar{display:grid;grid-template-columns:minmax(0,58fr) minmax(320px,42fr);gap:14px;
+  align-items:stretch;background:none;border:none;border-radius:0;padding:0;margin-bottom:16px;min-width:0}
+/* 左段卡片：标题行 + 搜索/筛选控件 */
+.toolbar-main{background:#fff;border:1px solid var(--border);border-radius:var(--radius);
+  padding:10px 14px 8px;min-width:0;display:flex;flex-direction:column}
+/* 右段卡片：4 个操作按钮（原在标题行末尾） */
+.toolbar-ops{background:#fff;border:1px solid var(--border);border-radius:var(--radius);
+  padding:10px 14px;min-width:0;display:flex;align-items:flex-start;justify-content:flex-end;
+  gap:8px;flex-wrap:wrap;align-content:flex-start}
 /* 筛选区保持**单行**：flex-wrap:nowrap 让「搜索 / 状态 / 人员 / 周数 / 日期区间」
    始终排在同一行，日期区间不再被挤到第二行。
    空间不够时由弹性项（搜索框、两个可输入控件）自行收缩，日期区间宽度固定不缩。 */
-.toolbar-left{display:flex;gap:8px;flex-wrap:nowrap;flex:1;align-items:center;min-width:0}
+.toolbar-left{display:flex;gap:6px;flex-wrap:wrap;flex:1;align-items:center;min-width:0}
+/* T-267i193：压缩筛选控件为「纯标签按钮」——隐藏输入区（含已选 chips 与【已选 n】徽标）；
+   点击整块开面板的行为由 T-267i192 的事件委托转发 input.click() 保证，功能不变。 */
+.toolbar-left .combo-filter{padding:5px 8px;min-height:30px;align-items:center;gap:0}
+.toolbar-left .cf-label{width:auto;padding-top:0;font-size:12.5px}
+.toolbar-left .cf-field{display:none}
+/* 搜索框同步压缩，给 7 个筛选控件让位（原来 250px 定宽） */
+.toolbar-left .search-group{min-width:132px;flex:1 1 145px;width:auto}
+/* ⋯ 操作按钮在压缩后的行内也要收窄（原 padding 7px16 → 6px10） */
+.toolbar-left .slot-ops .ops-btn{padding:6px 10px!important;font-size:13px}
+/* 搜索按钮不参与压缩（否则「搜索」被挤成「搜」） */
+.toolbar-left .search-group .search-btn{flex:0 0 auto;padding:0 10px;white-space:nowrap}
 /* #205y（2026-11-18）：.sort-filter 已随筛选栏排序下拉移除而删除（样式回滚） */
 /* 需求5 补强（2026-11-02 UI设计师）：工具栏也要锁宽度。
    T-005 只锁了顶部栏三兄弟（.topbar / .topbar-main / .topbar-aside），
@@ -555,14 +577,15 @@ button{font-family:inherit}
 /* 工具栏整体最小宽度（2026-11-06 #84 重算）：四框 148px ×4 = 592 + 搜索 187
    （🔍 emoji 占位）+ 日期 ~290 + gap 40 ≈ 1109 → min-width **1131px** 不变仍容纳。
    ⚠️ 改任一子控件宽度都要同步此值，否则控件会被压回折行/截断状态。 */
-.toolbar{min-width:1220px}
+/* T-267i193：取消固定最小宽（原 1220px 会让筛选栏无视列比例、无法与架构区对齐） */
+.toolbar{min-width:0}
 /* ===== 板块筛选标题行（T-0189）=====
    与【看板】带标题（.tb-band-head / .tb-band-title）同款形态：
    标题居左，筛选明细（#filterHint，band-sel-hint 同款）紧随其右，
    勾选类按钮（全选当前/启用关闭勾选/负责/参与事项/清空筛选）恒定贴行尾。
    占独行（flex:1 0 100%）+ 底部分隔线，与顶部导航带的分带视觉呼应。 */
-.toolbar-title-row{order:-1;flex:1 0 100%;display:flex;align-items:center;gap:12px;min-width:0;
-  padding-bottom:9px;border-bottom:1px solid var(--border);margin-bottom:11px}
+.toolbar-title-row{order:-1;flex:1 0 100%;display:flex;align-items:center;gap:10px;min-width:0;
+  padding-bottom:7px;border-bottom:1px solid var(--border);margin-bottom:8px}
 .toolbar-title-row .tb-band-title{margin-bottom:0}
 /* 按钮组：margin-left:auto 恒定贴右 —— 即使明细为空被 :empty 隐藏，
    按钮也不会失去推挤力塌向行首（#84「清空筛选后按钮错位」根因修复）。 */
@@ -723,7 +746,8 @@ button{font-family:inherit}
 html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 /* 顶部栏左右分栏：公告列在中屏（≤1440px）让出空间给左侧主体 */
 @media(max-width:1440px){
-  .topbar{grid-template-columns:minmax(0,1fr) minmax(260px,340px)}
+  /* T-267i193：中屏也按 58:42 分配（原右列固定 340px → 公告/统计无法放大） */
+  .topbar,.toolbar{grid-template-columns:minmax(0,58fr) minmax(300px,42fr)}
 }
 /* ⚠️ 以下两档是**视口**断点。当视口 <1200px 时页面已出现横向滚动，
    此时绝不能再让顶部栏/筛选栏改变形态 —— 否则就是「缩小后布局变形」。
@@ -735,7 +759,8 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
       gap / padding（@media≤900 与 ≤640 曾改）/ .tb-grid 列数（≤640 曾改单列）/
       .stat-value 字号（≤640 曾改 17px）/ .topbar-aside 的 order（≤900 曾设 order:2）。 */
 @media(max-width:1199px){
-  .topbar{grid-template-columns:minmax(0,1fr) minmax(260px,340px);gap:14px;padding:12px 24px 0}
+  .topbar{grid-template-columns:minmax(0,58fr) minmax(260px,42fr);gap:14px;padding:12px 24px 0}
+  .toolbar{grid-template-columns:minmax(0,58fr) minmax(260px,42fr)}
   .tb-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
   .topbar-aside{order:0}
   .tb-stat-band .stat-value{font-size:16px}
@@ -2935,6 +2960,8 @@ function goLogin(){
 <div class="wrap" id="boardListWrap">
   <!-- 统计概览已上移到顶部栏左半第三行（#progressOverview），此处只留筛选工具栏 -->
   <div class="toolbar">
+    <!-- T-267i193：拆两段 —— 左段（标题+搜索+筛选控件）与左列等宽；右段（4 个操作按钮）与右列等宽 -->
+    <div class="toolbar-main">
     <!-- 板块筛选标题行（T-0189）：与【看板】带标题（.tb-band-title）同款样式；
          筛选明细上移到标题右侧（同 band-sel-hint 形态）；三个勾选类按钮恒定贴行尾。
          ⚠️ 布局稳定的关键（#84 按钮错位 bug 根因修复）：按钮组容器 margin-left:auto
@@ -2951,15 +2978,6 @@ function goLogin(){
         <button id="chkMineColBtn" class="btn-clear btn-cat btn-cat-all" style="display:none" onclick="selectCategoryCols()" title="一键勾选当前筛选结果中我负责的板块及其下全部事项（再点一次取消该类勾选；不影响其他板块的勾选状态）">负责板块</button>
         <button id="chkMineOwnerBtn" class="btn-clear btn-cat btn-cat-all" style="display:none" onclick="selectCategoryCards('owner')" title="一键勾选当前筛选结果中我负责的事项（再点一次取消该类勾选）">负责事项</button>
         <button id="chkMineCcBtn" class="btn-clear btn-cat btn-cat-all" style="display:none" onclick="selectCategoryCards('cc')" title="一键勾选当前筛选结果中我参与的事项（再点一次取消该类勾选）">参与事项</button>
-        <button id="chkModeBtn" class="btn-clear chk-mode-btn" onclick="toggleChkMode()" title="点击开启勾选模式（板块/事项/子事项前显示勾选框）">启用勾选</button>
-        <!-- 到期筛选（T-191）：日历多选事项截止日期 + 热力图。
-             ⚠️ 与【清空筛选】【启用勾选】同为 .btn-clear 同规格按钮，不带 emoji（T-191e）
-             顺序（2026-11-13 用户需求）：到期筛选在前，清空筛选固定尾部 -->
-        <button id="dueFilterBtn" class="btn-clear" onclick="openDueCalModal()" title="按事项截止日期筛选：日历多选，热力展示各日到期事项数">到期筛选<span id="dueFilterBadge" hidden></span></button>
-        <!-- 排序设定（#205y 2026-11-18）：独立弹窗，板块/事项分别配置多级排序（勾选顺序=优先级，
-             各字段独立升/降序）；置顶始终最优先不参与配置。与【到期筛选】同 .btn-clear 形态。 -->
-        <button id="sortSetBtn" class="btn-clear" onclick="openSortSetModal()" title="排序设定：板块与事项分别配置排序字段（勾选顺序 = 优先级）与升/降序；置顶始终优先，不参与配置">排序设定</button>
-        <button id="clearFilterBtn" class="btn-clear" onclick="clearAllRowFilters()" title="清空本行全部筛选条件（搜索/状态/负责人/参与人/年份/周数/到期）">清空筛选</button>
       </span>
     </div>
     <div class="toolbar-left">
@@ -3089,6 +3107,14 @@ function goLogin(){
            排序配置改由「排序设定」弹窗承担（见 dueFilterBtn 与 clearFilterBtn 之间的按钮）。 -->
       <!-- 操作按钮（T-0189）：从筛选明细行移到筛选框行末尾 —— 新建板块/展开/折叠 -->
       <span class="slot-ops" style="flex-shrink:0;width:auto;margin-left:auto"><button class="btn-default ops-btn" id="toolbarOpsBtn" onclick="event.stopPropagation();rowOpsShow(event,'toolbarOps')" title="新建板块 / 展开 / 折叠" style="padding:7px 16px;font-size:13px;border-radius:var(--radius-sm)">⋯</button></span>
+    </div>
+    </div><!-- /toolbar-main -->
+    <!-- T-267i193：右段（遗留段）—— 原标题行末尾的 4 个操作按钮，功能/顺序不变 -->
+    <div class="toolbar-ops">
+      <button id="chkModeBtn" class="btn-clear chk-mode-btn" onclick="toggleChkMode()" title="点击开启勾选模式（板块/事项/子事项前显示勾选框）">启用勾选</button>
+      <button id="dueFilterBtn" class="btn-clear" onclick="openDueCalModal()" title="按事项截止日期筛选：日历多选，热力展示各日到期事项数">到期筛选<span id="dueFilterBadge" hidden></span></button>
+      <button id="sortSetBtn" class="btn-clear" onclick="openSortSetModal()" title="排序设定：板块与事项分别配置排序字段（勾选顺序 = 优先级）与升/降序；置顶始终优先，不参与配置">排序设定</button>
+      <button id="clearFilterBtn" class="btn-clear" onclick="clearAllRowFilters()" title="清空本行全部筛选条件（搜索/状态/负责人/参与人/年份/周数/到期）">清空筛选</button>
     </div>
   </div>
   <div class="wx-alert info" id="chkBanner" style="display:none;margin:0 0 8px">勾选模式已启用：勾选板块＝全选其下事项；完成操作后点【关闭勾选】退出</div>
