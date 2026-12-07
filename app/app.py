@@ -6749,16 +6749,24 @@ def _all_boards():
     此前最终 sorted 又按 board_id 重排 → sort 完全失效，本版修正。"""
     pairs = {}          # board_id -> dict，保插入序（boards 先按 sort 序插入）
     seen = []
-    for r in dbq('SELECT board_id, board_name, creator, archived_at, archived_by FROM boards ORDER BY sort, board_id'):
+    # T-267i208（用户 2026-12-07）：附带**看板负责人**（账号 + 姓名）——
+    #   架构管理「看板绑定」要在每个看板名后标注负责人，前端不必再反查。
+    for r in dbq('SELECT b.board_id, b.board_name, b.creator, b.archived_at, b.archived_by,'
+                 " IFNULL(b.owner,'') AS owner, IFNULL(m.name,'') AS owner_name"
+                 ' FROM boards b LEFT JOIN team_members m ON m.account=b.owner'
+                 ' ORDER BY b.sort, b.board_id'):
         d = dict(r)
         pairs[d['board_id']] = {'board_id': d['board_id'], 'board_name': d['board_name'],
                                 'creator': d.get('creator') or '',
-                                'archived_at': d.get('archived_at') or '', 'archived_by': d.get('archived_by') or ''}
+                                'archived_at': d.get('archived_at') or '', 'archived_by': d.get('archived_by') or '',
+                                'owner': d.get('owner') or '', 'owner_name': d.get('owner_name') or ''}
         seen.append(d['board_id'])
     derived = []
     for r in dbq('SELECT DISTINCT board_id, board_name FROM cards WHERE deleted=0'):
         if r['board_id'] not in pairs:
-            derived.append({'board_id': r['board_id'], 'board_name': r['board_name']})
+            derived.append({'board_id': r['board_id'], 'board_name': r['board_name'],
+                            'creator': '', 'archived_at': '', 'archived_by': '',
+                            'owner': '', 'owner_name': ''})
     derived.sort(key=lambda x: x['board_id'])
     return [pairs[b] for b in seen] + derived
 
