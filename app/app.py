@@ -3532,26 +3532,17 @@ def _filter_cards_for_user(username, boards, columns, *, board_id=None, board_id
                 mine = [r for r in mine if _person_hit(r)]
     if column:
         mine = [r for r in mine if (r.get('column_name') or '') == column]
-    # 搜索：同时命中「事项」（名称/描述）与「板块」（板块名）
+    # 搜索（T-267i195 拆分，用户 2026-12-07）：
+    #   q 现在**只匹配事项**（名称/描述）——「搜索板块」由前端按板块名本地过滤，
+    #   两者互不影响；col_hit_keys 保留为空集（搜索视图只展示事项命中）。
     col_hit_keys = set()
     if q:
         ql = q.lower()
-        for r in mine:
-            cn = (r.get('column_name') or '')
-            if cn and ql in cn.lower():
-                col_hit_keys.add(col_key(r['board_id'], cn))
-        card_hit = set()
-        for r in mine:
-            if (ql in (r.get('card_name') or '').lower()
-                    or ql in (r.get('description') or '').lower()):
-                card_hit.add(r['card_id'])
         mine = [r for r in mine
-                if col_key(r['board_id'], r.get('column_name') or '') in col_hit_keys
-                or r['card_id'] in card_hit]
+                if (ql in (r.get('card_name') or '').lower()
+                    or ql in (r.get('description') or '').lower())]
         for r in mine:
-            r['match_type'] = ('column'
-                               if col_key(r['board_id'], r.get('column_name') or '') in col_hit_keys
-                               else 'card')
+            r['match_type'] = 'card'
     # 周数维度：可选周数在**应用周数筛选之前**统计 → 勾选某周后其余周仍可选。
     # 2026-11-09 需求3（联动）：统计点移到**全部其他筛选项（含搜索）之后** ——
     # 只有「当前筛选结果下存在事项」的周数才进入候选，无事项的周数不展示。

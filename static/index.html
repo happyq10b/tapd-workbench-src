@@ -1068,6 +1068,15 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .row-ops-item:hover{background:#f0f5ff;color:var(--primary)}
 .row-ops-sep{padding:5px 12px 3px;font-size:11px;color:var(--text3);border-top:1px solid var(--border);margin-top:4px;cursor:default}
 .row-ops-item + .row-ops-sep{border-top:none;margin-top:0}
+/* T-267i195：菜单二级（如「启用勾选」下的子项）—— 悬停展开，位置贴右 */
+.row-ops-item.has-sub{position:relative;display:flex;align-items:center;gap:8px}
+.row-ops-caret{margin-left:auto;font-size:10px;color:var(--text3)}
+.row-ops-sub{display:none;position:absolute;left:100%;top:-5px;min-width:150px;background:#fff;
+  border:1px solid var(--border);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.12);padding:4px;z-index:3001}
+.row-ops-item.has-sub:hover .row-ops-sub{display:block}
+/* 事项栏：到期筛选按钮与筛选控件等高（原为标题行按钮形态） */
+#cardFilterRow #dueFilterBtn{height:30px;font-size:12.5px;padding:0 12px;flex:none}
+#cardPersonDrop .cf-opt,#cardCcDrop .cf-opt{cursor:pointer}
 .slot-sub{width:72px;flex-shrink:0;display:inline-block;text-align:center}
 /* 标题占剩余空间并可收缩；行尾各槽位宽度固定 → 字段列纵向对齐 */
 .item-title{flex:1;min-width:0}
@@ -2965,162 +2974,160 @@ function goLogin(){
 <div class="wrap" id="boardListWrap">
   <!-- 统计概览已上移到顶部栏左半第三行（#progressOverview），此处只留筛选工具栏 -->
   <div class="toolbar">
-    <!-- T-267i193：拆两段 —— 左段（标题+搜索+筛选控件）与左列等宽；右段（4 个操作按钮）与右列等宽 -->
-    <div class="toolbar-main">
-    <!-- 板块筛选标题行（T-0189）：与【看板】带标题（.tb-band-title）同款样式；
-         筛选明细上移到标题右侧（同 band-sel-hint 形态）；三个勾选类按钮恒定贴行尾。
-         ⚠️ 布局稳定的关键（#84 按钮错位 bug 根因修复）：按钮组容器 margin-left:auto
-            —— 明细 #filterHint 为空时 :empty{display:none} 会让 flex:1 占位消失，
-            若按钮自身不带 auto 外距就会塌向行首（旧版「清空筛选后按钮跑左边」根因）。 -->
-    <div class="toolbar-title-row">
-      <div class="tb-band-title">板块</div>
-      <span id="filterHint" class="band-sel-hint" title="当前生效的筛选条件汇总"></span>
-      <span class="toolbar-title-btns">
-        <button id="chkAllBtn" class="btn-clear btn-cat btn-cat-all" style="display:none" onclick="selectAllCurrent()" title="一键勾选当前筛选结果中的全部事项（板块随之全选/半选）">全选当前</button>
-        <!-- 分类快速勾选（#196，#201 样式统一）：与【全选当前】同款蓝描边形态，顺序排在
-             全选当前与启用勾选之间。仅勾选模式启用后出现（同显隐）；按数据归属匹配
-            （负责人/参与人含我），勾选时仍受 #163 权限约束（无权勾的事项跳过）。 -->
-        <button id="chkMineColBtn" class="btn-clear btn-cat btn-cat-all" style="display:none" onclick="selectCategoryCols()" title="一键勾选当前筛选结果中我负责的板块及其下全部事项（再点一次取消该类勾选；不影响其他板块的勾选状态）">负责板块</button>
-        <button id="chkMineOwnerBtn" class="btn-clear btn-cat btn-cat-all" style="display:none" onclick="selectCategoryCards('owner')" title="一键勾选当前筛选结果中我负责的事项（再点一次取消该类勾选）">负责事项</button>
-        <button id="chkMineCcBtn" class="btn-clear btn-cat btn-cat-all" style="display:none" onclick="selectCategoryCards('cc')" title="一键勾选当前筛选结果中我参与的事项（再点一次取消该类勾选）">参与事项</button>
-      </span>
-      <!-- T-267i194：⋯ 操作按钮挪到标题行右端（原在筛选行末尾，压缩后会向下溢出卡片） -->
-      <span class="slot-ops" style="flex-shrink:0;width:auto;margin-left:8px"><button class="btn-default ops-btn" id="toolbarOpsBtn" onclick="event.stopPropagation();rowOpsShow(event,'toolbarOps')" title="新建板块 / 展开 / 折叠" style="padding:5px 12px;font-size:13px;border-radius:var(--radius-sm)">⋯</button></span>
+    <!-- ═══ 板块筛选栏（T-267i195）═══
+         标题行：板块 + 当前筛选明细 + 清空 + ⋯（新建板块/展开/折叠/排序/清空无事项板块）
+         筛选行：搜索板块（仅板块名）+ 状态/性质/类别/负责人/参与人/年份（均为**板块维度**） -->
+    <div class="toolbar-main" id="colFilterBar">
+      <div class="toolbar-title-row">
+        <div class="tb-band-title">板块</div>
+        <span id="filterHint" class="band-sel-hint" title="当前生效的板块筛选条件"></span>
+        <span class="toolbar-title-btns">
+          <button id="clearColBtn" class="btn-clear" onclick="clearColFilters()" title="清空板块筛选（搜索/状态/性质/类别/负责人/参与人/年份）">清空</button>
+          <span class="slot-ops" style="flex-shrink:0;width:auto;margin-left:6px"><button class="btn-default ops-btn" id="colOpsBtn" onclick="event.stopPropagation();rowOpsShow(event,'colOps')" title="新建板块 / 展开板块 / 折叠板块 / 排序设定 / 清空无事项板块" style="padding:5px 12px;font-size:13px;border-radius:var(--radius-sm)">⋯</button></span>
+        </span>
+      </div>
+      <div class="toolbar-left" id="colFilterRow">
+        <span class="search-group">
+          <input type="text" class="search-input" id="colSearchInput" placeholder="搜索板块…"
+                 onkeydown="if(event.key==='Enter'){event.preventDefault();applyColSearch()}"
+                 title="仅按**板块名**搜索（不影响事项搜索）">
+          <button type="button" class="search-btn" onclick="applyColSearch()" title="执行板块搜索">搜索</button>
+        </span>
+        <span class="combo-filter" id="colStatusWrap" title="按板块状态筛选（可多选）">
+          <span class="cf-label">状态</span>
+          <span class="cf-field">
+            <input type="text" class="cf-input" id="colStatusInput" autocomplete="off" readonly
+                   placeholder="" onclick="toggleColStatusDrop(event)" onfocus="toggleColStatusDrop(event)"
+                   aria-label="板块状态筛选，可多选">
+            <span class="cf-count" id="colStatusCount"></span>
+            <span class="cf-chips" id="colStatusChips"></span>
+          </span>
+          <div class="cf-drop" id="colStatusDrop" hidden></div>
+        </span>
+        <span class="combo-filter" id="attrFilterWrap" title="按板块性质筛选（专项/日常，可多选）">
+          <span class="cf-label">性质</span>
+          <span class="cf-field">
+            <input type="text" class="cf-input" id="attrFilterInput" autocomplete="off" readonly
+                   placeholder="" onclick="toggleAttrDrop(event)" onfocus="toggleAttrDrop(event)"
+                   aria-label="板块性质筛选（专项/日常），可多选">
+            <span class="cf-count" id="attrFilterCount"></span>
+            <span class="cf-chips" id="attrFilterChips"></span>
+          </span>
+          <div class="cf-drop" id="attrFilterDrop" hidden></div>
+        </span>
+        <span class="combo-filter" id="catFilterWrap" title="按板块类别筛选（可多选）">
+          <span class="cf-label">类别</span>
+          <span class="cf-field">
+            <input type="text" class="cf-input" id="catFilterInput" autocomplete="off" readonly
+                   placeholder="" onclick="toggleCatDrop(event)" onfocus="toggleCatDrop(event)"
+                   aria-label="板块类别筛选，可多选">
+            <span class="cf-count" id="catFilterCount"></span>
+            <span class="cf-chips" id="catFilterChips"></span>
+          </span>
+          <div class="cf-drop" id="catFilterDrop" hidden></div>
+        </span>
+        <span class="combo-filter" id="personFilterWrap">
+          <span class="cf-label">负责人</span>
+          <span class="cf-field">
+            <input type="text" class="cf-input" id="personFilterInput" autocomplete="off" readonly
+                   placeholder="" onclick="openPersonFilterPicker(this)"
+                   onfocus="openPersonFilterPicker(this)" title="按**板块负责人**筛选（架构树选择）"
+                   aria-label="板块负责人筛选，点击从组织架构树选择人员">
+            <span class="cf-count" id="personFilterCount" role="button" tabindex="0" title="已选负责人（点击打开架构树）"
+                  onclick="openPersonFilterPicker(document.getElementById('personFilterInput'))"
+                  onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openPersonFilterPicker(document.getElementById('personFilterInput'))}"></span>
+            <span class="cf-chips" id="personFilterChips"></span>
+          </span>
+        </span>
+        <span class="combo-filter" id="ccFilterWrap">
+          <span class="cf-label">参与人</span>
+          <span class="cf-field">
+            <input type="text" class="cf-input" id="ccFilterInput" autocomplete="off" readonly
+                   placeholder="" onclick="openCcFilterPicker(this)"
+                   onfocus="openCcFilterPicker(this)" title="按**板块参与人**筛选（架构树选择）"
+                   aria-label="板块参与人筛选，点击从组织架构树选择人员">
+            <span class="cf-count" id="ccFilterCount" role="button" tabindex="0" title="已选参与人（点击打开架构树）"
+                  onclick="openCcFilterPicker(document.getElementById('ccFilterInput'))"
+                  onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openCcFilterPicker(document.getElementById('ccFilterInput'))}"></span>
+            <span class="cf-chips" id="ccFilterChips"></span>
+          </span>
+        </span>
+        <span class="combo-filter" id="yearFilter" title="按归属年份筛选板块（可多选，可直接输入年份回车）">
+          <span class="cf-label">年份</span>
+          <span class="cf-field">
+            <input type="text" class="cf-input" id="yearFilterInput" autocomplete="off"
+                   placeholder="" onclick="toggleYearDrop(event)" onfocus="toggleYearDrop(event)"
+                   oninput="onYearInput(this.value)" onkeydown="onYearKey(event)"
+                   aria-label="归属年份筛选，可输入年份或多选">
+            <span class="cf-count" id="yearFilterCount"></span>
+            <span class="cf-chips" id="yearFilterChips"></span>
+          </span>
+          <div class="cf-drop" id="yearDrop" hidden></div>
+        </span>
+      </div>
     </div>
-    <div class="toolbar-left">
-      <!-- 搜索区（2026-11-10 #122）：输入框 + 搜索按钮拼为**一体化组件**
-           （共用边框/圆角连续，按钮贴右侧成整体）。搜索行为 = 仅点击按钮或回车触发，
-           输入过程不再自动搜索（原 oninput 防抖已移除）。 -->
-      <span class="search-group">
-        <input type="text" class="search-input" id="searchInput" placeholder="搜索事项 / 板块…"
-               onkeydown="if(event.key==='Enter'){event.preventDefault();reload(1)}"
-               title="搜索事项（名称/描述）与板块名；未选看板时在全部可见看板范围内搜索。输入后点击「搜索」或按回车">
-        <button type="button" class="search-btn" onclick="reload(1)" title="执行搜索">搜索</button>
-      </span>
-      <!-- 板块状态筛选（2026-11-06 #81）：按板块完成情况（未完成/进行中/已完成）多选，
-           客户端过滤板块行（cols 载荷自带 completion）。与人员/周数/归属年份四框等宽对称。 -->
-      <span class="combo-filter" id="colStatusWrap" title="按板块状态筛选（可多选）">
-        <span class="cf-label">状态</span>
-        <span class="cf-field">
-          <input type="text" class="cf-input" id="colStatusInput" autocomplete="off" readonly
-                 placeholder="" onclick="toggleColStatusDrop(event)" onfocus="toggleColStatusDrop(event)"
-                 aria-label="板块状态筛选，可多选">
-          <span class="cf-count" id="colStatusCount"></span>
-          <span class="cf-chips" id="colStatusChips"></span>
+
+    <!-- ═══ 事项筛选栏（T-267i195）═══
+         标题行：事项 + 当前筛选明细 + 勾选类按钮（勾选模式下显隐）+ 清空 + ⋯（展开/折叠子事项/排序/启用勾选二级）
+         筛选行：搜索事项（名称/描述）+ 周数 + 负责人/参与人（**事项维度**，本地下拉）+ 到期筛选 -->
+    <div class="toolbar-main" id="cardFilterBar">
+      <div class="toolbar-title-row">
+        <div class="tb-band-title">事项</div>
+        <span id="cardFilterHint" class="band-sel-hint" title="当前生效的事项筛选条件"></span>
+        <span class="toolbar-title-btns">
+          <button id="chkAllBtn" class="btn-clear btn-cat btn-cat-all" style="display:none" onclick="selectAllCurrent()" title="一键勾选当前筛选结果中的全部事项（板块随之全选/半选）">全选当前</button>
+          <button id="chkMineColBtn" class="btn-clear btn-cat btn-cat-all" style="display:none" onclick="selectCategoryCols()" title="一键勾选当前筛选结果中我负责的板块及其下全部事项">负责板块</button>
+          <button id="chkMineOwnerBtn" class="btn-clear btn-cat btn-cat-all" style="display:none" onclick="selectCategoryCards('owner')" title="一键勾选当前筛选结果中我负责的事项">负责事项</button>
+          <button id="chkMineCcBtn" class="btn-clear btn-cat btn-cat-all" style="display:none" onclick="selectCategoryCards('cc')" title="一键勾选当前筛选结果中我参与的事项">参与事项</button>
+          <button id="clearCardBtn" class="btn-clear" onclick="clearCardFilters()" title="清空事项筛选（搜索/周数/负责人/参与人/到期）">清空</button>
+          <span class="slot-ops" style="flex-shrink:0;width:auto;margin-left:6px"><button class="btn-default ops-btn" id="cardOpsBtn" onclick="event.stopPropagation();rowOpsShow(event,'cardOps')" title="展开/折叠子事项 / 排序设定 / 启用勾选" style="padding:5px 12px;font-size:13px;border-radius:var(--radius-sm)">⋯</button></span>
         </span>
-        <div class="cf-drop" id="colStatusDrop" hidden></div>
-      </span>
-      <!-- 专项/日常筛选（#205j 2026-11-18）：按板块性质（看板 board_config.attr）客户端
-           过滤板块行（cols 载荷自带 attr）。与板块状态筛选同款 combo 交互（多选+全选/清空）。
-           位置：状态与负责人之间（用户指定）；label = 🏷️ 性质（与其他框等宽 56px）。
-           #205k-bis（用户反馈）：框内不留「专项/日常」提示词，与其他框一致留空；
-           选中后由计数徽标占位。 -->
-      <span class="combo-filter" id="attrFilterWrap" title="按板块性质筛选（专项/日常，可多选）">
-        <span class="cf-label">性质</span>
-        <span class="cf-field">
-          <input type="text" class="cf-input" id="attrFilterInput" autocomplete="off" readonly
-                 placeholder="" onclick="toggleAttrDrop(event)" onfocus="toggleAttrDrop(event)"
-                 aria-label="板块性质筛选（专项/日常），可多选">
-          <span class="cf-count" id="attrFilterCount"></span>
-          <span class="cf-chips" id="attrFilterChips"></span>
+      </div>
+      <div class="toolbar-left" id="cardFilterRow">
+        <span class="search-group">
+          <input type="text" class="search-input" id="searchInput" placeholder="搜索事项…"
+                 onkeydown="if(event.key==='Enter'){event.preventDefault();reload(1)}"
+                 title="仅按事项名称/描述搜索（不影响板块搜索）">
+          <button type="button" class="search-btn" onclick="reload(1)" title="执行事项搜索">搜索</button>
         </span>
-        <div class="cf-drop" id="attrFilterDrop" hidden></div>
-      </span>
-      <!-- 类别筛选（T-209 2026-11-24）：按板块类别（board_columns.category）客户端过滤，
-           交互/样式与性质框完全同款（多选+全选/清空+分面计数）。
-           位置：性质与负责人之间（用户指定）。 -->
-      <span class="combo-filter" id="catFilterWrap" title="按板块类别筛选（可多选）">
-        <span class="cf-label">类别</span>
-        <span class="cf-field">
-          <input type="text" class="cf-input" id="catFilterInput" autocomplete="off" readonly
-                 placeholder="" onclick="toggleCatDrop(event)" onfocus="toggleCatDrop(event)"
-                 aria-label="板块类别筛选，可多选">
-          <span class="cf-count" id="catFilterCount"></span>
-          <span class="cf-chips" id="catFilterChips"></span>
+        <span class="combo-filter" id="weekFilterWrap">
+          <span class="cf-label">周数</span>
+          <span class="cf-field">
+            <input type="text" class="cf-input" id="weekFilterInput" autocomplete="off"
+                   placeholder="" onfocus="openFilterCombo('week')" onclick="openFilterCombo('week')"
+                   oninput="onFilterComboInput('week',this.value)" onkeydown="onFilterComboKey('week',event)"
+                   aria-label="周数筛选，可输入数字或周标签，多选">
+            <span class="cf-count" id="weekFilterCount" role="button" tabindex="0" title="已选周数（点击选择）"
+                  onclick="openFilterCombo('week')"
+                  onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openFilterCombo('week')}"></span>
+            <span class="cf-chips" id="weekFilterChips"></span>
+          </span>
+          <div class="cf-drop" id="weekFilterDrop" hidden></div>
         </span>
-        <div class="cf-drop" id="catFilterDrop" hidden></div>
-      </span>
-      <!-- 负责人筛选（T-0189 由「人员」更名；#205x 2026-11-18 改**板块维度**）：
-           按**板块负责人**（board_columns.owner，存账号）客户端过滤板块行，
-           候选 = 当前看板各板块负责人的姓名（架构树 + 「无负责人」选项）。 -->
-      <span class="combo-filter" id="personFilterWrap">
-        <span class="cf-label">负责人</span>
-        <span class="cf-field">
-          <input type="text" class="cf-input" id="personFilterInput" autocomplete="off" readonly
-                 placeholder="" onclick="openPersonFilterPicker(this)"
-                 onfocus="openPersonFilterPicker(this)" title="打开组织架构树：筛选板块负责人，勾选「无负责人」（#205x 板块维度）"
-                 aria-label="板块负责人筛选，点击从组织架构树选择人员">
-          <span class="cf-count" id="personFilterCount" role="button" tabindex="0" title="已选负责人（点击打开架构树）"
-                onclick="openPersonFilterPicker(document.getElementById('personFilterInput'))"
-                onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openPersonFilterPicker(document.getElementById('personFilterInput'))}"></span>
-          <span class="cf-chips" id="personFilterChips"></span>
+        <span class="combo-filter" id="cardPersonWrap" title="按**事项负责人**筛选（可多选；选项来自当前列表）">
+          <span class="cf-label">负责人</span>
+          <span class="cf-field">
+            <input type="text" class="cf-input" id="cardPersonInput" autocomplete="off" readonly
+                   placeholder="" onclick="toggleCardPersonDrop(event)" onfocus="toggleCardPersonDrop(event)"
+                   aria-label="事项负责人筛选，可多选">
+            <span class="cf-count" id="cardPersonCount"></span>
+            <span class="cf-chips" id="cardPersonChips"></span>
+          </span>
+          <div class="cf-drop" id="cardPersonDrop" hidden></div>
         </span>
-      </span>
-      <!-- 参与人筛选（T-0189 新增；#205x 2026-11-18 改**板块维度**）：
-           按**板块参与人**（board_columns.participants，逗号分隔账号）客户端过滤板块行，
-           候选 = 当前看板各板块参与人的姓名（架构树）。 -->
-      <span class="combo-filter" id="ccFilterWrap">
-        <span class="cf-label">参与人</span>
-        <span class="cf-field">
-          <input type="text" class="cf-input" id="ccFilterInput" autocomplete="off" readonly
-                 placeholder="" onclick="openCcFilterPicker(this)"
-                 onfocus="openCcFilterPicker(this)" title="打开组织架构树：筛选**板块参与人**（#205x 板块维度）"
-                 aria-label="参与人筛选，点击从组织架构树选择人员">
-          <span class="cf-count" id="ccFilterCount" role="button" tabindex="0" title="已选参与人（点击打开架构树）"
-                onclick="openCcFilterPicker(document.getElementById('ccFilterInput'))"
-                onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openCcFilterPicker(document.getElementById('ccFilterInput'))}"></span>
-          <span class="cf-chips" id="ccFilterChips"></span>
+        <span class="combo-filter" id="cardCcWrap" title="按**事项参与人**筛选（可多选；选项来自当前列表）">
+          <span class="cf-label">参与人</span>
+          <span class="cf-field">
+            <input type="text" class="cf-input" id="cardCcInput" autocomplete="off" readonly
+                   placeholder="" onclick="toggleCardCcDrop(event)" onfocus="toggleCardCcDrop(event)"
+                   aria-label="事项参与人筛选，可多选">
+            <span class="cf-count" id="cardCcCount"></span>
+            <span class="cf-chips" id="cardCcChips"></span>
+          </span>
+          <div class="cf-drop" id="cardCcDrop" hidden></div>
         </span>
-      </span>
-      <!-- 归属年份筛选（2026-11-06 #81）：从【可选看板】带标题行移入本栏，改为
-           与周数同款的 combo 下拉（多选 + 全选/清空）。状态机不变：curYears /
-           renderYearFilter / buildFilterParams 的 years 参数零改动 → 过滤语义与
-           服务端交互完全兼容；仅渲染层从「chips 带」换成「combo 框」。
-           id 保持 yearFilter / yearDrop → 全局点击委托零改动。 -->
-      <span class="combo-filter" id="yearFilter" title="按归属年份筛选板块（可多选，可直接输入年份回车）">
-        <span class="cf-label">年份</span>
-        <span class="cf-field">
-          <input type="text" class="cf-input" id="yearFilterInput" autocomplete="off"
-                 placeholder="" onclick="toggleYearDrop(event)" onfocus="toggleYearDrop(event)"
-                 oninput="onYearInput(this.value)" onkeydown="onYearKey(event)"
-                 aria-label="归属年份筛选，可输入年份或多选">
-          <span class="cf-count" id="yearFilterCount"></span>
-          <span class="cf-chips" id="yearFilterChips"></span>
-        </span>
-        <div class="cf-drop" id="yearDrop" hidden></div>
-      </span>
-      <!-- 状态下拉已移除（2026-11-04）：状态筛选改由顶部统计卡片点击承担（支持多选组合） -->
-      <!-- 负责人筛选：入口**直接是【架构树】**（含全部末级人员 + 「无负责人」选项）。
-           原先的候选下拉面板只列「事项负责人」名单，多数场景为空（显示"暂无可选人员"），
-           且右侧还要另挂一个 🌳 按钮才能进树 —— 两个入口冗余、语义割裂。
-           现在统一：点击输入框 → 打开树弹窗，在树里搜索/勾选/取消。 -->
-      <!-- 周数筛选：可输入（数字/周标签）+ 多选 -->
-      <span class="combo-filter" id="weekFilterWrap">
-        <span class="cf-label">周数</span>
-        <span class="cf-field">
-          <input type="text" class="cf-input" id="weekFilterInput" autocomplete="off"
-                 placeholder="" onfocus="openFilterCombo('week')" onclick="openFilterCombo('week')"
-                 oninput="onFilterComboInput('week',this.value)" onkeydown="onFilterComboKey('week',event)"
-                 aria-label="周数筛选，可输入数字或周标签，多选">
-          <span class="cf-count" id="weekFilterCount" role="button" tabindex="0" title="已选周数（点击选择）"
-                onclick="openFilterCombo('week')"
-                onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openFilterCombo('week')}"></span>
-          <span class="cf-chips" id="weekFilterChips"></span>
-        </span>
-        <div class="cf-drop" id="weekFilterDrop" hidden></div>
-      </span>
-      <!-- 创建日期区间筛选已移除（T-0189）：该行右尾空间交由操作按钮与搜索框自适应
-           #205y（2026-11-18）：#205u 的「↕️ 排序」下拉已移除（该行样式回滚到 #205u 之前），
-           排序配置改由「排序设定」弹窗承担（见 dueFilterBtn 与 clearFilterBtn 之间的按钮）。 -->
-      <!-- T-267i194：⋯ 操作按钮已挪到标题行右端（原在筛选行末尾，压缩后会向下溢出卡片） -->
-    </div>
-    </div><!-- /toolbar-main -->
-    <!-- T-267i193：右段（遗留段）—— 原标题行末尾的 4 个操作按钮，功能/顺序不变 -->
-    <div class="toolbar-ops">
-      <button id="chkModeBtn" class="btn-clear chk-mode-btn" onclick="toggleChkMode()" title="点击开启勾选模式（板块/事项/子事项前显示勾选框）">启用勾选</button>
-      <button id="dueFilterBtn" class="btn-clear" onclick="openDueCalModal()" title="按事项截止日期筛选：日历多选，热力展示各日到期事项数">到期筛选<span id="dueFilterBadge" hidden></span></button>
-      <button id="sortSetBtn" class="btn-clear" onclick="openSortSetModal()" title="排序设定：板块与事项分别配置排序字段（勾选顺序 = 优先级）与升/降序；置顶始终优先，不参与配置">排序设定</button>
-      <button id="clearFilterBtn" class="btn-clear" onclick="clearAllRowFilters()" title="清空本行全部筛选条件（搜索/状态/负责人/参与人/年份/周数/到期）">清空筛选</button>
+        <button id="dueFilterBtn" class="btn-clear" onclick="openDueCalModal()" title="按事项截止日期筛选：日历多选，热力展示各日到期事项数">到期筛选<span id="dueFilterBadge" hidden></span></button>
+      </div>
     </div>
   </div>
   <div class="wx-alert info" id="chkBanner" style="display:none;margin:0 0 8px">勾选模式已启用：勾选板块＝全选其下事项；完成操作后点【关闭勾选】退出</div>
@@ -5732,6 +5739,28 @@ function refreshToolbarOps(canEdit){
     //     purgeEmptyColumns 内预检 + 服务端逐列校验兜底）
     {label:'清空无事项板块',fn:function(){purgeEmptyColumns();}});
   ROW_OPS['toolbarOps']=items;
+
+  /* T-267i195（用户 2026-12-07）：筛选栏拆两栏后，⋯ 菜单按栏拆分 ——
+     板块栏：新建板块 / 展开板块 / 折叠板块 / 排序设定 / 清空无事项板块
+     事项栏：展开子事项 / 折叠子事项 / 排序设定 / 启用勾选（二级：开关+四类批量勾选）
+     ⚠️ 导出（xlsx）按用户要求**彻底隐藏**：菜单不再提供入口（函数保留，不暴露按钮）。 */
+  ROW_OPS['colOps']=[];
+  if(canEdit)ROW_OPS['colOps'].push({label:'＋ 新建板块',fn:function(){openColumnModal();}});
+  ROW_OPS['colOps'].push(
+    {label:'展开板块',fn:function(){expandAll();}},
+    {label:'折叠板块',fn:function(){collapseAll();}},
+    {label:'排序设定',fn:function(){openSortSetModal();}},
+    {label:'清空无事项板块',fn:function(){purgeEmptyColumns();}});
+  ROW_OPS['cardOps']=[
+    {label:'展开子事项',fn:function(){foldAllItems(true);}},
+    {label:'折叠子事项',fn:function(){foldAllItems(false);}},
+    {label:'排序设定',fn:function(){openSortSetModal();}},
+    {label:'启用勾选',children:[
+      {label:'开启 / 关闭勾选',fn:function(){toggleChkMode();}},
+      {label:'全选当前',fn:function(){selectAllCurrent();}},
+      {label:'负责板块',fn:function(){selectCategoryCols();}},
+      {label:'负责事项',fn:function(){selectCategoryCards('owner');}},
+      {label:'参与事项',fn:function(){selectCategoryCards('cc');}}]}];
 }
 
 // #158 批量删除板块：严格以**当前用户本人勾选**为准（COL_CHECKED 本地会话状态，
@@ -8270,6 +8299,75 @@ function clearAllRowFilters(){
   paintCat();
   reload(1);
 }
+/* T-267i195（用户 2026-12-07）：筛选拆两栏后的新增状态
+   · COL_Q          —— 板块搜索词（**本地**过滤板块名，不影响事项搜索）
+   · CARD_PERSON_SEL/CARD_CC_SEL —— 事项负责人/参与人（姓名集合，本地过滤事项） */
+var COL_Q='';
+var CARD_PERSON_SEL=new Set();
+var CARD_CC_SEL=new Set();
+
+/* 板块搜索：只过滤板块名（前端本地过滤，下发参数不变） */
+function applyColSearch(){
+  const el=document.getElementById('colSearchInput');
+  COL_Q=el?el.value.trim():'';
+  syncFilterHint();
+  reload(1);
+}
+/* 事项负责人/参与人下拉（选项来自当前列表数据，勾选后本地过滤） */
+function _cardPeopleOptions(which){
+  const out={};
+  (window.CUR_CARDS||[]).forEach(function(c){
+    String(c[which]||'').split(';').forEach(function(n){n=n.trim();if(n)out[n]=1;});
+  });
+  return Object.keys(out).sort(function(a,b){return a.localeCompare(b,'zh')});
+}
+function toggleCardPersonDrop(ev){_toggleCardPeopleDrop(ev,'owner')}
+function toggleCardCcDrop(ev){_toggleCardPeopleDrop(ev,'cc')}
+function _toggleCardPeopleDrop(ev,which){
+  if(ev)ev.stopPropagation();
+  const dropId=which==='owner'?'cardPersonDrop':'cardCcDrop';
+  const sel=which==='owner'?CARD_PERSON_SEL:CARD_CC_SEL;
+  const d=document.getElementById(dropId);
+  if(!d)return;
+  if(!d.hidden){d.hidden=true;return}
+  const names=_cardPeopleOptions(which);
+  d.innerHTML=names.length?names.map(function(n){
+    return '<label class="cf-opt"><input type="checkbox" '+(sel.has(n)?'checked':'')+
+      ' onchange="_cardPeopleToggle(\''+which+'\',\''+esc(n)+'\',this.checked)"><span>'+esc(n)+'</span></label>';
+  }).join(''):'<div class="cf-opt" style="cursor:default;color:var(--text3)">当前列表暂无可选人员</div>';
+  d.hidden=false;
+}
+function _cardPeopleToggle(which,n,on){
+  const sel=which==='owner'?CARD_PERSON_SEL:CARD_CC_SEL;
+  if(on)sel.add(n);else sel.delete(n);
+  paintFilterCombos();
+  syncFilterHint();
+  reload(1);
+}
+/* 清空：板块栏 / 事项栏各自独立 */
+function clearColFilters(){
+  const q=document.getElementById('colSearchInput');if(q)q.value='';
+  COL_Q='';
+  COL_STATUS_SEL=new Set();
+  ATTR_SEL=new Set();
+  CAT_SEL=new Set();
+  PERSON_SEL=new Set();
+  CC_SEL=new Set();
+  curYears=new Set();
+  paintFilterCombos();paintYearChips();paintColStatus();paintAttr();paintCat();
+  syncFilterHint();
+  reload(1);
+}
+function clearCardFilters(){
+  const q=document.getElementById('searchInput');if(q)q.value='';
+  WEEK_SEL=new Set();
+  CARD_PERSON_SEL=new Set();
+  CARD_CC_SEL=new Set();
+  DUE_SEL=new Set();window._dueFilter='';syncDueBtn();
+  paintFilterCombos();paintYearChips();
+  syncFilterHint();
+  reload(1);
+}
 function clearFilterSel(kind){
   const set=(kind==='person')?PERSON_SEL:WEEK_SEL;
   set.clear();
@@ -8278,6 +8376,11 @@ function clearFilterSel(kind){
 }
 // ---------- 渲染两个控件 ----------
 function paintFilterCombos(){
+  // T-267i195：事项栏两个人员控件（本地下拉）的已选高亮
+  const cpw=document.getElementById('cardPersonWrap');
+  if(cpw)cpw.classList.toggle('active',typeof CARD_PERSON_SEL!=='undefined'&&CARD_PERSON_SEL.size>0);
+  const ccw=document.getElementById('cardCcWrap');
+  if(ccw)ccw.classList.toggle('active',typeof CARD_CC_SEL!=='undefined'&&CARD_CC_SEL.size>0);
   // 负责人（T-0189 由「人员」更名；入口 = 架构树弹窗，这里只渲染已选 chips）
   const pWrap=document.getElementById('personFilterWrap');
   const pChips=document.getElementById('personFilterChips');
@@ -8327,27 +8430,40 @@ function paintFilterCombos(){
 }
 // 顶部提示：把当前生效的筛选条件汇总成一行，避免多控件时看不清当前状态
 function syncFilterHint(){
-  const box=document.getElementById('filterHint');
-  if(!box)return;
-  const parts=[];
-  // 顺序与筛选栏一致：状态 → 专项/日常 → 类别 → 负责人 → 参与人 → 年份 → 周数（T-0189/#205j/T-209）
-  if(typeof COL_STATUS_SEL!=='undefined'&&COL_STATUS_SEL.size)
-    parts.push('状态：'+[...COL_STATUS_SEL].map(colStatusLabel).join('、'));
-  if(typeof ATTR_SEL!=='undefined'&&ATTR_SEL.size)
-    parts.push('专项/日常：'+[...ATTR_SEL].join('、'));
-  if(typeof CAT_SEL!=='undefined'&&CAT_SEL.size)
-    parts.push('类别：'+[...CAT_SEL].join('、'));
-  if(PERSON_SEL.size)parts.push('负责人：'+[...PERSON_SEL].map(personLabel).join('、'));
-  if(typeof curYears!=='undefined'&&curYears.size)
-    parts.push('年份：'+[...curYears].map(y=>y+' 年').join('、'));
-  if(WEEK_SEL.size)parts.push('周数：'+[...WEEK_SEL].map(weekLabelOf).join('、'));
-  if(CC_SEL&&CC_SEL.size)parts.push('参与人：'+[...CC_SEL].map(personLabel).join('、'));
-  // 到期筛选（T-191）：超 3 天折叠展示，完整清单在日历弹窗
+  /* T-267i195：筛选明细拆两栏 —— 板块栏（搜索/状态/性质/类别/负责人/参与人/年份）
+     与事项栏（搜索/周数/负责人/参与人/到期）各自汇总，互不串味。 */
+  const colBox=document.getElementById('filterHint');
+  if(colBox){
+    const col=[];
+    if(typeof COL_Q!=='undefined'&&COL_Q)col.push('搜索：'+COL_Q);
+    if(typeof COL_STATUS_SEL!=='undefined'&&COL_STATUS_SEL.size)
+      col.push('状态：'+[...COL_STATUS_SEL].map(colStatusLabel).join('、'));
+    if(typeof ATTR_SEL!=='undefined'&&ATTR_SEL.size)
+      col.push('专项/日常：'+[...ATTR_SEL].join('、'));
+    if(typeof CAT_SEL!=='undefined'&&CAT_SEL.size)
+      col.push('类别：'+[...CAT_SEL].join('、'));
+    if(PERSON_SEL.size)col.push('负责人：'+[...PERSON_SEL].map(personLabel).join('、'));
+    if(CC_SEL&&CC_SEL.size)col.push('参与人：'+[...CC_SEL].map(personLabel).join('、'));
+    if(typeof curYears!=='undefined'&&curYears.size)
+      col.push('年份：'+[...curYears].map(y=>y+' 年').join('、'));
+    colBox.textContent=col.length?col.join('  |  '):'';
+  }
+  const cardBox=document.getElementById('cardFilterHint');
+  if(!cardBox)return;
+  const card=[];
+  const qEl=document.getElementById('searchInput');
+  const q=qEl?qEl.value.trim():'';
+  if(q)card.push('搜索：'+q);
+  if(WEEK_SEL.size)card.push('周数：'+[...WEEK_SEL].map(weekLabelOf).join('、'));
+  if(typeof CARD_PERSON_SEL!=='undefined'&&CARD_PERSON_SEL.size)
+    card.push('负责人：'+[...CARD_PERSON_SEL].join('、'));
+  if(typeof CARD_CC_SEL!=='undefined'&&CARD_CC_SEL.size)
+    card.push('参与人：'+[...CARD_CC_SEL].join('、'));
   if(typeof DUE_SEL!=='undefined'&&DUE_SEL.size){
     const ds=[...DUE_SEL].sort();
-    parts.push('到期：'+(ds.length>3?ds.slice(0,3).join('、')+' 等 '+ds.length+' 天':ds.join('、')));
+    card.push('到期：'+(ds.length>3?ds.slice(0,3).join('、')+' 等 '+ds.length+' 天':ds.join('、')));
   }
-  box.textContent=parts.length?parts.join('  |  '):'';
+  cardBox.textContent=card.length?card.join('  |  '):'';
 }
 function renderWeekFilter(weeks){
   // ⚠️ 排序用 weekSortKey（组合整数序 202601~202644），不能用字符串序
@@ -8711,6 +8827,16 @@ function hideEmptyCols(names,groups,filterOn){
   return (names||[]).filter(function(k){return (((groups||{})[k])||[]).length>0;});
 }
 function renderBoard(cards,cols,q,colHits,allCols){
+  /* T-267i195：事项栏筛选（负责人/参与人）本地过滤；同时缓存当前卡片供下拉选项使用 */
+  if((typeof CARD_PERSON_SEL!=='undefined'&&CARD_PERSON_SEL.size)||
+     (typeof CARD_CC_SEL!=='undefined'&&CARD_CC_SEL.size)){
+    cards=(cards||[]).filter(function(x){
+      const okP=!CARD_PERSON_SEL.size||String(x.owner||'').split(';').some(function(n){return CARD_PERSON_SEL.has(n.trim())});
+      const okC=!CARD_CC_SEL.size||String(x.cc||'').split(';').some(function(n){return CARD_CC_SEL.has(n.trim())});
+      return okP&&okC;
+    });
+  }
+  window.CUR_CARDS=cards||[];
   const c=document.getElementById('boardContent');
   loadSortCfg();   // #205y：排序设定（板块/事项独立多级配置）按账号恢复（#205z：本地缓存先行，服务端 user_prefs 异步覆盖）
   // 年份筛选器：选项 = 当前看板下各板块的归属年份（随看板切换重建）
@@ -8752,9 +8878,14 @@ function renderBoard(cards,cols,q,colHits,allCols){
     //    否则同名板块的组会被渲染两次（卡片面板翻倍，实测 4 卡渲染出 8 个）。
     names=[...new Set(cols.map(x=>x.column_name))];
     // 兜底：分组里出现、但接口未返回的板块名（历史脏数据 / 并发新建）
-    Object.keys(groups).forEach(k=>{if(k!=='未分组'&&names.indexOf(k)<0)names.push(k)});
+    Object.keys(groups).forEach(k=>{if(k!=='未分组'&&names.indexOf(k)<0
+      &&(typeof COL_Q!=='string'||!COL_Q||k.indexOf(COL_Q)>=0))names.push(k)});
   }else{
     names=Object.keys(groups);
+  }
+  /* T-267i195：板块搜索仅匹配板块名（事项搜索由 q 走后端，两者互不影响） */
+  if(typeof COL_Q!=='undefined'&&COL_Q){
+    names=names.filter(function(k){return k.indexOf(COL_Q)>=0;});
   }
   // 年份筛选（多选）：只保留归属年份命中任一已选年份的板块（未登记年份的板块不显示）
   if(curYears.size){
@@ -11902,9 +12033,16 @@ function rowOpsShow(ev,id){
   const m=document.createElement('div');
   m.className='row-ops-menu';
   m.id='rowOpsMenu';
-  m.innerHTML=items.map((it,i)=>it.disabled
-    ?`<div class="row-ops-sep">${it.label}</div>`
-    :`<div class="row-ops-item" onclick="ROW_OPS_EXEC('${id}',${i})">${it.label}</div>`).join('');
+  m.innerHTML=items.map((it,i)=>{
+    if(it.disabled)return `<div class="row-ops-sep">${it.label}</div>`;
+    if(it.children&&it.children.length){
+      const sub=it.children.map((c,j)=>
+        `<div class="row-ops-item" onclick="ROW_OPS_EXEC_SUB('${id}',${i},${j})">${c.label}</div>`).join('');
+      return `<div class="row-ops-item has-sub">${it.label}<span class="row-ops-caret">▸</span>`
+        +`<div class="row-ops-sub">${sub}</div></div>`;
+    }
+    return `<div class="row-ops-item" onclick="ROW_OPS_EXEC('${id}',${i})">${it.label}</div>`;
+  }).join('');
   document.body.appendChild(m);
   const r=ev.currentTarget.getBoundingClientRect();
   const mw=148,mh=items.length*32+8;
@@ -11918,6 +12056,13 @@ function ROW_OPS_EXEC(id,i){
   const it=(ROW_OPS[id]||[])[i];
   closeRowOps();
   if(it&&!it.disabled&&it.fn)it.fn();
+}
+/* T-267i195：二级菜单项执行 */
+function ROW_OPS_EXEC_SUB(id,i,j){
+  const it=((ROW_OPS[id]||[])[i]||{}).children||[];
+  const sub=it[j];
+  closeRowOps();
+  if(sub&&!sub.disabled&&sub.fn)sub.fn();
 }
 function closeRowOps(){const m=document.getElementById('rowOpsMenu');if(m)m.remove();}
 document.addEventListener('click',function(e){
