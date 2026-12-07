@@ -1334,6 +1334,10 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .radio-item input{width:15px;height:15px;margin:0;accent-color:var(--primary);cursor:pointer}
 /* 只读字段（创建人）：锁定不可修改 */
 .form-input[readonly]{background:#f5f7fa;color:var(--text2);cursor:not-allowed}
+/* T-267i179：周报「已提交/已审核/已归档」→ 编辑区只读（可滚动查看，不可改） */
+#wkRows.wk-ro input,#wkRows.wk-ro textarea,#wkRows.wk-ro select,
+#wkRows.wk-ro .wk-rowdel,#wkRows.wk-ro .wk-chipadd{pointer-events:none}
+#wkRows.wk-ro textarea,#wkRows.wk-ro input{background:#fafafa;color:var(--text2)}
 .member-picker{display:flex;flex-wrap:wrap;gap:6px;border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px;min-height:40px}
 /* #205f（2026-11-18）：人员 chips 容器统一 3 行截断 —— 最多显示 3 行，
    溢出时右下角白底「…」角标盖住第 3 行末尾（.clamped 由 applyPersonClamp
@@ -18693,6 +18697,7 @@ function wkFlowNote(info){
    归档周（week_archived）全链路只读，不出按钮 */
 function wkActBtns(info){
   if(info.week_archived)return '';
+  if(typeof wkReadOnly==='function'&&wkReadOnly())return '';   // T-267i179：已提交/已审核只读
   return '<button class="wk-btn" onclick="wkSave()" title="保存：普通保存生成新草稿「'+wkEsc(WK.week)+'-草稿N」；从历史回填时保存更新该草稿">保存</button>'
     +'<button class="wk-btn p" onclick="wkSubmit()" title="提交：转正为本周周报并上推（下级未提交不拦截，可后续集成）">提交</button>';
 }
@@ -18724,7 +18729,7 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
     var _isMember=(info.ctx.level===1);
     /* T-267i162：组员【拉取/追加】可用性 —— 不是任何板块负责人、或负责的板块当周无事项
        → 按钮置灰不可按（后端 info.pullable / pull_reason 与 /api/weekly/pull 同口径）。 */
-    var _pullOk=!!info.pullable;
+    var _pullOk=!!info.pullable&&!wkReadOnly();   // T-267i179：已提交只读 → 不可再拉取
     var _pullOff=_pullOk?'':' disabled';
     var _pullWhy=(info.pull_reason==='no_column')
       ?'你不是任何板块的负责人，无可拉取事项'
@@ -18757,7 +18762,7 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
       +'</span></div>';
     h+=wkEditBanner(info);
     /* T-267i78：补回上级分支的编辑表格容器（i48 改备注块时误删 → 上级视图只剩备注、无表格） */
-    h+='<div id="wkRows">'+wkRowsHtml()+'</div>';
+    h+='<div id="wkRows"'+(wkReadOnly()?' class="wk-ro"':'')+'>'+wkRowsHtml()+'</div>';
     /* T-267i94：勾选按钮组填入编辑头（退出编辑之后） */
     setTimeout(function(){wkPickBarRefresh();},0);
     /* T-267i48：备注块仅在表格有数据时显示（空态隐藏）——wkRefreshRows 随行数联动 */
@@ -18768,7 +18773,7 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
     if(!info.ctx){h+='<div class="wk-hint">您暂未列入周报链（无架构任命）——如为管理员请用「状态看板」全景查看。</div>';}
     else{
       h+=wkEditBanner(info);   // T-267i46：流程条移至页面顶栏
-      h+='<div id="wkRows">'+wkRowsHtml(info.ctx.level)+'</div>';
+      h+='<div id="wkRows"'+(wkReadOnly()?' class="wk-ro"':'')+'>'+wkRowsHtml(info.ctx.level)+'</div>';
       /* T-267i48：备注块仅在表格有数据时显示 */
       h+='<div id="wkExtrasWrap" style="margin-top:8px;display:'+(WK.rows.length?'':'none')+'"><b style="font-size:12.5px">备注</b><textarea id="wkExtras" class="wk-tbl" style="width:100%;min-height:56px;border:1px solid var(--border);margin-top:4px" placeholder="可填写补充说明 / 风险协调等（随周报上推，展示在上级的周报集成卡）"></textarea></div>';
     }
@@ -20057,7 +20062,11 @@ function wkSubmit(){
         /* T-267i38：下级未提交不拦截上推——成功提示附未提交名单（仅提醒，可后续集成） */
         var pendNote=(r.pend&&r.pend.length)?('（下级尚未提交：'+r.pend.join('、')+'，可后续集成）'):'';
         toast((r.resubmitted?'已重新提交（覆盖原内容，待上级审核）':(r.status==='archived'?'已提交并归档（链末）':'已提交，推送给上级审核'))+pendNote);
-        WK.editRid=0;WK.editTitle='';WK.editStatus='';   // 草稿已转正，退出编辑态（T-267i22）
+        /* T-267i179：草稿已转正 → 保留记录信息并标记为已提交（只读），
+           原实现清零后会被当成「（新）」新建态（用户 2026-12-07 反馈） */
+        WK.editRid=r.report_id||0;
+        WK.editTitle=r.title||'';
+        WK.editStatus=r.status||'submitted';
         WK.baseline=_wkSnap();
         WK.pendingBackfill=null;wkTmpClear();        // T-267i8：已提交 → 会话暂存与临时保存清除
         wkReload();
@@ -20116,6 +20125,7 @@ function wkBarBtnsRender(info){
 }
 /* T-267i21：撤回/前进按钮组——从周数筛选条挪到「周报编辑」标题行右侧（用户指定位置） */
 function wkUndoRedoHtml(){
+  if(typeof wkReadOnly==='function'&&wkReadOnly())return '';   // T-267i179：只读态隐藏撤回/前进
   return '<span style="display:flex;gap:8px;flex:none">'
     +'<button class="wk-btn" id="wkUndoBtn" onclick="wkUndo()" title="撤回上一步行级操作（Ctrl+Z）">撤回</button>'
     +'<button class="wk-btn" id="wkRedoBtn" onclick="wkRedo()" title="前进（Ctrl+Y）">前进</button>'
@@ -20126,12 +20136,21 @@ function wkUndoRedoHtml(){
 function _wkEditName(eb){
   if(!eb)return '';
   var t=String(eb.title||'');
-  if(t){
-    if(/-草稿\d+\s*$/.test(t))return _wkShortWeek(t);
-    if(eb.status==='rejected')return _wkShortWeek(t)+'（打回）';
-    return _wkShortWeek(t);
-  }
-  return _wkShortWeek(eb.week||WK.week)+'（新）';
+  var base=t?_wkShortWeek(t):_wkShortWeek(eb.week||WK.week);
+  /* T-267i179（用户 2026-12-07「提交后页面返回新增状态」）：提交成功后应显示状态，而不是「（新）」 */
+  var st=String(eb.status||'');
+  if(st==='submitted')return base+'（待审核）';
+  if(st==='reviewed')return base+'（已审核）';
+  if(st==='archived')return base+'（已归档）';
+  if(!t)return base+'（新）';
+  if(st==='rejected')return base+'（打回）';
+  return base;
+}
+/* T-267i179：编辑区是否只读（已提交/已审核/已归档 → 只读，避免「看着能改、一保存就报错」）。
+   草稿 draft / 打回 rejected 仍可编辑。 */
+function wkReadOnly(){
+  var st=String(WK.editStatus||'');
+  return !!(st&&st!=='draft'&&st!=='rejected');
 }
 function wkExitEdit(){
   var fin=function(){
