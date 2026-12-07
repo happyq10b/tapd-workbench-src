@@ -13190,7 +13190,8 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', username
 
 
 @app.get('/api/weekly/link_cards')
-def weekly_link_cards(names: str = '', role: str = '', week: str = '', username: str = Depends(require_auth)):
+def weekly_link_cards(names: str = '', role: str = '', week: str = '', mine: int = 0,
+                      username: str = Depends(require_auth)):
     """T-250v：事项链接勾选候选——按来源人锁定范围（owner 与来源姓名有交集的事项）。
     板块树由前端分组。
 
@@ -13206,6 +13207,9 @@ def weekly_link_cards(names: str = '', role: str = '', week: str = '', username:
     （与 /api/weekly/pull 同源 —— 拉得到就必须手工选得到）；事项负责人口径保留，
     「与看板负责人同组」只约束板块负责人，不约束事项负责人。
     T-267i5d 保留：week_no 周数过滤（含当前周才展示，week_no 为空排除）。
+    T-267i177（2026-12-07 用户口径）：新增 mine=1 —— 只返回「本人是板块负责人」的板块下
+    全部事项（与拉取同源）；前端弹窗的【我负责的板块】开关默认勾选，mine_cols 回传负责板块数
+    以便本无负责板块的用户自动关掉该开关。
     实现：boards=None 跳过看板/板块/身份三重可见性过滤（owner 口径与工作台可见无关），
     仅保留封存板块剔除；组长范围只取本组节点（组无子节点）。"""
     wk = (week or '').strip()
@@ -13247,12 +13251,15 @@ def weekly_link_cards(names: str = '', role: str = '', week: str = '', username:
         if want and not (owners & want):
             continue                             # 来源锁定（T-250v）
         _in_my_col = (r.get('board_id'), r.get('column_id')) in own_cols
-        if not (owners & people) and not _in_my_col:
+        if mine:
+            if not _in_my_col:
+                continue                         # T-267i177：只看「我负责的板块」下的事项
+        elif not (owners & people) and not _in_my_col:
             continue                             # T-267i10：负责人超出角色作用域（含负责人为空）→ 不可选
         out.append({'card_id': r['card_id'], 'card_name': r['card_name'],
                     'board_name': r.get('board_name') or '', 'column_name': r.get('column_name') or '',
                     'owner': r.get('owner') or ''})   # T-267i4：补 column_name——选择树按 看板→板块→事项 两级折叠
-    return {'cards': out, 'scoped': bool(want)}
+    return {'cards': out, 'scoped': bool(want), 'mine_cols': len(own_cols)}
 
 
 @app.get('/api/weekly/card_owners')
