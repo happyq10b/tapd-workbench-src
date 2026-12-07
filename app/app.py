@@ -8254,23 +8254,19 @@ def _check_unique_slot(node_id: int, role_key: str, member_id: int, exclude_id: 
                                 f'当前已由 {rows[0]["name"]} 担任')
 
 
-# T-267i165（2026-12-05 用户口径）：每人只能隶属**一个常规小组**；专项小组不限；
-# 骨干（中心/部门骨干）与文书（中心/部门文书）不受此限制（跨组协作角色，不占组名额）。
-_GROUP_EXEMPT_ROLES = ('center_backbone', 'dept_backbone', 'dept_clerk', 'center_clerk')
-
-
+# T-267i165（2026-12-05 用户口径）：每人只能隶属**一个常规小组**；专项小组不限。
+# T-267i174（2026-12-07 用户澄清「kpl 既是内控组组长又是数字组组员，明显不符合」）：
+#   「骨干、文书不在这个限制范围内」指的是**骨干/文书岗位本身不占小组名额**
+#   （它们是中心/部门层岗位，见上面的 role_key 白名单），
+#   **不是**「身兼骨干/文书的人可以跨多个常规小组」—— 原实现按「有骨干/文书任命即豁免」
+#   导致 kpl（中心文书+部门文书）跨内控组/数字组未被拦截，特此收窄。
 def _single_group_scope_error(member_id: int, node: dict, role_key: str,
                               exclude_appt_id: int = 0) -> str:
     """组员/组长的「一人一个常规小组」校验 → 错误文案（空=通过）。"""
     if (node or {}).get('node_type') != 'group':
         return ''                       # 部门/中心/专项小组不占常规组名额
     if role_key not in ('member', 'group_leader'):
-        return ''                       # 骨干/文书等岗位不占
-    ex = dbq('SELECT 1 AS hit FROM org_appointments WHERE member_id=? AND role_key IN (%s) LIMIT 1'
-             % ','.join('?' * len(_GROUP_EXEMPT_ROLES)),
-             (member_id,) + _GROUP_EXEMPT_ROLES)
-    if ex:
-        return ''                       # 骨干/文书豁免
+        return ''                       # 骨干/文书等岗位不占组名额（岗位维度豁免）
     rows = dbq("""SELECT n.name AS name FROM org_appointments a
                   JOIN org_nodes n ON n.id=a.node_id
                   WHERE a.member_id=? AND a.node_id!=? AND a.id!=?
@@ -8279,7 +8275,7 @@ def _single_group_scope_error(member_id: int, node: dict, role_key: str,
                (member_id, node['id'], exclude_appt_id or 0))
     if rows:
         return ('该成员已隶属常规小组「%s」；每人只能隶属一个常规小组'
-                '（专项小组不限，骨干/文书除外）' % rows[0]['name'])
+                '（专项小组不限）' % rows[0]['name'])
     return ''
 
 

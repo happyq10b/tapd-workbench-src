@@ -15181,6 +15181,23 @@ var PersonFilter=(function(){
   return {html:html,open:open,clear:clear,version:'1.0'};
 })();
 
+/* T-267i174：其他常规小组的成员姓名集合（用于「一人只隶属一个常规小组」的候选剔除）。
+   取 ORG_TREE 各 group 节点的服务端任命；专项小组（special）不算。 */
+function orgOtherGroupMemberNames(nodeId){
+  const out=new Set();
+  const skip=Number(nodeId);
+  (function walk(ns){
+    (ns||[]).forEach(function(n){
+      if(n.node_type==='group'&&Number(n.id)!==skip){
+        (n.appointments||[]).forEach(function(a){
+          if(a.role_key==='member'||a.role_key==='group_leader')out.add(a.member_name);
+        });
+      }
+      walk(n.children||[]);
+    });
+  })(ORG_TREE||[]);
+  return out;
+}
 /* 架构管理「岗位任职」的组件配置（把业务规则——草稿、互斥、单选替换——收在一处） */
 function orgApptFilterCfg(node,roleKey){
   const rInfo=(node.roles||[]).filter(function(x){return x.role_key===roleKey;})[0]||{};
@@ -15188,12 +15205,23 @@ function orgApptFilterCfg(node,roleKey){
   const single=!!rInfo.unique_slot;
   const appts=(typeof _apptsMerged==='function')?_apptsMerged(node):(node.appointments||[]);
   const existing=appts.filter(function(a){return a.role_key===roleKey;});
-  /* 组长岗位：现任组员不可选（组长/组员互斥，T-0172） */
+  /* 组长 ⇄ 组员互斥（T-0172 / T-267i166）：对侧岗位的现任人员不进候选
+     （组长候选不含现任组员；组员候选不含现任组长 —— 与后端「组长优先」口径一致） */
   const blocked={};
-  if(roleKey==='group_leader'){
-    appts.forEach(function(a){if(a.role_key==='member')blocked[a.member_name]=1;});
+  const opp=(roleKey==='group_leader')?'member':(roleKey==='member'?'group_leader':'');
+  if(opp){
+    appts.forEach(function(a){if(a.role_key===opp)blocked[a.member_name]=1;});
   }
   const cands=orgApptCandidates(node,roleKey).filter(function(m){return !blocked[m.name];});
+  /* T-267i174（用户 2026-12-07）：一人只隶属一个**常规小组** ——
+     组员/组长候选里剔除「已在其他常规小组任职」的人（与后端 _single_group_scope_error 同口径）；
+     专项小组不限，故不参与剔除。 */
+  if(node.node_type==='group'&&(roleKey==='member'||roleKey==='group_leader')){
+    const other=orgOtherGroupMemberNames(node.id);
+    for(let i=cands.length-1;i>=0;i--){
+      if(other.has(cands[i].name))cands.splice(i,1);
+    }
+  }
   /* 现任也放进候选（不在候选池内的存量任职同样显示），这样面板能高亮「当前已选」；
      确认时 existing 命中即跳过（多选）或判定「没变」（单选）。 */
   existing.forEach(function(a){
