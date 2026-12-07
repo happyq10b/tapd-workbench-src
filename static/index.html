@@ -1334,6 +1334,8 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .radio-item input{width:15px;height:15px;margin:0;accent-color:var(--primary);cursor:pointer}
 /* 只读字段（创建人）：锁定不可修改 */
 .form-input[readonly]{background:#f5f7fa;color:var(--text2);cursor:not-allowed}
+/* T-267i182：成员当周无汇报事项 —— 备注列灰字说明（替代空的备注位） */
+.wk-noitem{font-size:11.5px;color:var(--text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* T-267i180：组员拉取置灰时的说明（周报集成标题右侧，小号灰字，不抢视觉） */
 .wk-asm-tip{font-size:11.5px;color:var(--text3);line-height:1.4;white-space:nowrap}
 /* T-267i179：周报「已提交/已审核/已归档」→ 编辑区只读（可滚动查看，不可改） */
@@ -18716,7 +18718,10 @@ function wkRefreshFlowBar(){
 function wkFlowNote(info){
   if(info.ctx.level<2)return '';
   if(info.chain_pend&&info.chain_pend.length){
-    var pendAcc=(info.children||[]).filter(function(c){return c.is_chain&&['','draft','rejected'].indexOf(c.status)>=0;}).map(function(c){return c.account;});
+    /* T-267i182：当周无汇报事项的成员不参与一键催促（他们本就没有需要提交的内容） */
+    var pendAcc=(info.children||[]).filter(function(c){
+      return c.is_chain&&!c.no_items&&['','draft','rejected'].indexOf(c.status)>=0;
+    }).map(function(c){return c.account;});
     return '<div class="wx-alert warn"><b>本周尚未提交：'+wkEsc(info.chain_pend.join('、'))+'</b>'
       +(pendAcc.length?'<button class="wx-ghost" onclick="wkRemindDo('+JSON.stringify(pendAcc).replace(/"/g,'&quot;')+')">一键催促</button>':'')
       +'</div>';
@@ -19984,14 +19989,17 @@ function wkChildrenBrief(info){
     +'<b class="wk-name'+(_wkSrcHas(myNm)?' on':'')+nc+'" onclick="wkSrcToggleName(\''+wkEsc(myNm)+'\')" title="点击按来源人筛选下方表格行">我</b>'
     +'<span class="wk-badge">'+wkEsc(info.ctx?info.ctx.role_name:'')+'</span>'
     +'<span class="hk-c">'+wkStBadge(mySt)+'</span>'   /* T-267i60/61：【我】行与其他行同一徽标渲染 */
-    +'<span></span>'
+    /* T-267i182：组员当周负责的板块没有事项 → 备注列显示说明（与下级行同款） */
+    +((info.ctx.role_key==='member'&&info.pullable===false)
+        ?'<span class="wk-noitem">该成员当周无汇报事项</span>':'<span></span>')
     +'</div>';
   el.innerHTML=meRow+(subs.length?subs.map(function(c){
     var can=!arch&&(c.status==='reviewed'||c.status==='archived');   // 仅✅已审核可勾选集成
     var pending=c.status===''||c.status==='draft'||c.status==='rejected';
     var isSelf=c.account===ME.username;   // T-267i41：本人其他角色提交=第三人行（用姓名，与【我】行不冲突）
     var btns='', menu='';
-    if(pending&&!arch&&!isSelf)btns+='<button class="wx-ghost" onclick="wkRemind(\''+wkEsc(c.account)+'\')" title="发送站内催促通知（半小时内同一人不重复）">催促</button>';
+    /* T-267i182（用户 2026-12-07）：该成员当周无汇报事项 → 不显示【催促】（一键催促同样剔除） */
+    if(pending&&!arch&&!isSelf&&!c.no_items)btns+='<button class="wx-ghost" onclick="wkRemind(\''+wkEsc(c.account)+'\')" title="发送站内催促通知（半小时内同一人不重复）">催促</button>';
     if(!arch&&c.status==='submitted')btns+='<button class="wk-btn p" onclick="wkViewChild(\''+wkEsc(c.account)+'\')" title="查看内容并审核（通过 / 打回）">审核</button>';
     else if(c.status==='submitted'||c.status==='reviewed'||c.status==='archived')btns+='<button class="wx-ghost" onclick="wkViewChild(\''+wkEsc(c.account)+'\')">查看内容</button>';
     if(!arch&&c.status==='reviewed')menu+='<button class="wx-ghost" onclick="wkUnreview(\''+wkEsc(c.account)+'\')" title="反审核打回，对方可重新提交">反审核</button>';   // T-267i11：风格统一(原 dg 红色与行内按钮不一致)
@@ -20002,7 +20010,8 @@ function wkChildrenBrief(info){
       +'<input type="checkbox" style="cursor:pointer" '+(can?'':'disabled')+' '+(WK.asmSel[c.account]?'checked':'')+' onchange="wkAsmSel(\''+wkEsc(c.account)+'\',this.checked)" title="'+(can?'已审核：勾选后点【集成】或【追加】获取该下级的周报':'未审核，不可勾选集成')+'">'
       +'<b class="wk-name'+(_wkSrcHas(c.name)?' on':'')+nc+'" onclick="wkSrcToggleName(\''+wkEsc(c.name)+'\')" title="点击按来源人筛选下方表格行">'+wkEsc(c.name)+'</b>'
       +'<span class="wk-badge">'+wkEsc(c.role_name)+'</span><span class="hk-c">'+wkStBadge(c.status)+'</span>'   /* T-267i73：状态与【我】行同构（hk-c包装）——未提交左边缘跨行严格对齐 */
-      +(c.extras?'<span class="wk-remark-inline" onclick="this.classList.toggle(\'open\')" title="点击展开 / 收起备注">'+wkEsc(c.extras)+'</span>':'<span></span>')
+      +(c.extras?'<span class="wk-remark-inline" onclick="this.classList.toggle(\'open\')" title="点击展开 / 收起备注">'+wkEsc(c.extras)+'</span>'
+                :(c.no_items?'<span class="wk-noitem">该成员当周无汇报事项</span>':'<span></span>'))
       +'<span style="display:flex;gap:8px;flex:none;justify-content:flex-end">'+btns+'</span></div>'
       +'<div id="wkv_'+wkEsc(c.account)+'"></div>';
   }).join(''):'');

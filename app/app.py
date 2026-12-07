@@ -12911,11 +12911,22 @@ def _wk_children(username, ctx, week):
         seen.add((acc, rk))
         lv_c = _WEEKLY_LVL.get(rk, 0)
         rep = _wk_report_of_level(week, acc, lv_c)   # T-267i41：该层级自己的行（不串其他层级）
+        # T-267i182（用户 2026-12-07）：**组员**当周负责的板块没有事项 → no_items=1
+        #   （前端据此显示「该成员当周无汇报事项」、隐藏催促按钮、并从一键催促中剔除）。
+        #   其他岗位（组长/文书/部门长）不适用该判断 —— 他们不按板块拉取。
+        no_items = False
+        if rk == 'member':
+            try:
+                _ok_pull, _why = _wk_pull_state(acc, week)
+                no_items = not _ok_pull
+            except Exception:
+                no_items = False
         out.append({'account': acc, 'name': _wk_member_name(acc), 'role_key': rk,
                     'role_name': _WEEKLY_ROLE_NAME.get(rk, ''),
                     'level': lv_c, 'is_chain': 1,
                     'node_name': node_name or '',          # 所属架构节点（看板分组）
                     'status': rep['status'] if rep else '',
+                    'no_items': bool(no_items),
                     'extras': (rep['extras'] or '') if rep else ''})
 
     if lv == 2:                     # 组长 → 本组成员（任命 ∪ 组名绑定）
