@@ -15181,6 +15181,19 @@ var PersonFilter=(function(){
   return {html:html,open:open,clear:clear,version:'1.0'};
 })();
 
+/* T-267i175：部门长姓名集合（部门长不能兼任组长/组员）。 */
+function orgDeptHeadNames(){
+  const out=new Set();
+  (function walk(ns){
+    (ns||[]).forEach(function(n){
+      (n.appointments||[]).forEach(function(a){
+        if(a.role_key==='dept_head')out.add(a.member_name);
+      });
+      walk(n.children||[]);
+    });
+  })(ORG_TREE||[]);
+  return out;
+}
 /* T-267i174：其他常规小组的成员姓名集合（用于「一人只隶属一个常规小组」的候选剔除）。
    取 ORG_TREE 各 group 节点的服务端任命；专项小组（special）不算。 */
 function orgOtherGroupMemberNames(nodeId){
@@ -15220,6 +15233,14 @@ function orgApptFilterCfg(node,roleKey){
     const other=orgOtherGroupMemberNames(node.id);
     for(let i=cands.length-1;i>=0;i--){
       if(other.has(cands[i].name))cands.splice(i,1);
+    }
+  }
+  /* T-267i175（用户 2026-12-07）：部门长不能兼任组长/组员 —— 候选里直接剔除部门长 */
+  if((node.node_type==='group'||node.node_type==='special')
+     &&(roleKey==='member'||roleKey==='group_leader')){
+    const dh=orgDeptHeadNames();
+    for(let i=cands.length-1;i>=0;i--){
+      if(dh.has(cands[i].name))cands.splice(i,1);
     }
   }
   /* 现任也放进候选（不在候选池内的存量任职同样显示），这样面板能高亮「当前已选」；

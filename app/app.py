@@ -8279,6 +8279,38 @@ def _single_group_scope_error(member_id: int, node: dict, role_key: str,
     return ''
 
 
+def _is_dept_head(member_id: int) -> bool:
+    """是否部门长（任一有效部门节点上的 dept_head 任命）。"""
+    return bool(dbq("SELECT 1 AS hit FROM org_appointments a JOIN org_nodes n ON n.id=a.node_id"
+                    " WHERE a.member_id=? AND a.role_key='dept_head' AND n.deleted=0 LIMIT 1",
+                    (member_id,)))
+
+
+def _dept_head_group_error(member_id: int, node: dict, role_key: str) -> str:
+    """T-267i175（2026-12-07 用户口径）：**部门长不能兼任组长/组员** → 错误文案（空=通过）。"""
+    if role_key not in ('member', 'group_leader'):
+        return ''                       # 只管小组的两个岗位
+    if (node or {}).get('node_type') not in ('group', 'special'):
+        return ''
+    if _is_dept_head(member_id):
+        return '该成员是部门长，部门长不能兼任组长或组员'
+    return ''
+
+
+def _excl_group_roles_for_dept_head(member_id: int) -> int:
+    """当选部门长时，自动移除其全部组长/组员任命（静默；部门长岗位更高）。
+
+    与「组长优先于组员」（_excl_same_node_appoint）同一套层级思路：
+    高岗位确定后，低岗位自动除名，不弹提示。
+    """
+    rows = dbq("""SELECT a.id AS id FROM org_appointments a JOIN org_nodes n ON n.id=a.node_id
+                  WHERE a.member_id=? AND n.node_type IN ('group','special') AND n.deleted=0
+                    AND a.role_key IN ('member','group_leader')""", (member_id,))
+    for r in rows:
+        dbe('DELETE FROM org_appointments WHERE id=?', (r['id'],))
+    return len(rows)
+
+
 def _excl_same_node_appoint(node_id: int, member_id: int, role_key: str,
                             exclude_appt_id: int = 0) -> bool:
     """T-267i166：同一小组「组长 ⇄ 组员」互斥（与 负责人/参与人 同一套组件口径）。
@@ -9444,6 +9476,10 @@ def create_org_appointment(req: OrgAppointmentReq, username: str = Depends(requi
     _grp_err = _single_group_scope_error(req.member_id, node, role_key)
     if _grp_err:
         raise HTTPException(400, _grp_err)
+    # T-267i175：部门长不能兼任组长/组员
+    _dh_err = _dept_head_group_error(req.member_id, node, role_key)
+    if _dh_err:
+        raise HTTPException(400, _dh_err)
     # T-267i166（2026-12-05 用户口径）：组长 ⇄ 组员 互斥，套用负责人/参与人同一套逻辑 ——
     # 当选组长时**自动从该小组组员除名**（静默、无提示）；已是组长时再加组员 → 静默忽略。
     if role_key in ('group_leader', 'member') and node['node_type'] in ('group', 'special'):
@@ -9457,6 +9493,9 @@ def create_org_appointment(req: OrgAppointmentReq, username: str = Depends(requi
     except sqlite3.IntegrityError:
         raise HTTPException(409, '该成员在此节点已有该岗位')
     _org_sync_legacy(req.node_id)
+    # T-267i175：当选部门长 → 自动移除其组长/组员任命（部门长优先，静默）
+    if role_key == 'dept_head':
+        _excl_group_roles_for_dept_head(req.member_id)
     # 任命组长/组员/部门骨干 → 默认成为所属部门的**架构参与人**
     # （角色配置参照表：部门层面架构参与人来源 = 部门骨干、组长、组员）
     if role_key in ('group_leader', 'member', 'dept_backbone'):
@@ -9543,6 +9582,10 @@ def move_org_appointment(req: OrgMoveApptReq, username: str = Depends(require_ad
                                          exclude_appt_id=req.appt_id)
     if _grp_err:
         raise HTTPException(400, _grp_err)
+    # T-267i175：调整任命同样禁止「部门长兼任组长/组员」
+    _dh_err = _dept_head_group_error(row[0]['member_id'], node, new_role)
+    if _dh_err:
+        raise HTTPException(400, _dh_err)
     # T-267i166：调整任命同样遵循组长/组员互斥（当选组长 → 删同组组员）
     if new_role in ('group_leader', 'member') and node['node_type'] in ('group', 'special'):
         if not _excl_same_node_appoint(new_node, row[0]['member_id'], new_role,
@@ -9555,6 +9598,9 @@ def move_org_appointment(req: OrgMoveApptReq, username: str = Depends(require_ad
         raise HTTPException(409, '该成员在目标节点已有该岗位')
     _org_sync_legacy(old_node)
     _org_sync_legacy(new_node)
+    # T-267i175：调整为部门长 → 自动移除其组长/组员任命（部门长优先，静默）
+    if new_role == 'dept_head':
+        _excl_group_roles_for_dept_head(row[0]['member_id'])
     _org_sync_member_legacy(row[0]['member_id'])
     audit_log(username, client_ip(request), 'org_appointment_move',
               f'{row[0]["member_name"]}',
