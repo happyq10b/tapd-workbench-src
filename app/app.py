@@ -8352,15 +8352,29 @@ def _role_exclusive_error(member_id: int, role_key: str, node_id: int = 0,
     rk = (role_key or '').strip()
     if rk not in _WK_FLOW_ROLES:
         return ''                       # 文书类/其他岗位不参与互斥
+    # T-267i202（用户 2026-12-07）：**专项小组允许跨组兼职** ——
+    #   专项小组（special）的组长/组员不参与流程岗位互斥：常规组组长可兼任专项组组员、
+    #   反之亦然。只解除「组长/组员」之间的冲突；与部门长/中心负责人/总经理的冲突仍拦截
+    #   （部门长另由 _dept_head_group_error 拦截）。
+    _sp_target = False
+    if node_id:
+        _sp_target = ((_org_node(int(node_id)) or {}).get('node_type') == 'special')
     marks = ','.join('?' * len(_WK_FLOW_ROLES))
-    rows = dbq(f"""SELECT n.name AS nname, a.role_key AS rk, a.node_id AS nid, a.id AS aid
+    rows = dbq(f"""SELECT n.name AS nname, a.role_key AS rk, a.node_id AS nid, a.id AS aid,
+                          n.node_type AS ntype
                    FROM org_appointments a JOIN org_nodes n ON n.id=a.node_id
                    WHERE a.member_id=? AND IFNULL(n.deleted,0)=0 AND a.id!=?
                      AND a.role_key IN ({marks}) AND a.role_key<>? """,
                (member_id, exclude_appt_id or 0) + _WK_FLOW_ROLES + (rk,))
     for r in rows:
+        # ⓪ 专项小组 = 跨组兼职：任一方是专项小组任命 → 组长/组员之间不算兼任冲突
+        if ((_sp_target or r['ntype'] == 'special')
+                and rk in ('group_leader', 'member')
+                and r['rk'] in ('group_leader', 'member')):
+            continue
         # ① 同组 组长 ⇄ 组员：自动切换（i166）
-        if rk in ('group_leader', 'member') and r['rk'] in ('group_leader', 'member')                 and node_id and int(r['nid'] or 0) == int(node_id):
+        if (rk in ('group_leader', 'member') and r['rk'] in ('group_leader', 'member')
+                and node_id and int(r['nid'] or 0) == int(node_id)):
             continue
         # ② 升任高岗：其组长/组员任命会被自动移除（i175 同思路，扩展到中心负责人/总经理）
         if rk in _WK_HIGH_ROLES and r['rk'] in ('group_leader', 'member'):
@@ -12801,9 +12815,13 @@ def _wk_bound_accounts(node_names):
 def _weekly_context(username, role_pick=''):
     """当前用户的周报链上下文（默认取最高层级岗位；role_pick 指定岗位时以该岗位为锚——
     T-250z2 多角色切换：链条点击自己的环节切换编辑视角，审核链/下级/流程随锚点变化）。"""
+    # T-267i202：允许跨组兼职后，同一岗位可能在多个节点（常规组 + 专项组）——
+    #   周报上下文默认取**常规小组**（专项组是临时协作，不抢主链）。
     rows = dbq('''SELECT a.node_id AS node_id, a.role_key AS role_key, n.name AS node_name
                   FROM org_appointments a JOIN org_nodes n ON n.id=a.node_id
-                  JOIN team_members m ON m.id=a.member_id WHERE m.account=?''', (username,))
+                  JOIN team_members m ON m.id=a.member_id WHERE m.account=?
+                  ORDER BY CASE n.node_type WHEN 'group' THEN 0 WHEN 'special' THEN 1 ELSE 2 END,
+                           n.id''', (username,))
     cands, order = {}, []
     for r in rows:
         lv = _WEEKLY_LVL.get(r['role_key'])

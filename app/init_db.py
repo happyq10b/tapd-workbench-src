@@ -994,9 +994,18 @@ def _migrate_org(conn):
         row = conn.execute('SELECT id FROM org_nodes WHERE wg_id=?', (w['id'],)).fetchone()
         if row:
             id_map[w['id']] = row[0]
+            # T-267i202（用户 2026-12-07）：**保留既有「专项小组」类型** ——
+            #   _node_type() 只能从旧层级推断 center/dept/group；专项小组（special）
+            #   由新接口创建，若每次启动都被这里覆盖回 group，属静默数据损坏
+            #   （实测：17:12 创建的「统筹（专项小组）」重启后变成常规小组）。
+            _cur_nt = conn.execute('SELECT node_type FROM org_nodes WHERE id=?',
+                                   (row[0],)).fetchone()
+            _nt = _node_type(w)
+            if _cur_nt and _cur_nt[0] == 'special':
+                _nt = 'special'
             conn.execute('UPDATE org_nodes SET name=?, node_type=?, is_anchor=1,'
                          ' function=? WHERE id=?',
-                         (w['name'], _node_type(w), w['function'] or '', row[0]))
+                         (w['name'], _nt, w['function'] or '', row[0]))
             continue
         # 新建：父级先建（按 parent_id 递增顺序，父 id 更小）
         pid = id_map.get(w['parent_id'], 0)

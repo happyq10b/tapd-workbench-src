@@ -15272,7 +15272,9 @@ function onOrgTypeChange(){
 function orgApptDeptOf(node){
   if(!node)return null;
   if(node.node_type==='dept')return node.name;
-  if(node.node_type==='group'){
+  /* T-267i202（用户 2026-12-07）：专项小组 = 与常规小组同口径 —— 选人范围限定在
+     **归属部门**（部门下建的专项组只能选本部门成员）；挂在中心下的专项组仍不限制。 */
+  if(node.node_type==='group'||node.node_type==='special'){
     const byId={};
     ORG_FLAT.forEach(x=>{byId[x.id]=x;});
     let p=node.parent_id;
@@ -16678,17 +16680,17 @@ async function submitWgForm(){
       if(ME.is_admin){
         await api('/api/org/nodes/'+WG_EDIT_ID,{method:'PUT',body:JSON.stringify(body)});
         // 看板绑定走旧接口（workgroups），与新模型节点一一对应
-        // T-267i112：**只有小组节点**才提交 boards —— 部门/中心节点的看板归属由
+        // T-267i112：**只有小组节点**（常规小组 / 专项小组）才提交 boards —— 部门/中心节点的看板归属由
         // 「看板管理 · 归属部门」(board_config) 决定，面板只是只读展示；
         // 原条件 !isCenter 会把部门节点也提交 → 把只读展示值写进 workgroups.boards。
-        if(node&&node.node_type==='group'){
+        if(node&&(node.node_type==='group'||node.node_type==='special')){
           const wg=WG_FLAT.find(x=>x.name===node.name);
           if(wg)await api('/api/workgroups/'+wg.id,{method:'PUT',body:JSON.stringify({name,parent_id:wg.parent_id,leader:wg.leader||'',function:node.function||'',boards})});
         }
       }else{
         // 非管理员（2026-11-04）：结构字段已禁用，保存只提交**看板绑定**（专项接口）。
-        // 仅小组节点在此绑定（部门/中心的板块由「看板管理·归属部门」统一决定）。
-        if(node&&node.node_type==='group'){
+        // 仅小组节点（常规小组 / 专项小组）在此绑定（部门/中心的板块由「看板管理·归属部门」统一决定）。
+        if(node&&(node.node_type==='group'||node.node_type==='special')){
           await api('/api/org/nodes/'+WG_EDIT_ID+'/boards',{method:'PUT',body:JSON.stringify({boards})});
         }
       }
