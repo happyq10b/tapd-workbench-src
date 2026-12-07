@@ -13147,7 +13147,8 @@ function onWpInput(ta){
 /* ---------- 每周进展编辑锁（T-250b：对齐外部目录编辑锁） ----------
    · 进入编辑态（点 ✏️ 编辑）→ 立即认领 week_progress:<card_id>（不等输入）
    · 认领成功 → 本端显示「✏️ 编辑中」；WS edit_lock 广播 → 其他开着该详情的用户实时显示「🔒 <姓名> 编辑中」并转只读
-   · 释放：完成编辑 / 保存成功 / 关闭详情弹窗（MODAL_CLOSE_HOOKS） —— 三口径统一 */
+   · 释放：退出编辑 / 保存成功 / 关闭详情弹窗（MODAL_CLOSE_HOOKS） —— 三口径统一
+   · T-267i207：点【退出编辑】时若有未保存内容 → 弹窗确认（确认后才丢弃并退出） */
 function wpApplyEditState(){
   const box=document.getElementById('d_wp_box');
   if(!box||box.style.display==='none')return;
@@ -13158,7 +13159,7 @@ function wpApplyEditState(){
   const other=badge&&badge.dataset.other==='1';
   if(eb){
     eb.style.display=(WP_STATE.card&&ME.can_edit&&!other)?'':'none';
-    eb.textContent=WP_EDITING?'完成编辑':'编辑';
+    eb.textContent=WP_EDITING?'退出编辑':'编辑';   // T-267i207（用户 2026-12-07）
     eb.style.marginLeft=WP_EDITING?'':'auto';
   }
   if(badge)badge.style.marginLeft=other?'auto':'';
@@ -13193,7 +13194,15 @@ async function wpRefreshLock(){
   }catch(e){}
 }
 async function wpToggleEdit(){
-  if(WP_EDITING){wpExitEdit();return}
+  if(WP_EDITING){
+    /* T-267i207（用户 2026-12-07）：有未保存输入 → 先确认，避免误点丢内容 */
+    if(wpHasDirty()){
+      wxConfirm('退出编辑','有未保存的进展内容，退出将丢弃这些修改，确定退出？',
+        function(){wpExitEdit();},{danger:true,okText:'丢弃并退出'});
+      return;
+    }
+    wpExitEdit();return;
+  }
   if(!WP_STATE.card)return;
   const _k='week_progress:'+WP_STATE.card;
   const ok=await acquireEditLock(_k,'每周进展');   // 进入编辑态立即认领（不等输入）
@@ -13205,6 +13214,19 @@ async function wpToggleEdit(){
 function wpExitEdit(){
   if(WP_LOCK_KEY){releaseEditLock(WP_LOCK_KEY);WP_LOCK_KEY='';}
   WP_EDITING=false;
+  /* T-267i207：退出编辑 = 放弃未保存内容 → 清本地草稿并按服务端值重绘
+     （原来草稿会留在输入框里、还带「未保存的修改」标记，退出后依然存在，容易误解） */
+  WP_STATE.local={};
+  if(typeof DETAIL_CARD==='object'&&DETAIL_CARD){
+    renderWeekProgress(DETAIL_CARD);
+  }else{
+    document.querySelectorAll('#d_wp_list textarea[data-wp-week]').forEach(function(t){
+      var wk=t.getAttribute('data-wp-week');
+      t.value=((WP_STATE.server[wk]||{}).content||'');
+      t.classList.remove('dirty');
+      try{wklCntUpdate(t)}catch(e){}
+    });
+  }
   wpRenderLock(null,null);
   wpApplyEditState();
 }
