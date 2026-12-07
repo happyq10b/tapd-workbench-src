@@ -1078,8 +1078,10 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 #clearColBtn,#clearCardBtn{background:#fff;color:#e5453d;border:1px solid #e5453d}
 #clearColBtn:hover,#clearCardBtn:hover{background:#fff2f0;color:#d63a32;border-color:#d63a32;
   opacity:1;filter:none}
-/* 二级菜单向左展开（右侧空间不足时由 JS 加 .flip-sub） */
-.row-ops-menu.flip-sub .row-ops-sub{left:auto;right:100%}
+/* T-267i196b（用户 2026-12-07）：主菜单贴住按钮；二级菜单**默认向左**展开
+   （左侧空间不足时由 JS 加 .sub-right 改为向右） */
+.row-ops-sub{left:auto;right:100%}
+.row-ops-menu.sub-right .row-ops-sub{left:100%;right:auto}
 #cardPersonDrop .cf-opt,#cardCcDrop .cf-opt{cursor:pointer}
 .slot-sub{width:72px;flex-shrink:0;display:inline-block;text-align:center}
 /* 标题占剩余空间并可收缩；行尾各槽位宽度固定 → 字段列纵向对齐 */
@@ -12065,10 +12067,10 @@ function rowOpsShow(ev,id){
   const hasSub=items.some(it=>it.children&&it.children.length);
   const mw=m.offsetWidth||168, mh=m.offsetHeight||(items.length*32+8);
   const SUB_W=176;
-  let left=Math.min(r.right-mw-8, window.innerWidth-(hasSub?mw+SUB_W:mw)-16);
-  let flip=false;
-  if(left<8){left=8;flip=hasSub;}
-  if(flip)m.classList.add('flip-sub');
+  /* 主菜单**贴住按钮**（右缘与按钮右缘对齐，保持视觉连接）；只在出视口时回收 */
+  let left=Math.max(8, Math.min(r.right-mw, window.innerWidth-mw-8));
+  /* 二级菜单默认向左弹出；左侧空间不足（菜单左缘 < 子菜单宽）→ 改为向右 */
+  if(hasSub&&left<SUB_W)m.classList.add('sub-right');
   let top=r.bottom+4;
   if(top+mh>window.innerHeight-8)top=r.top-mh-4;
   m.style.left=Math.max(8,left)+'px';
