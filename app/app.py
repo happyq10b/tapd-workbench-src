@@ -775,7 +775,34 @@ def _card_allowed_accounts(bid: str, column_id: str = '', actor: str = None,
         acl |= {x.strip() for x in (src[0]['participants'] or '').split(',') if x.strip()}
     if is_admin(actor or ''):
         return None          # 管理员指派不受池限
-    return acl
+    # T-267i188：本架构部门长特殊放行（否则保存时会被“范围剔除”静默丢掉）
+    return acl | _board_dept_head_accounts(bid)
+
+
+def _board_dept_head_accounts(bid: str) -> set:
+    """T-267i188（用户 2026-12-07）：事项负责人/参与人**特殊放行本架构的部门长**。
+
+    口径与前端 cardPickPool 一致：看板归属节点（board_config.dept_node_id，
+    失效时按部门名回退）落在部门长的管辖范围（dept_head 节点 + 后代）内 → 放行。
+    仅用于事项层池；看板/板块负责人仍禁部门长（B16）。
+    """
+    cfg = dbq('SELECT dept, dept_node_id FROM board_config WHERE board_id=?', (bid,))
+    if not cfg:
+        return set()
+    nid = _dept_node_of_board(cfg[0]['dept'], cfg[0]['dept_node_id'])
+    if not nid:
+        return set()
+    try:
+        nid = int(nid)
+    except (TypeError, ValueError):
+        return set()
+    out = set()
+    for r in dbq("""SELECT m.account AS account FROM org_appointments a
+                    JOIN team_members m ON m.id=a.member_id
+                    WHERE a.role_key='dept_head' AND IFNULL(m.account,'')<>''"""):
+        if nid in _dept_head_scope_nodes(r['account']):
+            out.add(r['account'])
+    return out
 
 
 def _parent_card_allowed_names(parent_id: str):
