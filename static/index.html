@@ -8641,6 +8641,23 @@ function filtersActive(q){
   if(typeof DUE_SEL!=='undefined'&&DUE_SEL&&DUE_SEL.size)return true;   // 到期筛选（T-191）
   return false;
 }
+/* T-267i176（用户 2026-12-07）：看板是否处于**筛选激活**状态（决定是否隐藏空板块）。
+   年份不参与判定：默认恒为当前年，若算作激活会让新建的空板块永远看不到。 */
+function isBoardFilterActive(){
+  const sz=function(s){return !!(s&&s.size);};
+  return sz(typeof STATUS_SEL!=='undefined'?STATUS_SEL:null)
+      || sz(typeof WEEK_SEL!=='undefined'?WEEK_SEL:null)
+      || sz(typeof PERSON_SEL!=='undefined'?PERSON_SEL:null)
+      || sz(typeof CC_SEL!=='undefined'?CC_SEL:null)
+      || sz(typeof COL_STATUS_SEL!=='undefined'?COL_STATUS_SEL:null)
+      || sz(typeof ATTR_SEL!=='undefined'?ATTR_SEL:null)
+      || sz(typeof CAT_SEL!=='undefined'?CAT_SEL:null);
+}
+/* T-267i176：筛选激活时，隐藏下属没有任何匹配事项的板块（纯函数，便于单测）。 */
+function hideEmptyCols(names,groups,filterOn){
+  if(!filterOn)return names||[];
+  return (names||[]).filter(function(k){return (((groups||{})[k])||[]).length>0;});
+}
 function renderBoard(cards,cols,q,colHits,allCols){
   const c=document.getElementById('boardContent');
   loadSortCfg();   // #205y：排序设定（板块/事项独立多级配置）按账号恢复（#205z：本地缓存先行，服务端 user_prefs 异步覆盖）
@@ -8755,6 +8772,16 @@ function renderBoard(cards,cols,q,colHits,allCols){
   // #162 修订（用户明确）：**空板块始终显示** —— 原「有筛选条件激活时空板块整块
   //   隐藏」（2026-11-03 需求）已按新口径废弃：删空事项的板块要保留在界面上，
   //   其清理走显式动作【操作 ▾ → 清空无事项板块】。
+  // T-267i176（用户 2026-12-07「当筛选结果没有事项的时候，即隐藏板块」）：
+  //   **筛选激活时**，板块下没有任何匹配事项 → 整块隐藏（与 #162 并存：
+  //   无筛选时空板块仍显示，便于新增事项/清理）。年份单独不作为「筛选激活」判定
+  //   （默认恒为当前年，否则新建的空板块永远看不到）。
+  const _filterOn = isBoardFilterActive();
+  names=hideEmptyCols(names,groups,_filterOn);
+  if(_filterOn&&!names.length){
+    c.innerHTML='<div class="empty">没有符合条件的工作事项</div>';
+    return;
+  }
   // 末级排序数据源：板块内卡片的 column_sort（板块自身的排序字段，2026-11-04）
   const csort={};
   Object.keys(groups).forEach(k=>{
