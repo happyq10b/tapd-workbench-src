@@ -396,6 +396,17 @@ CREATE TABLE IF NOT EXISTS weekly_report_reminds (
     PRIMARY KEY (week, target)
 );
 
+-- T-267i189（用户 2026-12-07）：事项「每周进展」催更 —— 板块负责人/管理员可催事项负责人更新当周进展。
+--   与周报催促分开记（互不占用半小时窗口）：键 = (card_id, week, target)。
+CREATE TABLE IF NOT EXISTS card_week_reminds (
+    card_id  TEXT NOT NULL,
+    week     TEXT NOT NULL,
+    target   TEXT NOT NULL,                    -- 被催促人账号（事项负责人）
+    count    INTEGER NOT NULL DEFAULT 0,
+    last_at  TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (card_id, week, target)
+);
+
 -- 消息中心：@ 提及与相关消息的收件箱
 -- kind: 'mention'（被 @ 提及） / 'system'（系统消息）
 -- 状态：unread 未读 / read 已读

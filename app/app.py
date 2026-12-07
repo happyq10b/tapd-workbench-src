@@ -13618,6 +13618,76 @@ def weekly_remind(req: WeeklyRemindReq, username: str = Depends(require_auth), r
     return {'ok': True, 'sent': sent, 'skipped': skipped}
 
 
+class CardWeekRemindReq(BaseModel):
+    week: str = ''
+
+
+@app.post('/api/cards/{card_id}/week_remind')
+def card_week_remind(card_id: str, req: CardWeekRemindReq,
+                     username: str = Depends(require_auth), request: Request = None):
+    """T-267i189（用户 2026-12-07）：事项「每周进展」催更。
+
+    权限：**板块负责人**（该事项所属板块的 owner）或管理员；
+    目标：该事项的负责人（cards.owner 存姓名 → 反查账号），排除自己；
+    节流：同一 (事项, 周, 被催人) **半小时只发一次**（与周报催促各自独立计数）；
+    周校验：只能催事项周数范围内的周（前端仅当周显示按钮，后端仍校验）。
+    """
+    row = dbq('SELECT card_id, card_name, owner, board_id, column_id, column_name, week_no '
+              'FROM cards WHERE card_id=? AND deleted=0', (card_id,))
+    if not row:
+        raise HTTPException(404, '事项不存在')
+    c = row[0]
+    wk = (req.week or '').strip()
+    weeks = [x.strip() for x in (c['week_no'] or '').split(';') if x.strip()]
+    if not wk or wk not in weeks:
+        raise HTTPException(400, '该周不在本事项的周数范围内')
+    # 权限：管理员 或 该板块负责人
+    if not is_admin(username):
+        own = ''
+        r2 = dbq('SELECT owner FROM board_columns WHERE board_id=? AND column_id=? LIMIT 1',
+                 (c['board_id'], c['column_id'])) if (c['column_id'] or '').strip() else []
+        if not r2 and (c['column_name'] or '').strip():
+            r2 = dbq('SELECT owner FROM board_columns WHERE board_id=? AND column_name=? LIMIT 1',
+                     (c['board_id'], c['column_name'].strip()))
+        own = (r2[0]['owner'] if r2 else '') or ''
+        owners = {x.strip() for x in own.replace(',', ';').split(';') if x.strip()}
+        if username not in owners:
+            raise HTTPException(403, '仅该板块负责人可催更（管理员亦可）')
+    nm_acc = {r['name']: r['account'] for r in
+              dbq("SELECT name, account FROM team_members WHERE IFNULL(account,'')<>''") if r['name']}
+    targets = []
+    for nm in [x.strip() for x in (c['owner'] or '').split(';') if x.strip()]:
+        acc = nm_acc.get(nm) or nm
+        if acc and acc != username and acc not in targets:
+            targets.append(acc)
+    if not targets:
+        raise HTTPException(400, '该事项负责人就是您本人，无需催更')
+    sent, skipped = [], []
+    for t in targets:
+        r = dbq('SELECT count, last_at FROM card_week_reminds WHERE card_id=? AND week=? AND target=?',
+                (card_id, wk, t))
+        if r and r[0]['last_at']:
+            try:
+                el = (datetime.now() - datetime.strptime(r[0]['last_at'], '%Y-%m-%d %H:%M')).total_seconds()
+                if el < 1800:
+                    skipped.append({'account': t, 'reason': '半小时内已催过'})
+                    continue
+            except ValueError:
+                pass
+        _wk_notify(t, username, 'card_week_remind', card_id,
+                   f'{_wk_member_name(username)} 催您更新「{c["card_name"]}」{wk} 的每周进展')
+        if r:
+            dbe('UPDATE card_week_reminds SET count=count+1, last_at=? '
+                'WHERE card_id=? AND week=? AND target=?', (_wk_now(), card_id, wk, t))
+        else:
+            dbe('INSERT INTO card_week_reminds (card_id, week, target, count, last_at) '
+                'VALUES (?,?,?,1,?)', (card_id, wk, t, _wk_now()))
+        sent.append(t)
+    audit_log(username, client_ip(request), 'card_week_remind', card_id,
+              f'{wk} 催更 {len(sent)} 人（跳过 {len(skipped)}）')
+    return {'ok': True, 'sent': sent, 'skipped': skipped}
+
+
 _WK_CHAIN_ORDER = ['member', 'group_leader', 'dept_clerk', 'dept_head', 'center_clerk']   # T-267i92：5 级链（中心文书=链末）
 
 

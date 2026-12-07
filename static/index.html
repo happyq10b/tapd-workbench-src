@@ -1301,8 +1301,10 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wp-item textarea:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 2px rgba(0,45,116,.08)}
 .wp-item textarea.dirty{border-color:var(--warning);background:#fffdf5}
 .wp-item textarea.dirty:focus{border-color:var(--warning);box-shadow:0 0 0 2px rgba(250,173,20,.12)}
-.wp-item-meta{font-size:11px;color:var(--text3);padding-left:2px}
+.wp-item-meta{font-size:11px;color:var(--text3);padding-left:2px;display:flex;align-items:center;gap:8px}
 .wp-item-meta b{color:var(--text2);font-weight:500}
+/* T-267i189：每周进展【催更】按钮（当周条目右下角，小号 ghost 风格，不抢内容） */
+.wp-remind{margin-left:auto;flex:none;font-size:11px;padding:1px 10px;line-height:18px}
 .modal-wide .comment-form input{padding:9px 12px}
 .modal-wide .comment-item{padding:7px 0;font-size:13px}
 .modal-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;cursor:move;-webkit-user-select:none;user-select:none}
@@ -12758,6 +12760,7 @@ async function openDetail(id){
     if(WP_STATE.card!==id)WP_STATE={card:id,server:{},local:{}};
     WP_STATE.server=wp.progress||{};
   }catch(e){WP_STATE={card:id,server:{},local:{}}}
+  WP_CAN_REMIND=await wpCanRemind(c);   // T-267i189：板块负责人/管理员才有【催更】
   renderWeekProgress(c);
   // T-250b：进入详情即复位编辑态 + 现查锁持有者 —— 他人正编辑时立即显示「🔒 <姓名> 编辑中」
   WP_EDITING=false;
@@ -12784,6 +12787,35 @@ async function openDetail(id){
 //（键=周数原文）→ 编辑弹窗里改周数回来，已填内容不丢；周数减少时输入框随之
 // 减少，但对应内容仍留在服务端与草稿缓存中，重新勾选该周即恢复。
 var WP_STATE={card:'',server:{},local:{}};
+/* T-267i189（用户 2026-12-07）：每周进展【催更】—— 板块负责人（管理员亦可）在**当周**条目上催事项负责人更新。
+   权限判定按「该事项所属板块的 owner」，结果按板块+板块名缓存（同一卡片反复打开不重复请求）。 */
+var WP_CAN_REMIND=false;
+var WP_PERM_CACHE={};
+async function wpCanRemind(c){
+  if(ME&&(ME.is_admin||ME.username==='admin'))return true;
+  const key=(c.board_id||'')+'::'+(c.column_name||'');
+  if(WP_PERM_CACHE[key]!==undefined)return WP_PERM_CACHE[key];
+  try{
+    const d=await api('/api/boards/'+encodeURIComponent(c.board_id)+'/columns');
+    const meta=((d||{}).columns||[]).find(x=>x.column_name===(c.column_name||''));
+    const own=String((meta&&meta.owner)||'');
+    const ok=own.split(/[;,]/).map(function(x){return x.trim();}).filter(Boolean).indexOf(ME.username)>=0;
+    WP_PERM_CACHE[key]=ok;return ok;
+  }catch(e){WP_PERM_CACHE[key]=false;return false}
+}
+function wpRemindWeek(cardId,wk,btn){
+  if(btn)btn.disabled=true;
+  api('/api/cards/'+encodeURIComponent(cardId)+'/week_remind',{method:'POST',body:JSON.stringify({week:wk})})
+    .then(function(r){
+      if((r.sent||[]).length)toast('已催更事项负责人更新「'+wk+'」的进展');
+      else{
+        var sk=(r.skipped||[])[0];
+        toast(sk?('未发送：'+(sk.reason||'半小时内已催过')):'未发送（无可催对象）');
+      }
+    })
+    .catch(function(e){toast(e.message||'催更失败')})
+    .then(function(){if(btn)btn.disabled=false});
+}
 var WP_LOCK_KEY='';   // T-221：每周进展独立编辑锁（week_progress:<card_id>，与事项编辑锁互不影响）
 var WP_EDITING=false; // T-250b：编辑态（进入即认领锁，对齐外部目录编辑锁；退出=完成/保存/关弹窗）
 function renderWeekProgress(c){
@@ -12801,6 +12833,10 @@ function renderWeekProgress(c){
     let meta='';
     if(dirty)meta='<b>未保存的修改</b>';
     else if(sv.updated_by)meta='最近更新：<b>'+esc(sv.updated_by)+'</b> · '+esc((sv.updated_at||'').slice(0,16));
+    /* T-267i189：当周 + 有权限（板块负责人/管理员）→ 条目右下角【催更】 */
+    var _curWeek=(wk===cpWeekOf());
+    var _remindBtn=(_curWeek&&WP_CAN_REMIND)
+      ?'<button class="wx-ghost wp-remind" onclick="wpRemindWeek(\''+esc(c.card_id)+'\',\''+esc(wk)+'\',this)" title="通知事项负责人更新本周进展（同一事项同一周半小时仅催一次）">催更</button>':'';
     html+='<div class="wp-item">'
       +'<div class="wp-item-top">'
       +'<span class="wp-week" title="事项周数">'+esc(wk)+'</span>'
@@ -12811,7 +12847,7 @@ function renderWeekProgress(c){
       +'<span class="wkl-cnt" data-max="'+WKLEN.wp+'" data-label="'+esc(wk)+' 进展">'+String(val||'').length+'/'+WKLEN.wp+'</span>'
       +'</div>'
       +'</div>'
-      +(meta?'<div class="wp-item-meta">'+meta+'</div>':'')
+      +((meta||_remindBtn)?'<div class="wp-item-meta">'+meta+_remindBtn+'</div>':'')
       +'</div>';
   });
   list.innerHTML=html;
