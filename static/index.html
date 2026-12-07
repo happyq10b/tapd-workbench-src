@@ -8344,6 +8344,27 @@ function _cardPeopleOptions(which){
 }
 function toggleCardPersonDrop(ev){_toggleCardPeopleDrop(ev,'owner')}
 function toggleCardCcDrop(ev){_toggleCardPeopleDrop(ev,'cc')}
+/* T-267i198（用户 2026-12-07）：事项人员下拉补「点外部关闭」——
+   原来只有再次点同一控件才收起，点页面空白处弹层一直挂着。 */
+function closeCardPeopleDrops(){
+  ['cardPersonDrop','cardCcDrop'].forEach(function(id){
+    const d=document.getElementById(id);
+    if(d)d.hidden=true;
+  });
+}
+document.addEventListener('click', function(e){
+  const t=e.target;
+  ['cardPersonDrop','cardCcDrop'].forEach(function(id){
+    const d=document.getElementById(id);
+    if(!d||d.hidden)return;
+    const wrap=d.closest('.combo-filter');
+    if(wrap&&(wrap===t||wrap.contains(t)))return;   // 点本控件/面板内部不关
+    d.hidden=true;
+  });
+});
+document.addEventListener('keydown', function(e){
+  if(e.key==='Escape')closeCardPeopleDrops();
+});
 function _toggleCardPeopleDrop(ev,which){
   if(ev)ev.stopPropagation();
   const dropId=which==='owner'?'cardPersonDrop':'cardCcDrop';
@@ -8351,6 +8372,12 @@ function _toggleCardPeopleDrop(ev,which){
   const d=document.getElementById(dropId);
   if(!d)return;
   if(!d.hidden){d.hidden=true;return}
+  // 打开前先收起其它下拉（状态/性质/类别/年份/周数），避免叠在一起
+  try{closeFilterCombo();closeYearDrop();closeColStatusDrop();closeAttrDrop();closeCatDrop();}catch(err){}
+  ['weekFilterDrop','colStatusDrop','attrFilterDrop','catFilterDrop','yearDrop'].forEach(function(id){
+    const x=document.getElementById(id);if(x)x.hidden=true;
+  });
+  closeCardPeopleDrops();
   const names=_cardPeopleOptions(which);
   d.innerHTML=names.length?names.map(function(n){
     return '<label class="cf-opt"><input type="checkbox" '+(sel.has(n)?'checked':'')+
