@@ -14884,11 +14884,17 @@ function orgApptDeptOf(node){
 }
 function orgApptCandidates(node, roleKey){
   const deptName=orgApptDeptOf(node);
-  const appointed=new Set();
-  (node.appointments||[]).forEach(a=>{if(a.role_key===roleKey)appointed.add(a.member_id);});
+  // T-267i167：候选按「服务端已任 + 本次草稿」合并判断（草稿组长加入后，组员候选即时剔除该人）
+  const appts=(typeof _apptsMerged==='function')?_apptsMerged(node):(node.appointments||[]);
+  const appointed=new Set(), leaders=new Set();
+  appts.forEach(function(a){
+    if(a.role_key===roleKey)appointed.add(a.member_id);
+    if(a.role_key==='group_leader')leaders.add(a.member_id);
+  });
   return ORG_MEMBERS.filter(function(m){
     if(m.status==='departed')return false;                                  // T-013c：离岗成员不可任命
     if(appointed.has(m.id))return false;                                    // 任职要求：已任同岗位
+    if(roleKey==='member'&&leaders.has(m.id))return false;                  // T-267i167：组长不进组员候选（组长优先）
     if(deptName&&(m.departments||[]).indexOf(deptName)<0)return false;      // 部门归属
     return true;
   });
@@ -14971,22 +14977,20 @@ function renderOrgRoles(){
     }
     html+=`</div>
       <div style="display:flex;gap:6px;margin-top:5px;align-items:center">
-        ${r.role_key==='member'&&rCan?'':(function(){
+        ${rCan?(function(){
           // #168 候选按部门+任职要求过滤（部门=节点所属部门；已任同岗位者剔除）
           // T-0171 任命改「输入姓名」：联想候选仍取过滤后的 cands（部门+任职要求）
+          // T-267i167（用户 2026-12-07）：组员也改为与组长一致的输入框（回车加入、可模糊联想），
+          //   多选 = 连续输入多次加入；原「选择成员（可多选）」按钮移除，功能不变。
           const cands=orgApptCandidates(node,r.role_key);
-          const disAttr=rCan?'':' disabled';
           return `<input class="form-input" id="g_appt_inp_${esc(r.role_key)}" autocomplete="off"
             placeholder="${cands.length?'输入姓名后回车加入（可模糊联想）':'无可任命的部门成员'}"
-            style="flex:1;padding:4px 8px;font-size:12px;height:28px"${disAttr}
+            style="flex:1;padding:4px 8px;font-size:12px;height:28px"
             oninput="orgApptSuggest(this,${nid},'${esc(r.role_key)}')"
             onfocus="orgApptSuggest(this,${nid},'${esc(r.role_key)}')"
             onkeydown="orgApptKeydown(event,this,${nid},'${esc(r.role_key)}')">`;
-        })()}
-        ${r.role_key==='member'&&rCan
-          ?`<button class="icon-btn" style="flex-shrink:0" onclick="openOrgMemberPick(${nid},'member',this)"
-              title="勾选多个成员批量任命为组员">🌳 选择成员（可多选）</button>`
-          :(rCan?'':`<span style="font-size:11px;color:var(--text3);white-space:nowrap">${apptTipFor(r.role_key)}</span>`)}
+        })():''}
+        ${rCan?'':`<span style="font-size:11px;color:var(--text3);white-space:nowrap">${apptTipFor(r.role_key)}</span>`}
       </div>
     </div>`;
   });
@@ -15007,6 +15011,11 @@ function _apptsMerged(node){
     list=list.concat([{id:'draft_'+a.role_key+'_'+a.member_id,member_id:a.member_id,
       member_name:a.member_name,role_key:a.role_key,role_name:a.role_name||'',draft:true}]);
   });
+  // T-267i167：同一成员在本节点已是（或草稿为）组长 → 隐藏其组员行
+  // （后端 _excl_same_node_appoint 已自动删除该组员任命，前端显示同步，避免"组长+组员"并存假象）
+  var _leaderIds=new Set(list.filter(function(a){return a.role_key==='group_leader';})
+    .map(function(a){return String(a.member_id);}));
+  list=list.filter(function(a){return !(a.role_key==='member'&&_leaderIds.has(String(a.member_id)));});
   return list;
 }
 /* 保存时批量落库（由 submitWgForm 调用） */
@@ -15083,13 +15092,11 @@ async function addOrgAppt(nodeId,roleKey,inp){
     }
   }
   if(!mid){toast('请输入成员姓名');return}
-  // T-0172 角色冲突：该成员已担任本组对侧岗位 → 拒绝提交（文案按方向给明确提示）
-  const clash=orgLeaderMemberClash(ORG_FLAT.find(x=>x.id===Number(nodeId)),roleKey,[mid]);
-  if(clash){
-    toast(roleKey==='group_leader'
-      ? '提交被拒绝：「'+clash.join('、')+'」已是本组组员，组长与组员不可兼任；请先移除其组员身份再任命组长'
-      : '提交被拒绝：「'+clash.join('、')+'」已是本组组长，组长与组员不可兼任；请先解除其组长身份，或从名单中去掉后再提交');
-    return;
+  // T-267i167：与后端 _excl_same_node_appoint 同口径（组长优先）——
+  //   · 已是本组组长再加组员 → **静默忽略**（不提示、不加入）
+  //   · 任命组长时该成员原是组员 → 放行（后端自动除名；_apptsMerged 同步隐藏其组员行）
+  if(roleKey==='member'&&orgLeaderMemberClash(ORG_FLAT.find(x=>x.id===Number(nodeId)),roleKey,[mid])){
+    inp.value='';inp.dataset.mid='';return;
   }
   /* T-267i136：不再即时提交 —— 写入草稿，点【保存修改】统一落库 */
   const _m=cands.filter(x=>x.id===Number(mid))[0]||{};
