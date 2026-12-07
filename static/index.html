@@ -11921,7 +11921,8 @@ function openTreePick(anchorEl, selected, onConfirm, opts){
   // 计数在打开时一次算好存 TREE_PICK.peopleCounts —— 面板生命周期内筛选条件不变；
   // 树内搜索/勾选只改显示与选中态，不重算。
   const countKind=(opts&&opts.countKind)||'';
-  TREE_PICK={panel, selected:[...(selected||[])].filter(okSel), onConfirm, expanded, mode, tree: treeSource, showSelectAll: !!opts.showSelectAll, clearable: !!opts.clearable, pickMode, personNames, showNoneOwner, noneOwner:false, keyword, keywordRaw:keyword, requireAccount, countKind};
+  TREE_PICK={panel, selected:[...(selected||[])].filter(okSel), onConfirm, expanded, mode, tree: treeSource, showSelectAll: !!opts.showSelectAll, clearable: !!opts.clearable, pickMode, personNames, showNoneOwner, noneOwner:false, keyword, keywordRaw:keyword, requireAccount, countKind,
+             single: !!opts.single};   // T-267i169：单选模式（person 模式只允许勾 1 人，再勾自动替换）
   TREE_PICK.peopleCounts = countKind==='owner' ? colOwnerCounts()
                          : countKind==='cc'    ? colCcCounts()
                          : null;
@@ -12242,6 +12243,12 @@ function tpPersonClick(name){
   if(!TREE_PICK)return;
   const key=ORG_PERSON_PREFIX+name;
   const i=TREE_PICK.selected.indexOf(key);
+  // T-267i169：单选模式（如「组长」）—— 勾新人即替换旧人；再点已勾的人 = 取消
+  if(TREE_PICK.single){
+    TREE_PICK.selected = (i>=0) ? [] : [key];
+    paintAll();
+    return;
+  }
   if(i>=0)TREE_PICK.selected.splice(i,1);else TREE_PICK.selected.push(key);
   // 重绘整棵树的勾选态：人员框 + 各级父节点的三态（全选/半选/未选）
   // 旧实现只改了这一个框，父节点状态不同步 —— 这正是「父节点选中/取消后状态异常」的根因。
@@ -12351,6 +12358,12 @@ function tpBoxClick(name,id){
     if(!node)return;
     const under=tpPersonUnder(node);
     if(!under.length)return;
+    // T-267i169：单选模式下点节点框 = 选该节点下第一个人员（替换原有选择）
+    if(TREE_PICK.single){
+      TREE_PICK.selected=[ORG_PERSON_PREFIX+under[0]];
+      paintAll();
+      return;
+    }
     const sel=under.filter(x=>TREE_PICK.selected.includes(ORG_PERSON_PREFIX+x)).length;
     const allOn=sel===under.length;
     under.forEach(x=>{
@@ -14973,17 +14986,23 @@ function renderOrgRoles(){
       <div style="display:flex;gap:6px;margin-top:5px;align-items:center">
         ${rCan?(function(){
           // #168 候选按部门+任职要求过滤（部门=节点所属部门；已任同岗位者剔除）
-          // T-0171 任命改「输入姓名」：联想候选仍取过滤后的 cands（部门+任职要求）
           // T-267i167c（用户 2026-12-07）：组员栏**继续用原来的树状多选组件**（openOrgMemberPick），
-          //   只把触发控件的外观换成与组长一致的输入框（只读、点击弹出带节点的树状多选面板）。
-          //   不改为联想输入、不并入编辑器逻辑。
+          //   只把触发控件的外观换成输入框（只读、点击弹出带节点的树状多选面板）。
+          // T-267i169（用户 2026-12-07）：组长栏改为**与组员完全一致的输入框外观**，
+          //   点击弹出同一树状面板但**限单选**（openOrgLeaderPick → openTreePick single）。
+          //   其余岗位仍用原输入框（回车加入 + 模糊联想）。
           const cands=orgApptCandidates(node,r.role_key);
-          if(r.role_key==='member'){
-            return `<input class="form-input" id="g_appt_inp_member" autocomplete="off" readonly
-              placeholder="${cands.length?'点击选择组员（可多选）':'无可任命的部门成员'}"
+          const isMem=(r.role_key==='member'), isLeader=(r.role_key==='group_leader');
+          if(isMem||isLeader){
+            const ph=cands.length?(isMem?'点击选择组员（可多选）':'点击选择组长（单选）'):'无可任命的部门成员';
+            const click=isMem?('openOrgMemberPick('+nid+',\'member\',this)')
+                             :('openOrgLeaderPick('+nid+',\'group_leader\',this)');
+            const tip=isMem?'点击打开架构树，勾选多个成员批量任命为组员'
+                           :'点击打开架构树，单选一名成员任命为组长（再选自动替换）';
+            return `<input class="form-input" id="g_appt_inp_${esc(r.role_key)}" autocomplete="off" readonly
+              placeholder="${ph}"
               style="flex:1;padding:4px 8px;font-size:12px;height:28px;cursor:pointer;background:#fff"
-              onclick="openOrgMemberPick(${nid},'member',this)"
-              title="点击打开架构树，勾选多个成员批量任命为组员">`;
+              onclick="${click}" title="${tip}">`;
           }
           return `<input class="form-input" id="g_appt_inp_${esc(r.role_key)}" autocomplete="off"
             placeholder="${cands.length?'输入姓名后回车加入（可模糊联想）':'无可任命的部门成员'}"
@@ -15143,6 +15162,44 @@ function openOrgMemberPick(nodeId,roleKey,anchor){
     addOrgApptMulti(nodeId,roleKey,ids,skip);
   }, {mode:'filter', pickMode:'person', width:360, height:460,
       tree:poolTree(names,'选择组员（可多选）'), keyword:'', clearable:true});
+}
+// 组长选择：T-267i169（用户 2026-12-07）—— 外观与组员完全一致的输入框触发，
+//   点击弹出同一个带节点的树状面板，但**限单选**（openTreePick single）；
+//   已有人选时再选别人 = 自动替换（旧人转待删除），与「唯一岗位」语义一致。
+function openOrgLeaderPick(nodeId,roleKey,anchor){
+  const node=ORG_FLAT.find(x=>x.id===Number(nodeId));
+  if(!node){toast('节点不存在');return}
+  const key='group_leader';
+  const appts=(typeof _apptsMerged==='function')?_apptsMerged(node):(node.appointments||[]);
+  const existing=appts.filter(function(a){return a.role_key===key;});
+  const memberNames={};        // 现任组员：组长/组员互斥（T-0172），不出现在组长候选里
+  appts.forEach(function(a){if(a.role_key==='member')memberNames[a.member_name]=1;});
+  const cands=orgApptCandidates(node,key).filter(function(m){return !memberNames[m.name];});
+  if(!cands.length){toast('该部门暂无可任命的组长（已按部门与任职要求过滤）');return;}
+  const names=cands.map(function(m){return m.name;});
+  const preselect=existing.map(function(a){return ORG_PERSON_PREFIX+a.member_name;});
+  openTreePick(anchor,preselect,function(persons){
+    const nm=(persons||[])[0];
+    if(!nm)return;                                  // 未选 → 不改
+    const m=cands.filter(function(x){return x.name===nm;})[0];
+    if(!m){toast('该成员不在候选范围内');return;}
+    if(existing.length===1&&existing[0].member_name===nm)return;   // 没变
+    /* 单选替换：旧组长先从草稿移除 / 记入待删除，再加入新组长 */
+    existing.forEach(function(a){
+      const sid=String(a.id);
+      const ai=WG_APPT_DRAFT.add.findIndex(function(x){
+        return String(x._key||('draft_'+x.role_key+'_'+x.member_id))===sid;});
+      if(ai>=0){WG_APPT_DRAFT.add.splice(ai,1);return;}
+      if(a.draft)return;
+      if(!WG_APPT_DRAFT.del.some(function(x){return String(x.id)===sid;}))
+        WG_APPT_DRAFT.del.push({id:a.id,member_name:a.member_name||''});
+    });
+    WG_APPT_DRAFT.add.push({node_id:Number(nodeId),role_key:key,
+      member_id:Number(m.id),member_name:m.name,role_name:'组长'});
+    renderOrgRoles();
+    toast('已设为组长，点【保存修改】后生效');
+  }, {mode:'filter', pickMode:'person', width:360, height:460, single:true,
+      tree:poolTree(names,'选择组长（单选）'), keyword:'', clearable:true});
 }
 // 组员批量：T-267i136 起改为**只入草稿**（不再即时提交），点【保存修改】统一落库
 function addOrgApptMulti(nodeId,roleKey,ids,skip){
