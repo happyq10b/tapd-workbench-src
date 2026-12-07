@@ -3400,12 +3400,18 @@ def _filter_cards_for_user(username, boards, columns, *, board_id=None, board_id
         _bowners = {r['board_id']: (r['owner'] or '').strip()
                     for r in dbq('SELECT board_id, owner FROM boards')}
         _cowners = {}
-        for r in dbq('SELECT board_id, column_id, owner FROM board_columns'):
+        _cparts_id = {}
+        _cparts_name = {}
+        for r in dbq('SELECT board_id, column_id, column_name, owner, participants FROM board_columns'):
             _cowners[(r['board_id'], r['column_id'])] = (r['owner'] or '').strip()
+            _cparts_id[(r['board_id'], r['column_id'])] = (r['participants'] or '').strip()
+            _cparts_name[(r['board_id'], r['column_name'] or '')] = (r['participants'] or '').strip()
         _leader_b = _leader_scope_boards(username)
         _me = {username, _account_member_name(username)} - {''}
         def _me_hit(s):
-            return any(x.strip() in _me for x in (s or '').split(';') if x.strip())
+            # 账号字段用逗号分隔（participants），姓名字段用分号（owner/cc）→ 两者都拆
+            return any(x.strip() in _me
+                       for x in (s or '').replace(',', ';').split(';') if x.strip())
         def _card_ident_hit(r):
             if _bowners.get(r['board_id']) == username:             # 上级看板负责人
                 return True
@@ -3413,6 +3419,12 @@ def _filter_cards_for_user(username, boards, columns, *, board_id=None, board_id
                 return True
             if _cowners.get((r['board_id'], r.get('column_id') or '')) == username:
                 return True                                         # 上级板块负责人
+            # T-267i191（用户 2026-12-07）：**上级板块参与人**可见该板块下**全部事项** ——
+            #   事项负责人/参与人不是事项可见的必要条件（板块参与 = 对该板块内全部事项可见）。
+            _cparts = (_cparts_id.get((r['board_id'], r.get('column_id') or ''))
+                       or _cparts_name.get((r['board_id'], r.get('column_name') or '')))
+            if _me_hit(_cparts):
+                return True
             return _me_hit(r.get('owner')) or _me_hit(r.get('cc'))  # 事项负责人 / 事项参与人
         # T-232（2026-11-25 用户需求）：综合看板**追加可见人**的事项级同步。
         # T-229 已授予看板壳 + 白名单板块（col_grant），但本层身份过滤会把这些
