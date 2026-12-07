@@ -1334,6 +1334,8 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .radio-item input{width:15px;height:15px;margin:0;accent-color:var(--primary);cursor:pointer}
 /* 只读字段（创建人）：锁定不可修改 */
 .form-input[readonly]{background:#f5f7fa;color:var(--text2);cursor:not-allowed}
+/* T-267i180：组员拉取置灰时的说明（周报集成标题右侧，小号灰字，不抢视觉） */
+.wk-asm-tip{font-size:11.5px;color:var(--text3);line-height:1.4;white-space:nowrap}
 /* T-267i179：周报「已提交/已审核/已归档」→ 编辑区只读（可滚动查看，不可改） */
 #wkRows.wk-ro input,#wkRows.wk-ro textarea,#wkRows.wk-ro select,
 #wkRows.wk-ro .wk-rowdel,#wkRows.wk-ro .wk-chipadd{pointer-events:none}
@@ -18743,7 +18745,11 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
       :('<button class="wk-btn" onclick="wkIntegrate()" title="按勾选执行：勾选【我】=拉取自己负责的板块下全部事项（覆盖本组）；勾选其他人员=集成其已审核周报（覆盖更新其集成行）">集成</button>'
         +'<button class="wk-btn" onclick="wkIntegrateAppend()" title="按勾选执行：勾选【我】=追加拉取自己负责的板块下全部事项；勾选其他人员=追加集成其周报（纯追加不覆盖）">追加</button>'
         +'<button class="wk-btn d" onclick="wkIntegrateClear()" title="按勾选执行：勾选【我】=剔除拉取数据；勾选其他人员=剔除其集成数据">剔除</button>');
-    h+='<div class="wk-sec" id="wkAsmSec"><div style="display:flex;align-items:center;gap:10px"><h4 style="margin:0">周报集成</h4><span style="flex:1"></span>'
+    /* T-267i180（用户 2026-12-07）：组员【拉取】为灰色时，在标题右侧补一句说明 ——
+       「本周无需要汇报的板块，如有其他事项，可手工增加。」（小号灰字，随标题同行） */
+    var _asmTip=(_isMember&&!info.pullable)
+      ?'<span class="wk-asm-tip">本周无需要汇报的板块，如有其他事项，可手工增加。</span>':'';
+    h+='<div class="wk-sec" id="wkAsmSec"><div style="display:flex;align-items:center;gap:10px"><h4 style="margin:0">周报集成</h4>'+_asmTip+'<span style="flex:1"></span>'
       +'<span style="display:flex;gap:8px;flex:none">'+_asmBtns+'</span></div>';
     h+='<div id="wkChildrenBrief"></div>';
     h+=wkFlowNote(info);           // T-250z3：上推解锁提示挪到卡片最底部
