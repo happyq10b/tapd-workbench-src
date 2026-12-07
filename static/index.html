@@ -14974,9 +14974,17 @@ function renderOrgRoles(){
         ${rCan?(function(){
           // #168 候选按部门+任职要求过滤（部门=节点所属部门；已任同岗位者剔除）
           // T-0171 任命改「输入姓名」：联想候选仍取过滤后的 cands（部门+任职要求）
-          // T-267i167（用户 2026-12-07）：组员也改为与组长一致的输入框（回车加入、可模糊联想），
-          //   多选 = 连续输入多次加入；原「选择成员（可多选）」按钮移除，功能不变。
+          // T-267i167c（用户 2026-12-07）：组员栏**继续用原来的树状多选组件**（openOrgMemberPick），
+          //   只把触发控件的外观换成与组长一致的输入框（只读、点击弹出带节点的树状多选面板）。
+          //   不改为联想输入、不并入编辑器逻辑。
           const cands=orgApptCandidates(node,r.role_key);
+          if(r.role_key==='member'){
+            return `<input class="form-input" id="g_appt_inp_member" autocomplete="off" readonly
+              placeholder="${cands.length?'点击选择组员（可多选）':'无可任命的部门成员'}"
+              style="flex:1;padding:4px 8px;font-size:12px;height:28px;cursor:pointer;background:#fff"
+              onclick="openOrgMemberPick(${nid},'member',this)"
+              title="点击打开架构树，勾选多个成员批量任命为组员">`;
+          }
           return `<input class="form-input" id="g_appt_inp_${esc(r.role_key)}" autocomplete="off"
             placeholder="${cands.length?'输入姓名后回车加入（可模糊联想）':'无可任命的部门成员'}"
             style="flex:1;padding:4px 8px;font-size:12px;height:28px"
