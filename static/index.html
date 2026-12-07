@@ -513,6 +513,11 @@ button{font-family:inherit}
 /* 左段卡片：标题行 + 搜索/筛选控件 */
 .toolbar-main{background:#fff;border:1px solid var(--border);border-radius:var(--radius);
   padding:10px 14px 8px;min-width:0;display:flex;flex-direction:column}
+/* T-267i194（用户 2026-12-07）：.toolbar-title-row 原是 flex:1 0 100%（行方向=占满宽度），
+   放进 column 容器后 100% 作用在**高度**上 → 标题行吃掉整卡高度、筛选行被挤出卡片。
+   这里改回按内容高度；筛选行同理不参与拉伸。 */
+.toolbar-main .toolbar-title-row{flex:0 0 auto;width:100%}
+.toolbar-main .toolbar-left{flex:0 0 auto}
 /* 右段卡片：4 个操作按钮（原在标题行末尾） */
 .toolbar-ops{background:#fff;border:1px solid var(--border);border-radius:var(--radius);
   padding:10px 14px;min-width:0;display:flex;align-items:flex-start;justify-content:flex-end;
@@ -2979,6 +2984,8 @@ function goLogin(){
         <button id="chkMineOwnerBtn" class="btn-clear btn-cat btn-cat-all" style="display:none" onclick="selectCategoryCards('owner')" title="一键勾选当前筛选结果中我负责的事项（再点一次取消该类勾选）">负责事项</button>
         <button id="chkMineCcBtn" class="btn-clear btn-cat btn-cat-all" style="display:none" onclick="selectCategoryCards('cc')" title="一键勾选当前筛选结果中我参与的事项（再点一次取消该类勾选）">参与事项</button>
       </span>
+      <!-- T-267i194：⋯ 操作按钮挪到标题行右端（原在筛选行末尾，压缩后会向下溢出卡片） -->
+      <span class="slot-ops" style="flex-shrink:0;width:auto;margin-left:8px"><button class="btn-default ops-btn" id="toolbarOpsBtn" onclick="event.stopPropagation();rowOpsShow(event,'toolbarOps')" title="新建板块 / 展开 / 折叠" style="padding:5px 12px;font-size:13px;border-radius:var(--radius-sm)">⋯</button></span>
     </div>
     <div class="toolbar-left">
       <!-- 搜索区（2026-11-10 #122）：输入框 + 搜索按钮拼为**一体化组件**
@@ -3105,8 +3112,7 @@ function goLogin(){
       <!-- 创建日期区间筛选已移除（T-0189）：该行右尾空间交由操作按钮与搜索框自适应
            #205y（2026-11-18）：#205u 的「↕️ 排序」下拉已移除（该行样式回滚到 #205u 之前），
            排序配置改由「排序设定」弹窗承担（见 dueFilterBtn 与 clearFilterBtn 之间的按钮）。 -->
-      <!-- 操作按钮（T-0189）：从筛选明细行移到筛选框行末尾 —— 新建板块/展开/折叠 -->
-      <span class="slot-ops" style="flex-shrink:0;width:auto;margin-left:auto"><button class="btn-default ops-btn" id="toolbarOpsBtn" onclick="event.stopPropagation();rowOpsShow(event,'toolbarOps')" title="新建板块 / 展开 / 折叠" style="padding:7px 16px;font-size:13px;border-radius:var(--radius-sm)">⋯</button></span>
+      <!-- T-267i194：⋯ 操作按钮已挪到标题行右端（原在筛选行末尾，压缩后会向下溢出卡片） -->
     </div>
     </div><!-- /toolbar-main -->
     <!-- T-267i193：右段（遗留段）—— 原标题行末尾的 4 个操作按钮，功能/顺序不变 -->
