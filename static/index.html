@@ -1074,8 +1074,12 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .row-ops-sub{display:none;position:absolute;left:100%;top:-5px;min-width:150px;background:#fff;
   border:1px solid var(--border);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.12);padding:4px;z-index:3001}
 .row-ops-item.has-sub:hover .row-ops-sub{display:block}
-/* 事项栏：到期筛选按钮与筛选控件等高（原为标题行按钮形态） */
-#cardFilterRow #dueFilterBtn{height:30px;font-size:12.5px;padding:0 12px;flex:none}
+/* T-267i196：两栏【清空】改红色描边（醒目且不与主操作抢视觉） */
+#clearColBtn,#clearCardBtn{background:#fff;color:#e5453d;border:1px solid #e5453d}
+#clearColBtn:hover,#clearCardBtn:hover{background:#fff2f0;color:#d63a32;border-color:#d63a32;
+  opacity:1;filter:none}
+/* 二级菜单向左展开（右侧空间不足时由 JS 加 .flip-sub） */
+.row-ops-menu.flip-sub .row-ops-sub{left:auto;right:100%}
 #cardPersonDrop .cf-opt,#cardCcDrop .cf-opt{cursor:pointer}
 .slot-sub{width:72px;flex-shrink:0;display:inline-block;text-align:center}
 /* 标题占剩余空间并可收缩；行尾各槽位宽度固定 → 字段列纵向对齐 */
@@ -3126,7 +3130,16 @@ function goLogin(){
           </span>
           <div class="cf-drop" id="cardCcDrop" hidden></div>
         </span>
-        <button id="dueFilterBtn" class="btn-clear" onclick="openDueCalModal()" title="按事项截止日期筛选：日历多选，热力展示各日到期事项数">到期筛选<span id="dueFilterBadge" hidden></span></button>
+        <!-- T-267i196（用户 2026-12-07）：到期筛选改为与【负责人】【参与人】同款的 combo 标签形态 -->
+        <span class="combo-filter" id="dueFilterWrap" title="按事项截止日期筛选（日历多选，热力展示各日到期事项数）">
+          <span class="cf-label">到期</span>
+          <span class="cf-field">
+            <input type="text" class="cf-input" id="dueFilterInput" autocomplete="off" readonly
+                   placeholder="" onclick="openDueCalModal()" onfocus="openDueCalModal()"
+                   aria-label="按事项截止日期筛选">
+            <span class="cf-count" id="dueFilterBadge" hidden></span>
+          </span>
+        </span>
       </div>
     </div>
   </div>
@@ -8763,6 +8776,8 @@ function dueCalApply(){
 }
 function syncDueBtn(){
   const badge=document.getElementById('dueFilterBadge');
+  const wrap=document.getElementById('dueFilterWrap');   // T-267i196：combo 形态的激活态
+  if(wrap)wrap.classList.toggle('active',DUE_SEL.size>0);
   if(!badge)return;
   if(DUE_SEL.size){badge.hidden=false;badge.textContent=String(DUE_SEL.size);}
   else badge.hidden=true;
@@ -12045,8 +12060,15 @@ function rowOpsShow(ev,id){
   }).join('');
   document.body.appendChild(m);
   const r=ev.currentTarget.getBoundingClientRect();
-  const mw=148,mh=items.length*32+8;
-  let left=Math.min(r.right-mw,window.innerWidth-mw-8);
+  /* T-267i196（用户 2026-12-07）：菜单整体左移并给二级子菜单预留空间，
+     避免子菜单被视口右缘截断（空间不足时子菜单改为向左展开 .flip-sub）。 */
+  const hasSub=items.some(it=>it.children&&it.children.length);
+  const mw=m.offsetWidth||168, mh=m.offsetHeight||(items.length*32+8);
+  const SUB_W=176;
+  let left=Math.min(r.right-mw-8, window.innerWidth-(hasSub?mw+SUB_W:mw)-16);
+  let flip=false;
+  if(left<8){left=8;flip=hasSub;}
+  if(flip)m.classList.add('flip-sub');
   let top=r.bottom+4;
   if(top+mh>window.innerHeight-8)top=r.top-mh-4;
   m.style.left=Math.max(8,left)+'px';
