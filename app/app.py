@@ -4005,7 +4005,9 @@ async def _update_column_locked(req: ColumnUpdate, username: str, request=None):
             raise HTTPException(400, '开始时间为必填项')
         if not _u_due:
             raise HTTPException(400, '截止时间为必填项')
-        _u_week = ';'.join([x.strip() for x in (req.week_no or '').split(';') if x.strip()]) \
+        # T-267i206b：周数统一走 _norm_weeks（兼容前端「、」分隔；只读输入框就是「、」连接）
+        #   原实现只按 ';' 拆 → 「第41周、第42周…」整串存进 week_no（C08 审计实测踩中）
+        _u_week = _norm_weeks(req.week_no) \
             or _weeks_between(_u_begin, _u_due)
         dbe('UPDATE board_columns SET col_key=?, column_name=?, year=?, created_at=?, nature=?, category=?, description=?, due_date=?, begin_date=?, week_no=? WHERE col_key=?',
             (new_key, name, year, created, nature, category,
