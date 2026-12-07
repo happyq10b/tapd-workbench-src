@@ -428,6 +428,14 @@ button{font-family:inherit}
    ⚠️ 宽度要求「不超过公告栏」：两者同属 .topbar-aside 这一列，
       宽度由该列宽（minmax(300px,420px)）决定 → 天然对齐，不会超出。 */
 .tb-stat-band{grid-column:auto;flex-shrink:0;width:100%}
+/* T-267i199b（用户 2026-12-07「调整不可以影响其他部分的布局」）：
+   统计卡**保持在右列原位**，不做 DOM 迁移（迁移会把公告卡撑高、板块栏拉矮）。
+   这里只用**绝对定位的指向标签**（不占布局）提示「这些数字 → 下方事项」，零布局影响。 */
+.topbar-aside .tb-stat-band{position:relative}
+.topbar-aside .tb-stat-band::after{
+  content:'↓ 事项';
+  position:absolute;right:2px;bottom:-12px;
+  font-size:10px;line-height:11px;color:var(--text3);pointer-events:none}
 .tb-stat-band .progress-overview{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:0}   /* #205r：5 卡等宽一行 */
 .tb-stat-band .progress-cards{display:contents}
 /* 兼容性收尾（2026-11-13 浏览器适配 P1-3）：删除旧的 1180/900/640 断点块 ——
