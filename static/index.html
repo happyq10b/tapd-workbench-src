@@ -15438,11 +15438,16 @@ function orgLeaderMemberClash(node,roleKey,memberIds){
   return conflict.length?conflict.map(a=>a.member_name):null;
 }
 /* T-267i171（用户 2026-12-07）：架构管理任命树 —— 按**归属架构节点**分组
-   （中心 / 部门），人员挂在各自任职节点下；只保留本岗位候选（其余节点与人员剪掉）；
-   无架构数据时退回扁平池。
+   （中心 / 部门）；只保留本岗位候选（其余节点与人员剪掉）；无架构数据时退回扁平池。
    T-267i172（用户 2026-12-07「不需要小组这个节点，因为这个就是配置小组用的」）：
    **小组 / 专项组节点不显示** —— 其成员上移到最近的上级（部门/中心）节点下，
-   避免「在配置某个小组时，树里又出现小组节点」的自我引用与视觉噪音。 */
+   避免「在配置某个小组时，树里又出现小组节点」的自我引用与视觉噪音。
+   T-267i203（用户 2026-12-07「kpl为什么挂在财务中心下面？」）：
+   挂载依据改为**归属部门**（team_members.departments），不再按「当前任职节点」——
+   原实现一个人有几个任职就在树里出现几次（kpl = 中心文书 + 部门文书 + 内控组组长
+   → 财务中心 1 次 + 管理部 2 次）；且中心级文书会把人挂到“财务中心”下，
+   与人员管理里的部门归属不一致。现在每人只出现一次、且落在自己的部门下；
+   无部门/部门失效的候选回退按任职节点挂载，仍无归属的挂到中心（避免候选消失）。 */
 function orgPersonPickTree(names,label){
   if(!ORG_TREE||!ORG_TREE.length)return poolTree(names,label);
   const want=new Set(names||[]);
@@ -15456,19 +15461,58 @@ function orgPersonPickTree(names,label){
       walk(n.children||[],keep);
     });
   })(ORG_TREE,0);
-  // ② 候选人员按「最近非小组祖先」挂载
-  const mounted={};
+  // ② 节点名 → {id,type}（用于按「归属部门」定位；中心/部门两层）
+  const byName={};
+  (function walk(ns){
+    (ns||[]).forEach(function(n){
+      if(n.node_type==='center'||n.node_type==='dept')byName[n.name]={id:n.id,type:n.node_type};
+      walk(n.children||[]);
+    });
+  })(ORG_TREE);
+  // ③ 人员挂载（每人一次）：优先「归属部门」，其次中心
+  const mounted={}, seen={};
+  function mount(nm,nid){
+    if(!nm||!nid||seen[nm])return;
+    const tgt=up[nid]||nid;
+    (mounted[tgt]=mounted[tgt]||[]).push({name:nm,node_id:tgt});
+    seen[nm]=1;
+  }
+  const byMember={};
+  (ORG_MEMBERS||[]).forEach(function(m){if(m&&m.name)byMember[m.name]=m;});
+  want.forEach(function(nm){
+    const m=byMember[nm];
+    if(!m)return;
+    const ds=(m.departments||[]).map(function(x){return String(x||'').trim();}).filter(Boolean);
+    let pick=null;
+    for(let i=0;i<ds.length;i++){                 // 「财务中心,管理部」→ 取部门，不取中心
+      const t=byName[ds[i]];
+      if(t&&t.type==='dept'){pick=t;break;}
+    }
+    if(!pick){
+      for(let i=0;i<ds.length;i++){const t=byName[ds[i]];if(t){pick=t;break;}}
+    }
+    if(pick)mount(nm,pick.id);
+  });
+  // ④ 部门缺失/失效的候选 → 回退按任职节点挂载（仍保证可选中）
   (function walk(ns){
     (ns||[]).forEach(function(n){
       (n.members||[]).forEach(function(m){
         if(m.node_id&&m.node_id!==n.id)return;      // members 含后代 → 只取直属
-        if(!want.has(m.name))return;
-        const tgt=up[n.id]||n.id;
-        (mounted[tgt]=mounted[tgt]||[]).push({name:m.name,node_id:tgt,role_name:m.role_name});
+        if(!want.has(m.name)||seen[m.name])return;
+        mount(m.name,n.id);
       });
       walk(n.children||[]);
     });
   })(ORG_TREE);
+  // ⑤ 无部门且无任职 → 挂到中心（否则候选会在树里“消失”）
+  const centerNode=(function find(ns){
+    for(let i=0;i<(ns||[]).length;i++){
+      if(ns[i].node_type==='center')return ns[i];
+      const r=find(ns[i].children);if(r)return r;
+    }
+    return null;
+  })(ORG_TREE);
+  if(centerNode)want.forEach(function(nm){if(!seen[nm])mount(nm,centerNode.id);});
   // ③ 只用非小组节点构树（空节点递归剪枝）
   function shape(ns){
     const out=[];
