@@ -3879,8 +3879,8 @@ function goLogin(){
     </div>
     <div class="modal-footer">
       <button class="btn-secondary" onclick="closeModal('profileModal')">取消</button>
-      <button class="btn-primary" onclick="saveProfile()">保存资料</button>
-      <button class="btn-primary" style="background:var(--warning,#d48806);border-color:var(--warning,#d48806)" onclick="submitChangePassword()">修改密码</button>
+      <!-- T-267i209（用户 2026-12-07）：保存资料 / 修改密码 合一 —— 填了密码就一并改密 -->
+      <button class="btn-primary" onclick="saveProfileAll()">保存</button>
     </div>
   </div>
 </div>
@@ -7086,7 +7086,8 @@ async function pickProfilePhoto(inp){
   renderProfilePhotoHint('正在裁切…');
 }
 // 保存基本信息 + 头像 + 个人照片 + 个人状态
-async function saveProfile(){
+async function saveProfile(opts){
+  opts=opts||{};                       // T-267i209：{silent:true} = 只保存不关窗/不提示（供合一保存复用）
   const st=document.getElementById('profileStatus');
   const status_text=st?(st.value||'').trim():'';
   // #152 基本信息收集 + 前端轻校验（与后端同口径，避免白跑）
@@ -7106,28 +7107,43 @@ async function saveProfile(){
     Object.assign(ME,basic);
     if(d.departments)ME.departments=d.departments;   // #165 部门回显同步
     renderMyProfile();
+    if(opts.silent)return true;
     renderProfileAvatarHint('已保存');
     renderProfilePhotoHint('已保存');
     // 保存后清掉状态后缀，回到基础上传说明
     setTimeout(()=>{ renderProfileAvatarHint(); renderProfilePhotoHint(); }, 1200);
     toast('个人资料已保存');
     closeModal('profileModal');
-  }catch(e){toast(e.message)}
+    return true;
+  }catch(e){toast(e.message);return false}
 }
-// 修改密码
-async function submitChangePassword(){
-  const o=document.getElementById('profileOldPwd').value;
-  const n=document.getElementById('profileNewPwd').value;
-  const n2=document.getElementById('profileNewPwd2').value;
-  if(!o){toast('请输入原密码');return}
-  if(!n){toast('请输入新密码');return}
-  if(n.length<6){toast('新密码至少 6 位');return}
-  if(n!==n2){toast('两次输入的新密码不一致');return}
+/* T-267i209（用户 2026-12-07）：个人界面**一个【保存】按钮** ——
+   没填密码 = 只存资料；填了密码 = 先存资料、再改密（改密成功需重新登录）。
+   密码三框任一有输入即视为要改密，先做完整性校验，避免“填一半被静默忽略”。 */
+async function saveProfileAll(){
+  const o=(document.getElementById('profileOldPwd')||{}).value||'';
+  const n=(document.getElementById('profileNewPwd')||{}).value||'';
+  const n2=(document.getElementById('profileNewPwd2')||{}).value||'';
+  const wantsPwd=!!(o||n||n2);
+  if(wantsPwd){
+    if(!o){toast('请输入原密码');return}
+    if(!n){toast('请输入新密码');return}
+    if(n.length<6){toast('新密码至少 6 位');return}
+    if(n!==n2){toast('两次输入的新密码不一致');return}
+  }
+  if(!await saveProfile({silent:true}))return;      // 资料保存失败 → 不改密
+  if(!wantsPwd){
+    renderProfileAvatarHint('已保存'); renderProfilePhotoHint('已保存');
+    setTimeout(()=>{ renderProfileAvatarHint(); renderProfilePhotoHint(); }, 1200);
+    toast('个人资料已保存');
+    closeModal('profileModal');
+    return;
+  }
   try{
     await api('/api/profile/password',{method:'POST',body:JSON.stringify({old_password:o,new_password:n})});
-    toast('密码已修改，请重新登录');
+    toast('资料已保存，密码已修改，请重新登录');
     closeModal('profileModal');
-    setTimeout(()=>{ logout(); }, 900);
+    setTimeout(()=>{ logout(); },900);
   }catch(e){toast(e.message)}
 }
 
@@ -18556,7 +18572,7 @@ async function bcAfterDelete(deletedIds){
 // 排除 = 编辑锁心跳/解锁（后台自动）、消息已读回执、登出、看板拖拽排序
 // （连续拖拽操作，非按钮）；守卫未激活时 api() 零开销。
 (function(){
-  var WRAPS=['saveProfile','submitChangePassword','saveAllTeamMembers','addTeamMember','removeTeamMember',
+  var WRAPS=['saveProfile','saveProfileAll','saveAllTeamMembers','addTeamMember','removeTeamMember',
     'saveBoardAll','createBoard','createCard','createSubCard','saveEdit','deleteCard','setCardStatus','toggleCardDone',
     'saveColumn','addSubtask','toggleSubtask','delSubtask','saveSubtaskTitle','addComment','submitCopy',
     'bulkDeleteChecked','purgeEmptyColumns','submitImport',
@@ -18871,7 +18887,8 @@ function wkLoadPage(){
     if(!WK.role&&info.ctx&&info.ctx.my_roles&&info.ctx.my_roles.length>1){
       var lo=null;
       info.ctx.my_roles.forEach(function(r){if(!lo||r.level<lo.level)lo=r;});
-      if(lo&&lo.level<info.ctx.level){WK.role=lo.role_key;wkLoadPage();return;}
+      /* T-267i210：同岗位多节点时用 pick（role@node）精确定位，避免锚到另一个组的同名岗位 */
+      if(lo&&lo.level<info.ctx.level){WK.role=lo.pick||lo.role_key;wkLoadPage();return;}
     }
     WK.info=info;
     /* T-267i92：并行取周级流程状态（发布/整合/归档）——流程条据此渲染三环节 */
@@ -18888,8 +18905,24 @@ function wkLoadPage(){
     body.innerHTML=wkFillHtml(info);   // T-265：删除【我的周报待办】板块
     /* T-267i46：年份/周数与流程条移入页面顶栏（截图标注位） */
     var ts=document.getElementById('wkTopSel');
-    if(ts)ts.innerHTML='<select id="wkYearSel" class="wk-week" onchange="wkYearChange()" title="年份筛选（切换年份，周数选项随年份变化）"></select>'
-      +'<select id="wkWeek" class="wk-week" onchange="wkReload()" title="周数筛选"></select>';
+    if(ts){
+      /* T-267i210（用户 2026-12-07「专项小组的架构未在周报中生效」）：
+         多角色 / 同岗位多节点（常规组 + 专项组）→ 顶栏给一个「视角」下拉，可切到专项组。 */
+      var _roles=(info.ctx&&info.ctx.my_roles)||[];
+      var _roleSel='';
+      if(_roles.length>1){
+        _roleSel='<select id="wkRoleSel" class="wk-week" onchange="wkRoleChange()" title="我的视角（角色 / 节点）">'
+          + _roles.map(function(r){
+              var v=r.pick||r.role_key;
+              return '<option value="'+esc(v)+'"'+(v===(WK.role||'')?' selected':'')+'>'
+                + esc((r.role_name||r.role_key)+(r.node_name?' · '+r.node_name:''))+'</option>';
+            }).join('')
+          + '</select>';
+      }
+      ts.innerHTML='<select id="wkYearSel" class="wk-week" onchange="wkYearChange()" title="年份筛选（切换年份，周数选项随年份变化）"></select>'
+        +'<select id="wkWeek" class="wk-week" onchange="wkReload()" title="周数筛选"></select>'
+        +_roleSel;
+    }
     var tf=document.getElementById('wkTopFlow');
     if(tf)tf.innerHTML=info.ctx?wkFlowBar(info):'';   // T-267i52：管理员无任命(ctx=null)时流程条留空，不炸
     if(pb){var ex0=document.getElementById('wkExtras');if(ex0)ex0.value=pb.extras||'';wkHistReset();}
@@ -19006,7 +19039,8 @@ function wkFlowBar(info){
              ['center_clerk','中心文书']];
   var myRk=info.ctx.role_key, rv=info.ctx.reviewer, rvRk=rv?rv.role_key:null;
   var mine={};   // T-250z2：多角色人员——链条上自己的全部环节可点击切换编辑视角（后续各角色编辑界面差异化）
-  (info.ctx.my_roles||[]).forEach(function(r){mine[r.role_key]=r;});
+  // T-267i210：同岗位多节点时取第一条（默认视角），节点切换走顶栏「视角」下拉
+  (info.ctx.my_roles||[]).forEach(function(r){if(!mine[r.role_key])mine[r.role_key]=r;});
   var idx=0,h='<div class="wx-steps">';
   CHAIN.forEach(function(p){
     idx++;
@@ -19015,7 +19049,7 @@ function wkFlowBar(info){
     else if(mine[rk]){
       cls+=' mine';label='我 · '+nm;
       if(rk===rvRk)cls+=' next';                      // 该环节同时是本岗位的审核人（如文书兼任上级链）
-      attr=' onclick="wkSetRole(\''+rk+'\')" title="切换到我的角色：'+nm+'（对应编辑界面）"';
+      attr=' onclick="wkSetRole(\''+esc(mine[rk].pick||rk)+'\')" title="切换到我的角色：'+nm+(mine[rk].node_name?(' · '+wkEsc(mine[rk].node_name)):'')+'（对应编辑界面）"';
     }
     else if(rk===rvRk){cls+=' next';label=wkEsc(rv.name||'')+'（'+nm+'）';}   // 仅下一级（审核人）显示姓名
     else{label=nm;}
@@ -20419,7 +20453,7 @@ function wkViewChild(acc){
   var el=document.getElementById('wkv_'+acc);
   if(el.innerHTML){el.innerHTML='';return}
   var ch=(WK.info&&WK.info.children||[]).find(function(c){return c.account===acc;});
-  api('/api/weekly/view?week='+encodeURIComponent(WK.week)+'&target='+encodeURIComponent(acc)+'&level='+(ch?ch.level:0)).then(function(r){   // T-267i41：按层级定位
+  api('/api/weekly/view?week='+encodeURIComponent(WK.week)+'&target='+encodeURIComponent(acc)+'&level='+(ch?ch.level:0)+'&node='+(ch?(ch.node_id||0):0)).then(function(r){   // T-267i41：按层级定位；T-267i210：+节点（专项组行）
     var ch=(WK.info&&WK.info.children||[]).find(function(c){return c.account===acc;});
     var mine=(ME.role==='admin')||(ch&&ch.is_chain);
     var iAmReviewer=mine&&r.report.status==='submitted';
@@ -20530,7 +20564,7 @@ function wkUnreview(acc){
   // T-250e：反审核 → 打回草稿，对方可修改后重新提交
   var ch=(WK.info&&WK.info.children||[]).find(function(c){return c.account===acc;});
   wxPrompt('反审核','反审核说明（可空，将随打回通知对方）：',function(cmt){
-    api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:WK.week,target:acc,action:'unreview',comment:cmt,role:WK.role||'',level:ch?ch.level:0})})   // T-267i41：精确定位被审核行层级
+    api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:WK.week,target:acc,action:'unreview',comment:cmt,role:WK.role||'',level:ch?ch.level:0,node:ch?(ch.node_id||0):0})})   // T-267i41：精确定位被审核行层级；T-267i210：+节点
       .then(function(){toast('已反审核并打回，对方可修改后重新提交');wkReload()})
       .catch(function(e){toast(e.message||'操作失败')});
   },{okText:'反审核'});
@@ -20540,7 +20574,7 @@ function wkReview(acc,action){
   var comment=c?c.value:'';
   if(action==='reject'&&!comment){toast('驳回必须填写意见');return}
   var ch=(WK.info&&WK.info.children||[]).find(function(c){return c.account===acc;});
-  api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:WK.week,target:acc,action:action,comment:comment,role:WK.role||'',level:ch?ch.level:0})})   // T-267i41：精确定位被审核行层级
+  api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:WK.week,target:acc,action:action,comment:comment,role:WK.role||'',level:ch?ch.level:0,node:ch?(ch.node_id||0):0})})   // T-267i41：精确定位被审核行层级；T-267i210：+节点
     .then(function(){toast(action==='approve'?'已通过':'已驳回');wkReload()}).catch(function(e){toast(e.message||'操作失败')});
 }
 /* ---------- 状态看板（T-250j2：改 HTML 构建器，单页整合由 wkLoadPage 注入） ---------- */
@@ -20624,20 +20658,25 @@ function wkEditBadgeRefresh(){
    ——在 wkLoadPage 首个响应里按 ctx.my_roles 的 level 选取最低岗位改锚重取；
    后端 _weekly_context 默认锚=最高层级（全局口径），不动它。 */
 /* T-250z2：点击链条上自己的环节切换当前编辑岗位（流程/审核人/下级随锚点变化） */
-function wkSetRole(rk){
+function wkSetRole(rk,selEl){
   if(WK.role===rk)return;
+  var revert=function(){if(selEl)selEl.value=WK.role||'';};   // T-267i210：取消时把「视角」下拉还原
   if(WK_VIEW==='his'){WK.role=rk;openWeeklyHist();return;}   // T-263：历史页链条点击=切换角色隔离视角
   if(_wkDirty()){
     wxConfirm('切换角色','当前撰写内容未保存，切换角色将丢弃，确定切换？',function(){
       WK.role=rk;
       _wkDiscard();                              // T-263：切换视角重建编辑区（草稿从历史回填）
       wkLoadPage();
-    },{danger:true,okText:'丢弃并切换'});
+    },{danger:true,okText:'丢弃并切换',onCancel:revert});
     return;
   }
   WK.role=rk;
   _wkDiscard();
   wkLoadPage();
+}
+function wkRoleChange(){
+  var sel=document.getElementById('wkRoleSel');
+  if(sel)wkSetRole(sel.value,sel);
 }
 /* ---------- 待办（T-250j2：单页整合——去填报/去审核改为页内锚点滚动） ---------- */
 // ---------- 周报历史独立界面（T-250k / T-263 改版）：本人（按角色隔离）+ 链上下级正式件，角色/周数/状态筛选 ----------
@@ -20902,7 +20941,7 @@ function hkChildView(gid,rid){
   var x=(WK_H.children||[]).find(function(c){return c.id===rid;});
   if(!x){el.innerHTML='';return}
   el.innerHTML='<div style="padding:8px">'+wxSkel(3)+'</div>';
-  api('/api/weekly/view?week='+encodeURIComponent(x.week)+'&target='+encodeURIComponent(x.username)+'&level='+(x.level||0)).then(function(r){   // T-267i41：按层级定位
+  api('/api/weekly/view?week='+encodeURIComponent(x.week)+'&target='+encodeURIComponent(x.username)+'&level='+(x.level||0)+'&node='+(x.node_id||0)).then(function(r){   // T-267i41：按层级定位；T-267i210：+节点
     var iAmRev=r.report.status==='submitted'&&!WK_H.archives[x.week];
     el.innerHTML='<div class="wk-view">'+_hkItemsTable(r.items,r.report,r.flows)
       +(r.report.extras?'<div style="margin-top:6px"><b>附加说明：</b>'+wkEsc(r.report.extras)+'</div>':'')
@@ -20979,7 +21018,7 @@ function hkReview(rid,action){
   var c=document.getElementById('hkc_'+rid);
   var comment=c?c.value:'';
   if(action==='reject'&&!comment){toast('打回必须填写意见');return}
-  api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:x.week,target:x.username,action:action,comment:comment,role:WK.role||'',level:x.level||0})})   // T-267i41：按层级定位
+  api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:x.week,target:x.username,action:action,comment:comment,role:WK.role||'',level:x.level||0,node:x.node_id||0})})   // T-267i41：按层级定位；T-267i210：+节点
     .then(function(){toast(action==='approve'?'已通过':'已打回');openWeeklyHist()}).catch(function(e){toast(e.message||'操作失败')});
 }
 /* T-263：历史页反审核（打回已审核的下级周报） */
@@ -20987,7 +21026,7 @@ function wkHistUnreview(rid){
   var x=(WK_H.children||[]).find(function(c){return c.id===rid;});
   if(!x)return;
   wxPrompt('反审核','反审核说明（可空，将随打回通知对方）：',function(cmt){
-    api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:x.week,target:x.username,action:'unreview',comment:cmt,role:WK.role||'',level:x.level||0})})   // T-267i41：按层级定位
+    api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:x.week,target:x.username,action:'unreview',comment:cmt,role:WK.role||'',level:x.level||0,node:x.node_id||0})})   // T-267i41：按层级定位；T-267i210：+节点
       .then(function(){toast('已反审核并打回');openWeeklyHist()})
       .catch(function(e){toast(e.message||'操作失败')});
   },{okText:'反审核'});
