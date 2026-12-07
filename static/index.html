@@ -4163,6 +4163,13 @@ function goLogin(){
   flex:0 1 auto;min-width:0}
 .combo-filter.active{border-color:var(--primary);background:#f2f7fc}
 .combo-filter:focus-within{border-color:var(--primary);box-shadow:var(--ring)}
+/* T-267i192（用户 2026-12-07）：整块可点 —— 原来只有右侧 input 响应，点左侧标签无反应；
+   这里给出统一的手型与悬停描边，让「整块都能点」在视觉上成立（不改布局）。 */
+.toolbar-left .combo-filter{cursor:pointer}
+.toolbar-left .combo-filter:hover{border-color:#9cc4ee}
+.toolbar-left .combo-filter .cf-label{user-select:none}
+/* 悬停时标签同步转主色：强化「整块可点」的感知（不新增图标/不改布局） */
+.toolbar-left .combo-filter:hover .cf-label{color:var(--primary)}
 .cf-label{font-size:12.5px;color:var(--text2);white-space:nowrap;padding-top:4px;flex-shrink:0}
 .combo-filter.active .cf-label{color:var(--primary)}
 /* 输入区：窄一点（人员/周数两个控件都要给同行其它控件让位），
@@ -10331,6 +10338,19 @@ function parentCardPool(p){
 }
 // 选人池提交守卫（2026-11-17「确保所选人员必须包含在集合内」）：返回违规名单（空=通过）。
 // 编辑态放行卡片**原有**人员（存量指派不受新池限制，可原样保存）；新增选择必须 ⊆ 池。
+/* T-267i192（用户 2026-12-07）：筛选控件「整块可点」事件委托。
+   原来只有右侧 input 响应点击，点左侧「状态/性质/类别/负责人/参与人/年份/周数」标签
+   没有任何反应（用户以为坏了）→ 在容器上统一转发为 input.click()，
+   各控件自己的 onclick/onfocus 逻辑保持不变；下拉面板/chips/计数徽标除外（它们各有交互）。 */
+document.addEventListener('click', function(e){
+  var t=e.target;
+  var wrap=(t&&t.closest)?t.closest('.combo-filter'):null;
+  if(!wrap)return;
+  if(t.closest('.cf-drop')||t.closest('.cf-chips')||t.closest('.cf-count'))return;
+  var inp=wrap.querySelector('.cf-input');
+  if(inp&&t!==inp)inp.click();
+});
+
 function poolViolation(finalNames,pool,origNames){
   const _pool=pool||[];
   const _orig=new Set(origNames||[]);
