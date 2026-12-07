@@ -11125,6 +11125,27 @@ function metaClampTitles(id){
   if(!m)return;
   WXC.fit(m);
 }
+/* T-267i181（用户 2026-12-07）：周数连续时压缩显示为「2026年第3周-2026年第53周」。
+   ⚠️ 仅显示约束：data-wxc-items / 数据库字段仍是全量周数，筛选逻辑不受影响。
+   规则：全部为「YYYY年第N周」格式、且按年份+周次严格递增 1（不跨年）时给区间，
+   其他情况（不连续 / 跨年 / 格式异常 / 只有 1 个）返回 ''（保持原样逐条显示）。 */
+function _wkRangeSummary(list){
+  var arr=(list||[]).filter(Boolean);
+  if(arr.length<2)return '';
+  var parsed=[];
+  for(var i=0;i<arr.length;i++){
+    var m=String(arr[i]).match(/^(\d{4})年第(\d{1,2})周$/);
+    if(!m)return '';
+    parsed.push({y:Number(m[1]),w:Number(m[2])});
+  }
+  parsed.sort(function(a,b){return (a.y*100+a.w)-(b.y*100+b.w)});
+  if(parsed[0].y!==parsed[parsed.length-1].y)return '';      // 跨年不压缩（ISO 周数边界复杂）
+  for(var j=1;j<parsed.length;j++){
+    if(parsed[j].w!==parsed[j-1].w+1)return '';              // 有缺口 → 不压缩
+  }
+  var a=parsed[0], b=parsed[parsed.length-1];
+  return a.y+'年第'+a.w+'周-'+b.y+'年第'+b.w+'周';
+}
 function toggleMetaNames(el){
   if(!el)return;
   if(el.hasAttribute('data-wxc-items'))WXC.toggle(el);
@@ -12691,13 +12712,16 @@ async function openDetail(id){
   //   ② 创建人 / 负责人 / 参与人（cc 分号拆人名；无 → 「-」）
   //   ③ 创建时间 / 开始时间（begin 空回退 created，存量口径）/ 截止时间 / 完成时间
   const _dCc=String(c.cc||'').split(';').map(x=>x.trim()).filter(Boolean);
+  /* T-267i181：连续周数 → 区间摘要（仅显示层；字段仍全量） */
+  const _wkList=String(c.week_no||'').split(';').filter(Boolean);
+  const _wkSum=_wkRangeSummary(_wkList);
   document.getElementById('d_meta').innerHTML=
     // T-216-bis 终稿（用户口径）：第一行 flex —— 「看板/板块/周数：」前缀固定不缩，
     // 周数值占剩余空间：超宽 → 「…」折叠（不换到下一行）；点击展开 → 允许换行显示全部。
     // ⚠️ display:inline-flex（flex 块级化会让 <br> 多出一行空行——实测踩坑）
     `<span style="display:inline-flex;min-width:0;max-width:100%">`
       +`<span style="white-space:nowrap;flex-shrink:0">看板：<b>${esc(c.board_name)}</b>　${scopeLabel}：<b>${scopeVal}</b>　周数：</span>`
-      +`<span class="wxc" style="flex:0 1 auto;min-width:0" data-wxc-items="${esc(String(c.week_no||'').split(';').join(WXC.SEP))}" onclick="toggleMetaNames(this)">${esc(String(c.week_no||'').split(';').join('、')||'—')}</span>`
+      +`<span class="wxc" style="flex:0 1 auto;min-width:0" data-wxc-items="${esc(String(c.week_no||'').split(';').filter(Boolean).join(WXC.SEP))}"${_wkSum?` data-wxc-summary="${esc(_wkSum)}"`:''} onclick="toggleMetaNames(this)">${esc(_wkSum||String(c.week_no||'').split(';').filter(Boolean).join('、')||'—')}</span>`
     +`</span><br>`+
     // T-216-c（用户口径）：参与人与周数同策略 —— 前缀（创建人/负责人）固定，
     // 参与人值占剩余空间折叠/点击展开
@@ -15521,6 +15545,10 @@ var WXC = (function () {
       if (items.length > 1) el.appendChild(moreEl(el, '收起'));
       return;
     }
+    /* T-267i181：摘要态（如「2026年第3周-2026年第53周」）—— 收起时只显示摘要，
+       展开时回到全量清单（data-wxc-items 始终是全量，仅显示层压缩） */
+    var sum = el.getAttribute('data-wxc-summary') || '';
+    if (sum) { el.textContent = prefix + sum; return; }
     if (el.scrollWidth <= el.clientWidth + 1) return;
     var cs = getComputedStyle(el);
     var avail = el.clientWidth - 24;
