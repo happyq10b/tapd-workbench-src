@@ -12932,6 +12932,27 @@ def _wk_special_node_ids() -> set:
             dbq("SELECT id FROM org_nodes WHERE node_type='special' AND IFNULL(deleted,0)=0")}
 
 
+def _wk_special_leader_covers(leader: str, member: str) -> bool:
+    """T-267i212（用户 2026-12-08「为什么不是审核人」）：leader 是否是 member 所在
+    **专项小组**的组长。
+
+    背景：跨组兼职的组员只提交一份周报（通常挂在常规组），但专项组长在合并列表里
+    也能看到他，点【审核】却因审核边是常规组组长而 403。这里给专项组长**协同审核**
+    资格（组员层 level=1 才生效），避免「显示了已提交却看不了」的矛盾。
+    """
+    rows = dbq("""SELECT 1 AS hit
+                   FROM org_appointments a1
+                   JOIN org_appointments a2 ON a2.node_id=a1.node_id
+                   JOIN org_nodes n ON n.id=a1.node_id
+                   JOIN team_members m1 ON m1.id=a1.member_id
+                   JOIN team_members m2 ON m2.id=a2.member_id
+                   WHERE m1.account=? AND a1.role_key='group_leader'
+                     AND m2.account=? AND a2.role_key='member'
+                     AND n.node_type='special' AND IFNULL(n.deleted,0)=0
+                   LIMIT 1""", (leader, member))
+    return bool(rows)
+
+
 def _wk_pick_level_row(rows, node_id=0):
     """从「同人同周同层级」的多行里挑出当前视角对应的一行。
 
@@ -13629,7 +13650,10 @@ def weekly_view(week: str = '', target: str = '', level: int = 0, node: int = 0,
     if not is_admin(username) and target != username:
         # T-267i41：审核边按**被查看行自身**的岗位/层级计算（多角色者不再用全局最高岗串用）
         edge = _wk_reviewer_edge(rep['role_key'], rep['node_id'])
-        if not edge or edge['account'] != username:
+        # T-267i212：专项组长对**本组成员**的组员层周报有协同查看/审核资格
+        #   （跨组兼职者只在常规组提交，专项组长的审核边不是他 → 原会 403）
+        if (not edge or edge['account'] != username) and not (
+                rep['level'] == 1 and _wk_special_leader_covers(username, target)):
             raise HTTPException(403, '您不是该成员的周报审核人，无权查看')
     items = [dict(r) for r in dbq('SELECT seq, category, board, item, progress, src_card, src_name, src_grp FROM weekly_report_items'
                                   ' WHERE report_id=? ORDER BY seq', (rep['id'],))]
@@ -13649,7 +13673,8 @@ def weekly_review(req: WeeklyReviewReq, username: str = Depends(require_auth), r
         # T-267i41：审核边按**被审核行自身**的岗位/层级计算（多角色者不再按全局最高岗串用）；
         # 文书视角审核自己组长层提交=合法第三人场景，不做视角角色相等校验（跨层审核是本需求的应有之义）
         edge = _wk_reviewer_edge(rep['role_key'], rep['node_id'])
-        if not edge or edge['account'] != username:
+        if (not edge or edge['account'] != username) and not (
+                rep['level'] == 1 and _wk_special_leader_covers(username, req.target)):
             raise HTTPException(403, '您不是该成员的周报审核人')
     action = req.action if req.action in ('approve', 'reject', 'unreview') else None
     if not action:
