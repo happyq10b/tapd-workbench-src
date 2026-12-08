@@ -19350,7 +19350,7 @@ function wkRowsHtml(){
   var _rk=(WK.info&&WK.info.ctx)?WK.info.ctx.role_key:'';
   var _showBoard=(_rk==='member'||_rk==='group_leader');
   /* T-267i228（用户 2026-12-08）：【去向】列**仅组员界面**有（末列）——展示该行提交后
-     流转到的下一处理人（事项所属看板 → 绑定小组 → 组长；多链接=多个组长）。
+     流转到的下一处理人（首个事项链接 → 看板 → 绑定小组 → 组长；不同行可能不同组长）。
      组长及以上（含组长的「查看内容」）一律不出现该列。 */
   var _showDest=(_rk==='member');
   var cats={};
@@ -19732,18 +19732,15 @@ function _wkBoardsOf(r){
   return out;
 }
 /* T-267i228：组员【去向】列 —— 该行提交后流转到的下一处理人（小组组长）。
-   取值优先级：① 事项链接卡片的去向（拉取行 / 链接候选随卡片索引下发，链接变更后实时更新）；
+   与提交分流同源：只看**首个**事项链接（`_wk_row_target_node` 口径），多链接不合并姓名。
+   取值优先级：① 首个链接卡片的去向（拉取行 / 链接候选随卡片索引下发，链接变更后实时更新）；
               ② 行上的后端快照 dest（卡片不可见等兜底）；
               ③ 无链接（手工新增行）→ 提交时回退当前节点 → 当前节点的审核人。 */
 function _wkRowDest(r){
-  var out=[];
   var ids=String(r&&r.src_card||'').split(';').filter(Boolean);
-  ids.forEach(function(id){
-    var c=WK._cardIdx&&WK._cardIdx[id];
-    var d=(c&&c.dest)||'';
-    if(d&&out.indexOf(d)<0)out.push(d);
-  });
-  if(out.length)return out;
+  var c=ids.length?(WK._cardIdx&&WK._cardIdx[ids[0]]):null;
+  var d=(c&&c.dest)||'';
+  if(d)return [d];
   if(ids.length)return String((r&&r.dest)||'').split('、').filter(Boolean);
   var rv=WK.info&&WK.info.ctx&&WK.info.ctx.reviewer;
   return (rv&&rv.name)?[rv.name]:[];

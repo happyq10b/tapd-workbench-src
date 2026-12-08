@@ -14288,10 +14288,11 @@ def _wk_dest_by_board(board_ids, username):
 def _wk_items_with_dest(items, username, fallback_node=0):
     """给组员周报行补 **dest**（去向）—— T-267i228（用户 2026-12-08）。
 
-    去向 = 该行提交后流转到的下一处理人（小组组长），口径与提交分流同源：
-      行 → 事项链接(src_card) → 事项所属看板 → 看板绑定小组 → 该组组长。
-    · 合并行 / 多链接 → 逐个反查，姓名去重后「、」拼接（不同看板可能对应不同组长）；
-    · 无链接（手工新增行）→ 回退提交节点 fallback_node 的审核人（即本人所在组组长）。
+    去向 = 该行提交后流转到的下一处理人（小组组长），口径与提交分流**完全同源**
+    （`_wk_row_target_node` 只认**首个**事项链接）：
+      行 → 首个 src_card → 事项所属看板 → 看板绑定小组 → 该组组长。
+    · 首个链接取不到看板 / 看板未绑定小组 → 回退提交节点 fallback_node 的审核人
+      （与提交时 `or fallback` 一致，保证列上显示的就是真正会收到它的人）。
     """
     items = items or []
     ids = set()
@@ -14310,13 +14311,10 @@ def _wk_items_with_dest(items, username, fallback_node=0):
         e = _wk_reviewer_edge('member', int(fallback_node))
         fb = ((e or {}).get('name') or '').strip()
     for it in items:
-        names = []
-        for cid in str(it.get('src_card') or '').replace('；', ';').split(';'):
-            cid = cid.strip()
-            nm = dest_map.get(board_of.get(cid) or '', '') if cid else ''
-            if nm and nm not in names:
-                names.append(nm)
-        it['dest'] = '、'.join(names) if names else fb
+        first = next((c.strip() for c in
+                      str(it.get('src_card') or '').replace('；', ';').split(';') if c.strip()), '')
+        nm = dest_map.get(board_of.get(first) or '', '') if first else ''
+        it['dest'] = nm or fb
     return items
 
 
