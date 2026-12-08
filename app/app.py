@@ -12749,6 +12749,54 @@ def _weekly_owned_columns(username, nm: str = ''):
     return out
 
 
+def _wk_pull_card_rows(username, week, role_key=''):
+    """**拉取命中的事项行**（周报拉取与「拉取按钮可用性」共用同一口径）。
+
+    T-267i220（用户 2026-12-08「hfc 的 44 周组员拉取，没拉到工作事项2」）：
+      在「本人负责的板块下的全部事项」之外，**并入本人负责的事项** ——
+      事项挂在别人负责的板块下时不再漏拉（例：统筹事项/案例 板块负责人=苏春景，
+      事项「工作事项2」负责人=贺凡成、周数 44/45 → 贺凡成组员阶段必须能拉到）。
+      · 仅**组员阶段**并入：组长阶段按「自己负责的看板」聚合，避免与组员阶段重复；
+      · 仍排除「本人是看板负责人」的看板（T-267i214 两阶段不重复拉取）；
+      · 封存看板不拉；参与人仍不进周报；只取主事项（parent_id 为空）。
+    返回 (mine_cols, rows)。
+    """
+    nm = _wk_member_name(username)
+    cols = _wk_pull_scope_columns(username, role_key)
+    conds, args = [], ['%' + week + '%']
+    for c in cols:
+        conds.append('(cd.board_id=? AND cd.column_id=?)')
+        args += [c['board_id'], c['column_id']]
+    out = {}
+    if conds:
+        for r in dbq(f'''SELECT cd.card_id AS card_id, cd.card_name AS item,
+                              cd.board_id AS board_id, cd.column_id AS column_id
+                       FROM cards cd
+                       WHERE cd.deleted=0 AND IFNULL(cd.parent_id,'')='' AND cd.week_no LIKE ?
+                         AND ({" OR ".join(conds)})''', tuple(args)):
+            out[r['card_id']] = dict(r)
+    if (role_key or '').strip() == 'member':
+        own_bids = _wk_owned_board_ids(username)
+        # 事项负责人可能是**多人**（`;`/`、`/`,` 分隔）→ SQL 取当周候选后在 Python 侧拆分比对，
+        #   避免 LIKE 子串误命中（如「王伟」命中「王伟娜」）
+        for r in dbq('''SELECT cd.card_id AS card_id, cd.card_name AS item,
+                              cd.board_id AS board_id, cd.column_id AS column_id,
+                              cd.owner AS owner
+                       FROM cards cd JOIN boards b ON b.board_id=cd.board_id
+                       WHERE cd.deleted=0 AND IFNULL(cd.parent_id,'')='' AND cd.week_no LIKE ?
+                         AND IFNULL(b.archived,0)=0 AND LENGTH(IFNULL(cd.owner,''))>0''',
+                     ('%' + week + '%',)):
+            if r['board_id'] in own_bids:
+                continue
+            _owners = {x.strip() for x in
+                       (r['owner'] or '').replace('；', ';').replace('，', ',')
+                       .replace('、', ',').replace(';', ',').split(',') if x.strip()}
+            if username not in _owners and nm not in _owners:
+                continue
+            out.setdefault(r['card_id'], dict(r))
+    return cols, list(out.values())
+
+
 def _wk_pull_state(username, week, role_key=''):
     """当前用户在当前周是否有可拉取事项 → (pullable, reason)。
 
@@ -12757,16 +12805,9 @@ def _wk_pull_state(username, week, role_key=''):
     'no_cards'（板块当周无事项）/''（可拉取）。
     与 /api/weekly/pull 的取数口径完全一致（同一 _weekly_owned_columns + 同一周过滤）。
     """
-    cols = _wk_pull_scope_columns(username, role_key)
-    if not cols:
+    cols, rows = _wk_pull_card_rows(username, week, role_key)
+    if not cols and not rows:
         return False, 'no_column'
-    conds, args = [], ['%' + week + '%']
-    for c in cols:
-        conds.append('(cd.board_id=? AND cd.column_id=?)')
-        args += [c['board_id'], c['column_id']]
-    rows = dbq(f'''SELECT 1 AS hit FROM cards cd
-                   WHERE cd.deleted=0 AND IFNULL(cd.parent_id,'')='' AND cd.week_no LIKE ?
-                     AND ({' OR '.join(conds)}) LIMIT 1''', tuple(args))
     return (True, '') if rows else (False, 'no_cards')
 
 
@@ -13366,7 +13407,8 @@ def weekly_info(week: str = '', role: str = '', username: str = Depends(require_
 @app.get('/api/weekly/pull')
 def weekly_pull(week: str = '', scope: str = '', role: str = '',
                 username: str = Depends(require_auth)):
-    """组员按周拉取**本人负责的板块**下全部事项 → **快照副本**（与 cards 零关联，不回写）。
+    """组员按周拉取**本人负责的板块**下全部事项 ∪ **本人负责的事项** → **快照副本**
+    （与 cards 零关联，不回写）。
 
     T-267i154（2026-12-04 用户口径，取代 T-260 的事项负责人口径）：
       · 板块负责人口径：board_columns.owner 含本人（账号/姓名双口径都能命中）；
@@ -13376,6 +13418,8 @@ def weekly_pull(week: str = '', scope: str = '', role: str = '',
       · 板块负责人须与看板负责人属于同一小组 —— 与 create/update 板块共用
         _column_owner_group_error 判定（存量跨组配置视为无效，不参与拉取）。
       · 参与人（cc）仍不进周报；封存看板不拉取。
+      · T-267i220：组员阶段并入**本人负责的事项**（跨板块/跨看板），
+        板块负责人没覆盖到的个人事项不再漏拉。
     scope：'board' = 追加拉取（按已保存 src_card 去重）；其他 = 覆盖拉取。
     """
     week = _wk_norm_week(week or _wk_default_week())
@@ -13386,9 +13430,9 @@ def weekly_pull(week: str = '', scope: str = '', role: str = '',
     # T-267i214：拉取范围**按角色**（组员排除自己是看板负责人的看板；组长只拉自己负责的看板）
     _ctx = _weekly_context(username, role)
     _rk = _ctx['role_key'] if _ctx else ''
-    # ① 本人负责的板块（owner 含本人账号或姓名；同组校验在公共函数内）
-    mine_cols = _wk_pull_scope_columns(username, _rk)
-    if not mine_cols:
+    # ① 本人负责的板块 ∪ 本人负责的事项（T-267i220：跨板块事项不再漏拉）
+    mine_cols, rows = _wk_pull_card_rows(username, week, _rk)
+    if not mine_cols and not rows:
         # T-267i214：按角色的空结果说明（组员/组长范围不同，避免误导）
         if _rk == 'group_leader':
             _note = '您不是任何**看板**负责人，组长阶段没有可拉取的事项（组员阶段的板块请切到组员视角）'
@@ -13400,17 +13444,18 @@ def weekly_pull(week: str = '', scope: str = '', role: str = '',
         return {'week': week, 'rows': [], 'snapshot': True, 'is_column_owner': False,
                 'reason': 'leader_no_board' if _rk == 'group_leader' else 'no_column',
                 'note': _note}
-    # ② 命中板块下的全部事项（不按事项负责人过滤）
-    conds, args = [], ['%' + week + '%']
-    for c in mine_cols:
-        conds.append('(cd.board_id=? AND cd.column_id=?)')
-        args += [c['board_id'], c['column_id']]
-    rows = dbq(f'''SELECT cd.card_id AS card_id, cd.card_name AS item, cd.board_id AS board_id,
-                          cd.column_id AS column_id
-                   FROM cards cd
-                   WHERE cd.deleted=0 AND IFNULL(cd.parent_id,'')='' AND cd.week_no LIKE ?
-                     AND ({' OR '.join(conds)})''', tuple(args))
+    # ② 事项行已由 _wk_pull_card_rows 取回（板块全部事项 + 本人负责的事项）
     colinfo = {(c['board_id'], c['column_id']): c for c in mine_cols}
+    # 本人负责的事项可能挂在**别人负责的板块**下 → 补查板块元信息（分类/板块名/看板名）
+    for _pair in {(r['board_id'], r['column_id']) for r in rows} - set(colinfo):
+        _c = dbq('''SELECT bc.board_id AS board_id, bc.column_id AS column_id,
+                           bc.column_name AS column_name, bc.owner AS col_owner,
+                           bc.category AS category, b.board_name AS board_name,
+                           b.archived AS archived
+                    FROM board_columns bc JOIN boards b ON b.board_id=bc.board_id
+                    WHERE bc.board_id=? AND bc.column_id=?''', _pair)
+        if _c:
+            colinfo[_pair] = dict(_c[0])
     out, seen = [], set()
     for r in rows:
         if r['card_id'] in seen:
@@ -13445,7 +13490,7 @@ def weekly_pull(week: str = '', scope: str = '', role: str = '',
             _skipped = _before - len(out)
     out.sort(key=lambda x: (x['category'], x['board'], x['item']))
     return {'week': week, 'rows': out, 'snapshot': True, 'is_column_owner': True,
-            'note': '按您负责的板块拉取板块下全部事项（不按事项负责人过滤）；'
+            'note': '按您负责的板块拉取板块下全部事项，并并入您负责的事项（含他人板块下的）；'
                     '快照副本的修改不会同步回事项工作台'}
 
 
