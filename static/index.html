@@ -1632,7 +1632,7 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 /* T-267i17：历史列表行栅格对齐——固定列轨（标题/状态/时间/备注/操作），徽标列定宽居中，
    备注与右侧操作按钮之间留距；本人行与下级行各一套列轨 */
 /* T-267i59：两组行统一栅格模板——下级提交与我的提交同列对齐（own 行角色列放占位 span） */
-.wk-child.wk-hrow{display:grid;grid-template-columns:112px 64px 78px 90px 142px minmax(220px,1fr) minmax(0,max-content) minmax(0,max-content);gap:12px;align-items:center}   /* T-267i231：补第 2 列（小组标签）——T-267i227 给组员行加了 .wk-node-tag 后多出一个栅格子项，操作列被挤到第二行（查看内容按钮跑到行首）；现固定 8 列，所有行（有无标签）都渲染占位标签以保持列对齐 */   /* T-267i82：备注/意见列为弹性区（时间列右侧→按钮左侧整块，默认占满）；按钮区可收缩并折行，必要时该区被压缩（下限220px） */   /* T-267i18/i67/i70：标题列缩到贴合最长标题；职位列78px容五字徽标，与【我】行同口径 */
+.wk-child.wk-hrow{display:grid;grid-template-columns:112px 64px 78px 78px 90px 142px minmax(0,1fr) minmax(0,max-content);gap:12px;align-items:center}   /* T-267i233：修正 T-267i227 插入小组标签后整行**列宽错位**（角色/状态/节点/时间依次右移一列 → 中间空档过大）；现按原设计补回：标题112 标签64 角色78(容五字徽标) 状态78 节点90 时间142 备注1fr 操作max */   /* T-267i82：备注/意见列为弹性区（时间列右侧→按钮左侧整块，默认占满，余量全部给备注/驳回意见）；按钮区可收缩并折行 */   /* T-267i18/i67/i70：标题列缩到贴合最长标题，余量归备注列 */
 .wk-child.wk-hrow>.hk-c{margin-left:12px}   /* T-267i70：下级行职位与状态徽标间距同步放宽 */
 .wk-hrow .hk-t{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wk-hrow .hk-c{display:inline-flex;justify-content:center}
