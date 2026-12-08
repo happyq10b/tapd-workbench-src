@@ -12932,6 +12932,18 @@ def _wk_special_node_ids() -> set:
             dbq("SELECT id FROM org_nodes WHERE node_type='special' AND IFNULL(deleted,0)=0")}
 
 
+def _wk_owned_board_ids(username: str) -> set:
+    """本人作为**看板负责人**的看板 id 集合（账号逗号/分号分隔均可命中）。"""
+    out = set()
+    for b in dbq('SELECT board_id, owner FROM boards'):
+        owners = {x.strip() for x in
+                  (b['owner'] or '').replace('，', ',').replace('；', ';').replace(';', ',').split(',')
+                  if x.strip()}
+        if username in owners:
+            out.add(b['board_id'])
+    return out
+
+
 def _wk_special_leader_covers(leader: str, member: str) -> bool:
     """T-267i212（用户 2026-12-08「为什么不是审核人」）：leader 是否是 member 所在
     **专项小组**的组长。
@@ -13422,6 +13434,12 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', username
         raise HTTPException(403, '您暂未列入周报链（无架构任命），无法集成下级周报')
     if ctx['level'] < 2:
         raise HTTPException(403, '集成下级周报仅组长及以上层级可用')
+    # T-267i213（用户 2026-12-08）：**组长集成锚定「看板负责人」** ——
+    #   只集成「本人是看板负责人」的看板下的行；组内他人负责的看板（例如 经营分析工作
+    #   负责人=kpl）不进入该组长的集成范围。部门长/文书及以上按部门子树范围集成，不做该过滤。
+    _board_scope = None
+    if ctx['role_key'] == 'group_leader':
+        _board_scope = _wk_owned_board_ids(username)
     children = _wk_children(username, ctx, week)
     chain = [c for c in children if c['is_chain']]
     done = [c for c in chain if c['status'] in ('reviewed', 'archived')]
@@ -13438,6 +13456,13 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', username
         n = 0
         for r in dbq('SELECT category, board, item, progress, src_card, src_name FROM weekly_report_items'
                      ' WHERE report_id=? ORDER BY seq', (rep['id'],)):
+            if _board_scope is not None:
+                _bid = ''
+                if (r['src_card'] or '').strip():
+                    _cr = dbq('SELECT board_id FROM cards WHERE card_id=?', (r['src_card'],))
+                    _bid = (_cr[0]['board_id'] if _cr else '')
+                if _bid not in _board_scope:
+                    continue          # 看板负责人不是本人 → 不进入本组长的集成范围
             rows.append({'category': r['category'] or COLUMN_CATEGORY_DEFAULT, 'board': r['board'],
                          'item': r['item'], 'progress': r['progress'],
                          'src_card': r['src_card'] or '', 'src_name': r['src_name'] or c['name']})
