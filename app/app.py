@@ -10480,6 +10480,10 @@ def board_collab_decide(board_id: str, req: CollabDecideReq,
         acted = acted or 'leader'
     if not acted:
         raise HTTPException(403, '你不是该邀请的被邀请人或其组长，或该环节已处理')
+    # 任一方拒绝 → 邀请整体终止（另一方的待办也关闭，不再显示同意/拒绝）
+    if st == 'rejected':
+        dbe("""UPDATE board_collab_invites SET status_invitee='rejected', status_leader='rejected',
+                      updated_at=? WHERE id=?""", (_wk_now(), inv['id']))
     cur = dict(dbq('SELECT * FROM board_collab_invites WHERE id=?', (inv['id'],))[0])
     added = False
     if cur['status_invitee'] == 'approved' and cur['status_leader'] == 'approved':
