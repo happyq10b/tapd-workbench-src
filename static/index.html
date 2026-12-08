@@ -1589,7 +1589,7 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-tbl td.wk-pg-td{position:relative}
 /* T-267i223：组员编辑表格【看板】列（超长省略，悬浮看全名） */
 .wk-tbl td.wk-boardname{max-width:112px;color:var(--text2);font-size:12px;white-space:normal}
-.wk-node-tag{font-size:11px;color:var(--text3);border:1px solid var(--border);border-radius:9px;padding:0 6px;margin-left:6px;white-space:nowrap}
+.wk-node-tag{font-size:11px;color:var(--text3);border:1px solid var(--border);border-radius:9px;padding:0 6px;margin-left:6px;white-space:nowrap;text-align:center;line-height:18px}   /* T-267i232：栅格拉伸后文字需水平+垂直居中（原左对齐 → 相对于外框偏左） */
 .wk-node-tag:empty{visibility:hidden}   /* T-267i231：无小组标签的行也保留该列占位，保证各行列对齐 */
 .wk-tbl tr.wk-row-locked td{background:#fafbfc}
 .wk-tbl tr.wk-row-locked .wk-ro-cell{display:block;color:var(--text2);white-space:pre-wrap;word-break:break-word}
@@ -20938,6 +20938,15 @@ function _hkRowTitle(x,n){
   if(x.status==='rejected')return base+' · 打回'+(n||1);
   return base;
 }
+/* T-267i232（用户 2026-12-08）：**本人提交的行**主体命名统一为【我的周报】——
+   周数已由分组标题（第 n 周）表达，行内再写「第 n 周」重复；草稿/打回编号保留。
+   下级提交行主体仍是成员姓名，不受影响。 */
+function _hkOwnTitle(x,n){
+  var m=/-草稿(\d+)\s*$/.exec(String(x.title||''));
+  if(m)return '我的周报 · 草稿'+m[1];
+  if(x.status==='rejected')return '我的周报 · 打回'+(n||1);
+  return '我的周报';
+}
 function wkFoldWeek(w){WK_H.foldWeeks[w]=!WK_H.foldWeeks[w];wkHistRender();}   // T-267i14：周折叠（重渲染保留）
 /* T-267i16：历史行尾菜单——仅一项操作时直接平铺按钮（样式统一为 wx-ghost），两项及以上才折叠进 ⋯ */
 function _hkMenuHtml(menu){
@@ -21127,7 +21136,7 @@ function wkHistRender(){
     mine.forEach(function(x){
       var gid='ho_'+x.id;
       var canEdit=!arch&&['draft','rejected'].indexOf(x.status)>=0;
-      var t=_hkRowTitle(x,rejN[x.id]);
+      var t=_hkOwnTitle(x,rejN[x.id]);   // T-267i232：本人行主体=我的周报（草稿/打回保留编号）
       inner+='<div class="wk-child wk-hrow">'
         +'<b class="hk-t" title="'+wkEsc(t)+'">'+wkEsc(t)+'</b>'
         +'<span class="wk-node-tag">'+((x.level===1&&x.node_name)?wkEsc(x.node_name):'')+'</span>'
