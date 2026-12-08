@@ -20943,16 +20943,23 @@ function _hkPass(x){
 }
 /* T-267i67：当前节点——周报在提交流程中停留的环节（submitted=审核人环节；reviewed=已过审进入下一环节；
    草稿/打回=撰写中；归档=归档） */
-function _hkFlowNode(x){
-  if(x.status==='archived')return '归档';
-  if(!x.status||x.status==='draft'||x.status==='rejected')return '撰写中';
-  var CH=['member','group_leader','dept_clerk','dept_head','center_clerk','gm','center_head'];
+/* T-267i226（用户 2026-12-08「组长还没提交，节点怎会到部门文书」）：
+   【当前节点】是**整条链**的状态，不是单行的状态 —— 原实现按单行 status 推下一层
+   （reviewed 就再 +1），组员报告被组长审核后直接显示「部门文书」，但组长自己的
+   周报还没提交，链其实停在组长。改为按**本周全部可见周报**取已到达的最高层级，
+   下一个层级才是当前节点：组员已审 → 组长；组长已提交 → 部门文书 … */
+function _wkWeekNode(rows){
+  var LV={member:1,group_leader:2,dept_clerk:3,dept_head:4,center_clerk:5,gm:6};
   var NM=['组员','组长','部门文书','部门长','中心文书','总经理','中心负责人'];
-  var ri={member:1,group_leader:2,dept_clerk:3,dept_head:4,center_clerk:5,gm:6}[x.role_key];
-  if(ri===undefined)return '—';
-  var ni=x.status==='submitted'?ri:ri+1;
-  if(ni>=CH.length)return '归档前';
-  return NM[ni];
+  var mx=0;
+  (rows||[]).forEach(function(x){
+    if(!x||x.status==='draft'||x.status==='rejected'||!x.status)return;   // 草稿/打回不推进
+    var L=LV[x.role_key]||0;
+    if(L>mx)mx=L;
+  });
+  if(!mx)return '撰写中';
+  if(mx>=NM.length-1)return '归档前';
+  return NM[mx];       // NM 为 0 基：mx=1（组员）→ 组长
 }
 function wkHistRender(){
   var body=document.getElementById('histBody');if(!body)return;
@@ -20974,6 +20981,8 @@ function wkHistRender(){
       return seq;
     }
     var rejN=_rejSeq(mine),rejN2=_rejSeq(subs);
+    /* T-267i226：本周当前节点按**全部可见行**计算（状态/来源筛选不影响链状态） */
+    var wkNode=_wkWeekNode(WK_H.own.concat(WK_H.children).filter(function(x){return x.week===w;}));
     var fold=!!WK_H.foldWeeks[w];
     inner+='<div class="wk-cat" style="cursor:pointer;display:flex;align-items:center" onclick="wkFoldWeek(\''+w+'\')" title="点击折叠 / 展开该周记录">'
       +'<span class="wk-foldico">'+(fold?'▸':'▾')+'</span>'+wkEsc(_wkShortWeek(w))
@@ -20991,7 +21000,7 @@ function wkHistRender(){
         +'<b class="hk-t" title="'+wkEsc(x.name||x.username)+'">'+wkEsc(x.name||x.username)+'</b>'
         +'<span class="hk-c"><span class="wk-badge">'+wkEsc(WK_ROLES[x.role_key]||'')+'</span></span>'
         +'<span class="hk-c">'+wkStBadge(x.status)+'</span>'
-        +'<span class="hk-c" style="font-size:12px;color:var(--text2)">'+wkEsc(_hkFlowNode(x))+'</span>'   /* T-267i67：当前节点 */
+        +'<span class="hk-c" style="font-size:12px;color:var(--text2)">'+wkEsc(wkNode)+'</span>'   /* T-267i67/i226：当前节点（本周链状态） */
         +'<span class="wk-hint">提交：'+wkEsc((x.submitted_at||'—').slice(0,16))+'</span>'
         +_hkRemarkHtml(x)
         +'<span class="hk-acts">'
@@ -21010,7 +21019,7 @@ function wkHistRender(){
         +'<b class="hk-t" title="'+wkEsc(t)+'">'+wkEsc(t)+'</b>'
         +'<span></span>'   /* T-267i59：角色列占位——与下级提交行同列对齐 */
         +'<span class="hk-c">'+wkStBadge(x.status)+'</span>'
-        +'<span class="hk-c" style="font-size:12px;color:var(--text2)">'+wkEsc(_hkFlowNode(x))+'</span>'   /* T-267i67：当前节点 */
+        +'<span class="hk-c" style="font-size:12px;color:var(--text2)">'+wkEsc(wkNode)+'</span>'   /* T-267i67/i226：当前节点（本周链状态） */
         +'<span class="wk-hint">更新：'+wkEsc((x.updated_at||'—').slice(0,16))+'</span>'
         +_hkRemarkHtml(x)
         +'<span class="hk-acts">'
