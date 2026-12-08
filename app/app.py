@@ -13477,6 +13477,8 @@ def weekly_info(week: str = '', role: str = '', username: str = Depends(require_
         items = [dict(r) for r in dbq('SELECT seq, category, board, item, progress, src_card, src_name, src_grp'
                                       ' FROM weekly_report_items WHERE report_id=? ORDER BY seq', (my['id'],))]
         _wk_items_with_board(items)     # T-267i223：组员编辑表格【看板】列
+        if ctx and ctx['level'] == 1:
+            _wk_items_with_dest(items, username, ctx.get('node_id') or 0)   # T-267i228：组员【去向】列
     # 仅组员视角需要【拉取】可用性（组长及以上走勾选集成，不做无谓查询）
     if ctx and ctx['level'] == 1:
         _pullable, _pull_reason = _wk_pull_state(username, week, ctx['role_key'])
@@ -13493,6 +13495,7 @@ def weekly_info(week: str = '', role: str = '', username: str = Depends(require_
                 'SELECT seq, category, board, item, progress, src_card, src_name, src_grp'
                 ' FROM weekly_report_items WHERE report_id=? ORDER BY seq', (_r['id'],))]
             _wk_items_with_board(_items)
+            _wk_items_with_dest(_items, username, _r['node_id'])   # T-267i228：组员【去向】列（按分片节点回退）
             parts.append({'id': _r['id'], 'node_id': _r['node_id'],
                           'node_name': _wk_node_name(_r['node_id']),
                           'status': _r['status'], 'title': _r['title'],
@@ -13560,6 +13563,11 @@ def weekly_pull(week: str = '', scope: str = '', role: str = '',
         if _c:
             colinfo[_pair] = dict(_c[0])
     out, seen = [], set()
+    _dest_map = _wk_dest_by_board({r['board_id'] for r in rows}, username)   # T-267i228：组员【去向】
+    _dest_fb = ''
+    if _ctx:
+        _e = _wk_reviewer_edge('member', int(_ctx.get('node_id') or 0))
+        _dest_fb = ((_e or {}).get('name') or '').strip()
     for r in rows:
         if r['card_id'] in seen:
             continue
@@ -13572,6 +13580,7 @@ def weekly_pull(week: str = '', scope: str = '', role: str = '',
                     'column_name': ci['column_name'], 'board_name': ci['board_name'], 'item': r['item'],
                     'progress': pr[0]['content'] if pr else '',
                     'src_card': r['card_id'],          # T-250d：来源 id 仅作跳转导航（快照仍零回写）
+                    'dest': _dest_map.get(r['board_id'], '') or _dest_fb,   # T-267i228：去向（绑定小组组长）
                     'src_name': nm})                   # T-250t：拉取行来源=本人姓名
     # T-267i104：**追加拉取（scope=board）按已保存的事项 ID 过滤**
     #   合并行会把被合并的多个事项 ID 存在同一行 src_card（';' 分隔）→ 必须拆开比对，
@@ -13713,6 +13722,11 @@ def weekly_link_cards(names: str = '', role: str = '', week: str = '', mine: int
     # 与 /api/weekly/pull 的拉取范围同源（拉得到就必须手工选得到）。
     own_cols = {(c['board_id'], c['column_id']) for c in _wk_pull_scope_columns(username, role)}
     want = {n.strip() for n in (names or '').replace('；', ';').split(';') if n.strip()}
+    _dest_map = _wk_dest_by_board({r.get('board_id') for r in rows}, username)   # T-267i228：去向
+    _dest_fb = ''
+    if ctx:
+        _e = _wk_reviewer_edge('member', int(ctx.get('node_id') or 0))
+        _dest_fb = ((_e or {}).get('name') or '').strip()
     out = []
     for r in rows:
         owners = {x.strip() for x in (r.get('owner') or '').replace('；', ';').replace(',', ';').split(';') if x.strip()}
@@ -13726,6 +13740,7 @@ def weekly_link_cards(names: str = '', role: str = '', week: str = '', mine: int
             continue                             # T-267i10：负责人超出角色作用域（含负责人为空）→ 不可选
         out.append({'card_id': r['card_id'], 'card_name': r['card_name'],
                     'board_name': r.get('board_name') or '', 'column_name': r.get('column_name') or '',
+                    'dest': _dest_map.get(r.get('board_id') or '', '') or _dest_fb,   # T-267i228：去向（绑定小组组长）
                     'owner': r.get('owner') or ''})   # T-267i4：补 column_name——选择树按 看板→板块→事项 两级折叠
     return {'cards': out, 'scoped': bool(want), 'mine_cols': len(own_cols)}
 
@@ -14261,6 +14276,50 @@ def _wk_items_with_board(items):
     return items
 
 
+def _wk_dest_by_board(board_ids, username):
+    """看板 → 去向（该看板绑定小组的组长姓名），按看板去重计算（T-267i228）。"""
+    out = {}
+    for bid in {b for b in (board_ids or []) if b}:
+        e = _wk_reviewer_edge('member', int(_wk_board_group_node(bid, username) or 0))
+        out[bid] = ((e or {}).get('name') or '').strip()
+    return out
+
+
+def _wk_items_with_dest(items, username, fallback_node=0):
+    """给组员周报行补 **dest**（去向）—— T-267i228（用户 2026-12-08）。
+
+    去向 = 该行提交后流转到的下一处理人（小组组长），口径与提交分流同源：
+      行 → 事项链接(src_card) → 事项所属看板 → 看板绑定小组 → 该组组长。
+    · 合并行 / 多链接 → 逐个反查，姓名去重后「、」拼接（不同看板可能对应不同组长）；
+    · 无链接（手工新增行）→ 回退提交节点 fallback_node 的审核人（即本人所在组组长）。
+    """
+    items = items or []
+    ids = set()
+    for it in items:
+        for cid in str(it.get('src_card') or '').replace('；', ';').split(';'):
+            if cid.strip():
+                ids.add(cid.strip())
+    board_of = {}
+    if ids:
+        marks = ','.join('?' * len(ids))
+        for r in dbq(f'SELECT card_id, board_id FROM cards WHERE card_id IN ({marks})', tuple(ids)):
+            board_of[r['card_id']] = r['board_id']
+    dest_map = _wk_dest_by_board(board_of.values(), username)
+    fb = ''
+    if fallback_node:
+        e = _wk_reviewer_edge('member', int(fallback_node))
+        fb = ((e or {}).get('name') or '').strip()
+    for it in items:
+        names = []
+        for cid in str(it.get('src_card') or '').replace('；', ';').split(';'):
+            cid = cid.strip()
+            nm = dest_map.get(board_of.get(cid) or '', '') if cid else ''
+            if nm and nm not in names:
+                names.append(nm)
+        it['dest'] = '、'.join(names) if names else fb
+    return items
+
+
 @app.get('/api/weekly/parts')
 def weekly_parts(week: str = '', level: int = 1, username: str = Depends(require_auth)):
     """T-267i227：本人某周某层级的**全部分片**（跨组拆分后的每一份：节点/状态/内容）。
@@ -14276,6 +14335,7 @@ def weekly_parts(week: str = '', level: int = 1, username: str = Depends(require
             "SELECT seq, category, board, item, progress, src_card, src_name, src_grp"
             " FROM weekly_report_items WHERE report_id=? ORDER BY seq", (r['id'],))]
         _wk_items_with_board(items)
+        _wk_items_with_dest(items, username, r['node_id'])   # T-267i228：组员【去向】列
         out.append({'id': r['id'], 'node_id': r['node_id'], 'node_name': _wk_node_name(r['node_id']),
                     'status': r['status'], 'title': r['title'], 'extras': r['extras'] or '',
                     'items': items, 'updated_at': r['updated_at'] or ''})
@@ -14293,6 +14353,8 @@ def weekly_items(report_id: int = 0, username: str = Depends(require_auth)):
     items = [dict(r) for r in dbq('''SELECT seq, category, board, item, progress, src_card, src_name, src_grp
                                      FROM weekly_report_items WHERE report_id=? ORDER BY seq''', (report_id,))]
     _wk_items_with_board(items)     # T-267i223：组员编辑表格【看板】列
+    if (row['level'] or 0) == 1:
+        _wk_items_with_dest(items, username, row['node_id'])   # T-267i228：组员【去向】列
     flows = [dict(r) for r in dbq('''SELECT reviewer, action, comment, created_at FROM weekly_report_flows
                                      WHERE report_id=? ORDER BY id DESC LIMIT 10''', (report_id,))]
     return {'report': dict(row), 'items': items, 'flows': flows}

@@ -1593,6 +1593,9 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-tbl tr.wk-row-locked td{background:#fafbfc}
 .wk-tbl tr.wk-row-locked .wk-ro-cell{display:block;color:var(--text2);white-space:pre-wrap;word-break:break-word}
 .wk-tbl td.wk-boardname .wk-bn-line{display:block;max-width:112px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.5}
+/* T-267i228：组员【去向】列（末列）——多个组长逐行显示，超长省略 */
+.wk-tbl td.wk-destcol{max-width:96px;color:var(--text2);font-size:12px;white-space:normal}
+.wk-tbl td.wk-destcol .wk-dn-line{display:block;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.5}
 .wk-pgcnt{position:absolute;right:6px;bottom:2px;font-size:10.5px;color:var(--text3);background:rgba(255,255,255,.88);padding:0 4px;border-radius:3px;pointer-events:none;line-height:1.5}
 .wk-pgcnt.over{color:var(--danger);font-weight:600}
 .wk-tbl{width:100%;border-collapse:collapse;font-size:12.5px}
@@ -19122,7 +19125,9 @@ function wkFlowBar(info){
       if(rk===rvRk)cls+=' next';                      // 该环节同时是本岗位的审核人（如文书兼任上级链）
       attr=' onclick="wkSetRole(\''+esc(mine[rk].pick||rk)+'\')" title="切换到我的角色：'+nm+(mine[rk].node_name?(' · '+wkEsc(mine[rk].node_name)):'')+'（对应编辑界面）"';
     }
-    else if(rk===rvRk){cls+=' next';label=wkEsc(rv.name||'')+'（'+nm+'）';}   // 仅下一级（审核人）显示姓名
+    /* T-267i228（用户 2026-12-08）：组员视角下「组长」**不显示人名** ——
+       事项可能分流到多个组长（已在表格【去向】列体现），流程条只表达环节。 */
+    else if(rk===rvRk){cls+=' next';label=(myRk==='member'&&rk==='group_leader')?nm:(wkEsc(rv.name||'')+'（'+nm+'）');}   // 仅下一级（审核人）显示姓名
     else{label=nm;}
     if(idx>1)h+='<span class="wx-step-sep"></span>';
     h+='<span class="'+cls+'"'+attr+'><i class="n">'+idx+'</i>'+wkEsc(label)+'</span>';
@@ -19344,6 +19349,10 @@ function wkRowsHtml(){
      （部门文书及以上一律不显示）。看板名来自拉取行 board_name，或按事项链接反查。 */
   var _rk=(WK.info&&WK.info.ctx)?WK.info.ctx.role_key:'';
   var _showBoard=(_rk==='member'||_rk==='group_leader');
+  /* T-267i228（用户 2026-12-08）：【去向】列**仅组员界面**有（末列）——展示该行提交后
+     流转到的下一处理人（事项所属看板 → 绑定小组 → 组长；多链接=多个组长）。
+     组长及以上（含组长的「查看内容」）一律不出现该列。 */
+  var _showDest=(_rk==='member');
   var cats={};
   all.forEach(function(e){(cats[e.r.category]=cats[e.r.category]||[]).push(e)});
   var h='';
@@ -19358,7 +19367,8 @@ function wkRowsHtml(){
       +(picking?'<th class="wk-pick-th"></th>':'')
       /* T-267i87：【板块】→【主要事项（板块）】；【事项】+【每周进展】合并为【完成情况】（data-fld=done） */
       +(_showBoard?'<th data-fld="boardname" style="width:112px">看板</th>':'')
-      +'<th data-fld="board">主要事项（板块）</th><th data-fld="done">完成情况</th><th data-fld="link" style="width:150px">事项链接</th><th data-fld="src" style="width:110px">来源</th><th data-fld="del" style="width:44px">删除</th></tr>';
+      +'<th data-fld="board">主要事项（板块）</th><th data-fld="done">完成情况</th><th data-fld="link" style="width:150px">事项链接</th><th data-fld="src" style="width:110px">来源</th><th data-fld="del" style="width:44px">删除</th>'
+      +(_showDest?'<th data-fld="dest" style="width:96px">去向</th>':'')+'</tr>';
     (cats[cat]||[]).forEach(function(e){
       var r=e.r;
       /* T-267i6：列序对调（事项链接在前、来源在后）；来源改**只读回填**——
@@ -19395,7 +19405,13 @@ function wkRowsHtml(){
         +'<td>'+srcCell+'</td>'
         +'<td class="wk-delcol">'+(_lk?'':'<button class="wk-rowdel" title="删除此行（可撤回）" onclick="wkDelRow('+e.i+')" aria-label="删除此行">'
           +'<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 4.2h11M6.4 4.2V3.1a1 1 0 0 1 1-1h1.2a1 1 0 0 1 1 1v1.1M4 4.2l.7 8.3a1.2 1.2 0 0 0 1.2 1.1h4.2a1.2 1.2 0 0 0 1.2-1.1l.7-8.3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>'
-          +'</button>')+'</td></tr>';
+          +'</button>')+'</td>'
+        +(_showDest?'<td class="wk-destcol">'+(function(){
+            var ds=_wkRowDest(r);
+            return ds.length?ds.map(function(n){return '<span class="wk-dn-line" title="'+wkEsc(n)+'">'+wkEsc(n)+'</span>';}).join('')
+                            :'<span style="color:var(--text3)">—</span>';
+          })()+'</td>':'')
+        +'</tr>';
     });                                          // 类别内行（不再分组）
     h+='</table><div class="wk-addline"><span class="wk-add" onclick="wkAddRow(\''+cat+'\')">＋手工增加</span></div></div>';
   });
@@ -19427,9 +19443,16 @@ function wkPickBtns(cat,picking){
   var _rk=(WK.info&&WK.info.ctx)?WK.info.ctx.role_key:'';
   if(_rk==='member')return '';
   var stop='event.stopPropagation();';
+  /* T-267i228（用户 2026-12-08）：部门文书 / 中心文书在【合并】右侧多一个【排序】——
+     按勾选先后顺序重排**本类别内部**条目（已合并内容视为一条，不拆分）。 */
+  var _sortBtn=(_rk==='dept_clerk'||_rk==='center_clerk')
+    ? '<button class="wk-btn" onclick="'+stop+'wkSortRows(\''+wkEsc(cat)+'\')"'
+      +' title="按勾选先后顺序重排本类别内的事项（已合并内容视为一条，不拆分）">排序</button>'
+    : '';
   return '<span class="wk-catbtns" onclick="'+stop+'">'
     +'<button class="wk-btn" onclick="'+stop+'wkMergeRows(\''+wkEsc(cat)+'\')"'
-    +' title="将本类别中勾选的多条事项合并为一条（仅限同一类别内）">合并</button></span>';
+    +' title="将本类别中勾选的多条事项合并为一条（仅限同一类别内）">合并</button>'
+    +_sortBtn+'</span>';
 }
 /* T-267i94：删除**所有类别**中已勾选的事项（勾选组件已收束到编辑头，勾选态为全局）——可撤回 */
 function wkDelPicked(){
@@ -19649,6 +19672,36 @@ function wkMergeRows(catArg){
   }
   toast('已把 '+sel.length+' 条事项合并为 1 条');
 }
+/* T-267i228（用户 2026-12-08）：部门文书 / 中心文书【排序】——按勾选先后顺序，
+   仅在**每个类别内部**升序重排条目：
+     · 已勾选行按勾选序号（1. 2. 3. …）在前，未勾选行保持原相对顺序在后；
+     · 已合并内容视为**一条独立记录**整体移动，不拆分回原始多行；
+     · 类别分组与合并状态不变（行对象原样移动，只改 WK.rows 顺序 → 保存时 seq 落库）。 */
+function wkSortRows(catArg){
+  var _rk=(WK.info&&WK.info.ctx)?WK.info.ctx.role_key:'';
+  if(_rk!=='dept_clerk'&&_rk!=='center_clerk'){toast('仅部门文书 / 中心文书可使用排序');return}
+  var cat=catArg||WK.pickCat;
+  if(!cat){toast('请在要排序的类别标题上点击【排序】');return}
+  var inCat=WK.rows.filter(function(r){return r.category===cat;});
+  if(inCat.length<2){toast('该类别不足两条事项，无需排序');return}
+  var sel=_wkPickList().filter(function(r){return r&&r.category===cat;});
+  if(!sel.length){toast('请先按期望顺序勾选本类别的事项，再点【排序】');return}
+  wkPushHist();
+  var picked=[],rest=[];
+  inCat.forEach(function(r){(_wkPickHas(r)?picked:rest).push(r);});
+  picked.sort(function(a,b){return _wkPickOrder(a)-_wkPickOrder(b);});   // 勾选先后升序
+  var order=picked.concat(rest);
+  var out=[],done={};
+  WK.rows.forEach(function(r){
+    if(r.category!==cat){out.push(r);return;}
+    if(done[cat])return;
+    done[cat]=1;
+    order.forEach(function(x){out.push(x);});       // 类别块整体按新顺序输出
+  });
+  WK.rows=out;
+  wkRefreshRows();
+  toast('已按勾选顺序重排「'+cat+'」的 '+order.length+' 条事项');
+}
 /* T-267i84：行来源名（显示口径统一）——集成行=下级归属；合并行=存储来源；其余=链接事项负责人 */
 function _wkRowSrcNames(r){
   var nms=String(r.src_name||'').split(';').filter(Boolean);
@@ -19677,6 +19730,23 @@ function _wkBoardsOf(r){
     if(c&&c.board_name)add(c.board_name);
   });
   return out;
+}
+/* T-267i228：组员【去向】列 —— 该行提交后流转到的下一处理人（小组组长）。
+   取值优先级：① 事项链接卡片的去向（拉取行 / 链接候选随卡片索引下发，链接变更后实时更新）；
+              ② 行上的后端快照 dest（卡片不可见等兜底）；
+              ③ 无链接（手工新增行）→ 提交时回退当前节点 → 当前节点的审核人。 */
+function _wkRowDest(r){
+  var out=[];
+  var ids=String(r&&r.src_card||'').split(';').filter(Boolean);
+  ids.forEach(function(id){
+    var c=WK._cardIdx&&WK._cardIdx[id];
+    var d=(c&&c.dest)||'';
+    if(d&&out.indexOf(d)<0)out.push(d);
+  });
+  if(out.length)return out;
+  if(ids.length)return String((r&&r.dest)||'').split('、').filter(Boolean);
+  var rv=WK.info&&WK.info.ctx&&WK.info.ctx.reviewer;
+  return (rv&&rv.name)?[rv.name]:[];
 }
 /* T-267i87：【完成情况】列文本 = 事项标题 + 中文句号（末尾已有句号则不重复加）+ 进展文本 */
 function _wkDoneText(r){
@@ -19946,8 +20016,11 @@ function wkPickLink(i){
       /* 候选卡片并入名称索引（链接文本=事项名称）；已有条目缺 owner 时补齐（T-267i7） */
       WK._cardIdx=WK._cardIdx||{};
       cards.forEach(function(c){
-        if(!WK._cardIdx[c.card_id])WK._cardIdx[c.card_id]={card_name:c.card_name,board_name:c.board_name,owner:c.owner||''};
-        else if(c.owner&&!WK._cardIdx[c.card_id].owner)WK._cardIdx[c.card_id].owner=c.owner;
+        if(!WK._cardIdx[c.card_id])WK._cardIdx[c.card_id]={card_name:c.card_name,board_name:c.board_name,owner:c.owner||'',dest:c.dest||''};
+        else{
+          if(c.owner&&!WK._cardIdx[c.card_id].owner)WK._cardIdx[c.card_id].owner=c.owner;
+          if(c.dest)WK._cardIdx[c.card_id].dest=c.dest;   // T-267i228：【去向】列随链接候选回填
+        }
       });
       var known={};cards.forEach(function(c){known[c.card_id]=1;});
       cur.forEach(function(id){if(!known[id])cards.push({card_id:id,card_name:'',board_name:'其他 / 不可见事项',owner:''});});
@@ -20085,7 +20158,7 @@ function wkToggleCat(cat){
   wkRefreshRows();
 }
 /* T-250o2：集成完全手动——先勾选下级（仅✅已审核可勾），单击按钮才执行 */
-function _wkItemRow(x){return {category:x.category,board:x.board,item:x.item,progress:x.progress,src_card:x.src_card||'',src_name:x.src_name||'',board_name:x.board_name||'',_grp:x.src_grp||''}}
+function _wkItemRow(x){return {category:x.category,board:x.board,item:x.item,progress:x.progress,src_card:x.src_card||'',src_name:x.src_name||'',board_name:x.board_name||'',dest:x.dest||'',_grp:x.src_grp||''}}
 function wkAsmSel(acc,on){WK.asmSel[acc]=on}
 /* T-267i45：wkAsmBtns 已移除——拉取/集成按钮迁入【周报集成】卡常显，按勾选调度（wkIntegrate/wkIntegrateAppend/wkIntegrateClear） */
 /* T-250t/u：拉取行=有事项链接且来源含本人（或旧数据无来源）；集成行=来源为下级他人 */
