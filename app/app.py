@@ -12760,7 +12760,7 @@ def _weekly_owned_columns(username, nm: str = ''):
     return out
 
 
-def _wk_pull_state(username, week):
+def _wk_pull_state(username, week, role_key=''):
     """当前用户在当前周是否有可拉取事项 → (pullable, reason)。
 
     T-267i162（2026-12-04 用户口径）：不是任何板块负责人，或负责的板块当周没有任何
@@ -12768,7 +12768,7 @@ def _wk_pull_state(username, week):
     'no_cards'（板块当周无事项）/''（可拉取）。
     与 /api/weekly/pull 的取数口径完全一致（同一 _weekly_owned_columns + 同一周过滤）。
     """
-    cols = _weekly_owned_columns(username)
+    cols = _wk_pull_scope_columns(username, role_key)
     if not cols:
         return False, 'no_column'
     conds, args = [], ['%' + week + '%']
@@ -12941,6 +12941,34 @@ def _wk_owned_board_ids(username: str) -> set:
                   if x.strip()}
         if username in owners:
             out.add(b['board_id'])
+    return out
+
+
+def _wk_pull_scope_columns(username: str, role_key: str = ''):
+    """周报**拉取**范围（按角色区分）—— T-267i214（用户 2026-12-08）：
+
+      · 组员(member)：本人负责的板块，但**排除本人是看板负责人的看板**
+        （这些留给「组长」阶段拉，保证同一人在组员/组长两个节点之间不重复拉取）；
+      · 组长(group_leader)：本人是**看板负责人**的看板下的**全部板块**；
+      · 文书 / 部门长 / 中心文书 / 总经理 / 中心负责人 / 无角色：沿用「板块负责人」口径。
+    """
+    rk = (role_key or '').strip()
+    if rk not in ('member', 'group_leader'):
+        return _weekly_owned_columns(username)
+    owned = _wk_owned_board_ids(username)
+    if rk == 'member':
+        return [c for c in _weekly_owned_columns(username) if c['board_id'] not in owned]
+    if not owned:
+        return []                      # 不是任何看板负责人 → 组长阶段没有可拉的
+    out = []
+    for c in dbq("""SELECT bc.board_id AS board_id, bc.column_id AS column_id,
+                           bc.column_name AS column_name, bc.owner AS col_owner,
+                           bc.category AS category, b.board_name AS board_name,
+                           b.archived AS archived
+                    FROM board_columns bc JOIN boards b ON b.board_id=bc.board_id"""):
+        if c['archived'] or c['board_id'] not in owned:
+            continue
+        out.append(c)
     return out
 
 
@@ -13155,7 +13183,7 @@ def _wk_children(username, ctx, week):
         no_items = False
         if rk == 'member':
             try:
-                _ok_pull, _why = _wk_pull_state(acc, week)
+                _ok_pull, _why = _wk_pull_state(acc, week, 'member')
                 no_items = not _ok_pull
             except Exception:
                 no_items = False
@@ -13335,7 +13363,7 @@ def weekly_info(week: str = '', role: str = '', username: str = Depends(require_
                                       ' FROM weekly_report_items WHERE report_id=? ORDER BY seq', (my['id'],))]
     # 仅组员视角需要【拉取】可用性（组长及以上走勾选集成，不做无谓查询）
     if ctx and ctx['level'] == 1:
-        _pullable, _pull_reason = _wk_pull_state(username, week)
+        _pullable, _pull_reason = _wk_pull_state(username, week, ctx['role_key'])
     else:
         _pullable, _pull_reason = True, ''
     return {'week': week, 'ctx': ctx, 'my': my, 'children': children, 'unlocked': unlocked,
@@ -13347,7 +13375,8 @@ def weekly_info(week: str = '', role: str = '', username: str = Depends(require_
 
 
 @app.get('/api/weekly/pull')
-def weekly_pull(week: str = '', scope: str = '', username: str = Depends(require_auth)):
+def weekly_pull(week: str = '', scope: str = '', role: str = '',
+                username: str = Depends(require_auth)):
     """组员按周拉取**本人负责的板块**下全部事项 → **快照副本**（与 cards 零关联，不回写）。
 
     T-267i154（2026-12-04 用户口径，取代 T-260 的事项负责人口径）：
@@ -13365,12 +13394,23 @@ def weekly_pull(week: str = '', scope: str = '', username: str = Depends(require
     if scope not in ('owner', 'board'):
         scope = ''
     nm = _wk_member_name(username)
+    # T-267i214：拉取范围**按角色**（组员排除自己是看板负责人的看板；组长只拉自己负责的看板）
+    _ctx = _weekly_context(username, role)
+    _rk = _ctx['role_key'] if _ctx else ''
     # ① 本人负责的板块（owner 含本人账号或姓名；同组校验在公共函数内）
-    mine_cols = _weekly_owned_columns(username, nm)
+    mine_cols = _wk_pull_scope_columns(username, _rk)
     if not mine_cols:
+        # T-267i214：按角色的空结果说明（组员/组长范围不同，避免误导）
+        if _rk == 'group_leader':
+            _note = '您不是任何**看板**负责人，组长阶段没有可拉取的事项（组员阶段的板块请切到组员视角）'
+        elif _rk == 'member':
+            _note = '本人负责的板块均挂在自己负责的看板下，请在流程条切到组长视角拉取'
+        else:
+            _note = ('您不是任何板块的负责人（或板块负责人与看板负责人不属于同一小组），'
+                     '没有可拉取的事项')
         return {'week': week, 'rows': [], 'snapshot': True, 'is_column_owner': False,
-                'note': '您不是任何板块的负责人（或板块负责人与看板负责人不属于同一小组），'
-                        '没有可拉取的事项'}
+                'reason': 'leader_no_board' if _rk == 'group_leader' else 'no_column',
+                'note': _note}
     # ② 命中板块下的全部事项（不按事项负责人过滤）
     conds, args = [], ['%' + week + '%']
     for c in mine_cols:
@@ -13527,7 +13567,7 @@ def weekly_link_cards(names: str = '', role: str = '', week: str = '', mine: int
     rows = _filter_cards_for_user(username, None, None, level='top', week=wk)[0]
     # T-267i154：本人作为**有效板块负责人**的板块下全部事项也进候选 ——
     # 与 /api/weekly/pull 的拉取范围同源（拉得到就必须手工选得到）。
-    own_cols = {(c['board_id'], c['column_id']) for c in _weekly_owned_columns(username)}
+    own_cols = {(c['board_id'], c['column_id']) for c in _wk_pull_scope_columns(username, role)}
     want = {n.strip() for n in (names or '').replace('；', ';').split(';') if n.strip()}
     out = []
     for r in rows:

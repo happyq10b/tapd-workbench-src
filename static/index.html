@@ -20053,7 +20053,9 @@ function _wkIntSel(){
      用户口径：组员只需【拉取/追加/剔除】三键，作用对象恒为「我」，不暴露勾选概念。
      组长及以上仍按勾选调度（拉取组 / 集成组）。 */
   var isMember=!!(WK.info&&WK.info.ctx&&WK.info.ctx.level===1);
-  var hasMe=isMember||!!WK.asmSel['__me__'];
+  var _rk=(WK.info&&WK.info.ctx)?WK.info.ctx.role_key:'';
+  var isClerk=(_rk==='dept_clerk'||_rk==='center_clerk');   // T-267i214：文书无【我】，不参与拉取
+  var hasMe=!isClerk&&(isMember||!!WK.asmSel['__me__']);
   var others=isMember?[]:Object.keys(WK.asmSel).filter(function(a){return a!=='__me__'&&WK.asmSel[a];});
   return {hasMe:hasMe,others:others};
 }
@@ -20345,10 +20347,11 @@ document.addEventListener('keydown',function(e){
 function wkPull(scope){
   var grp=scope==='board'?'p2':'p1';
   var label=scope==='board'?'追加拉取':'拉取事项';
-  api('/api/weekly/pull?week='+encodeURIComponent(WK.week)+'&scope='+scope).then(function(r){
+  api('/api/weekly/pull?week='+encodeURIComponent(WK.week)+'&scope='+scope+'&role='+encodeURIComponent(WK.role||'')).then(function(r){
     if(!r.rows.length){
       /* T-267i154：拉取口径 = 板块负责人（非板块负责人结果必为空，单独说明原因） */
-      toast(r.is_column_owner===false?'您不是任何板块的负责人，没有可拉取的事项':('所选周没有可'+label+'的板块事项'));
+      /* T-267i214：空结果说明按角色区分（组员/组长拉取范围不同），后端 note 优先 */
+      toast(r.is_column_owner===false&&r.note?r.note:('所选周没有可'+label+'的板块事项'));
       return;
     }
     var doApply=function(){
@@ -20404,7 +20407,10 @@ function wkChildrenBrief(info){
   var myNm=(_wkMyNameList()[0])||'';
   var mySt=info.my?info.my.status:'';
   var nc=WK.rows.length?'':' wk-nc';   // T-267i49：无数据时姓名不可选（视觉+行为）
-  var meRow='<div class="wk-child wk-grid">'
+  /* T-267i214（用户 2026-12-08）：**文书角色不出现【我】勾选项**，防止与拉取/集成重复。 */
+  var _rk=info.ctx?info.ctx.role_key:'';
+  var _isClerk=(_rk==='dept_clerk'||_rk==='center_clerk');
+  var meRow=_isClerk?'':('<div class="wk-child wk-grid">'
     +'<input type="checkbox" style="cursor:pointer" '+(WK.asmSel['__me__']?'checked':'')+' onchange="wkAsmSel(\'__me__\',this.checked)" title="勾选【我】后点【集成/追加/剔除】= 对自己负责的板块执行拉取组操作">'
     +'<b class="wk-name'+(_wkSrcHas(myNm)?' on':'')+nc+'" onclick="wkSrcToggleName(\''+wkEsc(myNm)+'\')" title="点击按来源人筛选下方表格行">我</b>'
     +'<span class="wk-grp"></span>'
@@ -20413,7 +20419,7 @@ function wkChildrenBrief(info){
     /* T-267i182：组员当周负责的板块没有事项 → 备注列显示说明（与下级行同款） */
     +((info.ctx.role_key==='member'&&info.pullable===false)
         ?'<span class="wk-noitem">该成员当周无汇报事项</span>':'<span></span>')
-    +'</div>';
+    +'</div>');
   el.innerHTML=meRow+(subs.length?subs.map(function(c){
     var can=!arch&&(c.status==='reviewed'||c.status==='archived');   // 仅✅已审核可勾选集成
     var pending=c.status===''||c.status==='draft'||c.status==='rejected';
