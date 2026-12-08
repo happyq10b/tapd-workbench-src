@@ -20197,6 +20197,31 @@ function _wkAsmFetch(sel){
 function _wkAsmScroll(){var sec=document.getElementById('wkRows');if(sec)sec.scrollIntoView({behavior:'smooth'})}
 /* T-250z：集成组——【集成下级】(组 a1) 与【追加集成】(组 a2) 相互独立，互不向对方结果写入。
    集成下级：勾选下级 → 替换 a1 组中已勾选下级的旧行（重新集成就更新，不产生重复）；a2/本级行不动 */
+/* T-267i230（用户 2026-12-08）：组长页**集成后默认排序** = 看板 → 板块 → 来源。
+   · 仅组长页面生效：部门文书/中心文书有手动【排序】，集成时不能打乱其既有顺序；
+   · 排序在**每个类别内部**进行（表格本身按类别分组，类别顺序不变）；
+   · 看板取行上 board_name（拉取/集成自带），缺失时按事项链接反查；无看板行排在本类别末尾；
+   · 同键保持原相对顺序（稳定排序），已合并行作为一条整体移动。 */
+function _wkSortByBoardSrc(rows){
+  var rk=(WK.info&&WK.info.ctx)?WK.info.ctx.role_key:'';
+  if(rk!=='group_leader')return rows;
+  var ord={};WK_CATS.forEach(function(c,i){ord[c]=i;});
+  var idx=(rows||[]).map(function(r,i){return {r:r,i:i};});
+  idx.sort(function(a,b){
+    var ca=ord[a.r.category], cb=ord[b.r.category];
+    ca=(ca===undefined?99:ca);cb=(cb===undefined?99:cb);
+    if(ca!==cb)return ca-cb;                                   // 类别顺序（与表格分组一致）
+    var ba=(_wkBoardsOf(a.r)[0]||''), bb=(_wkBoardsOf(b.r)[0]||'');
+    if(!ba!==!bb)return ba?1:-1;                               // 无看板行排后
+    if(ba!==bb)return ba<bb?-1:1;                              // ① 看板
+    var pa=String(a.r.board||''), pb=String(b.r.board||'');
+    if(pa!==pb)return pa<pb?-1:1;                              // ② 板块
+    var sa=String(a.r.src_name||''), sb=String(b.r.src_name||'');
+    if(sa!==sb)return sa<sb?-1:1;                              // ③ 来源
+    return a.i-b.i;
+  });
+  return idx.map(function(x){return x.r;});
+}
 function wkAssemble(){
   var sel=_wkAsmSelAccounts();if(!sel)return;
   _wkAsmFetch(sel).then(function(r){
@@ -20212,6 +20237,7 @@ function wkAssemble(){
       var selNames={};r.sources.forEach(function(s){selNames[s.name]=1;});
       WK.rows=WK.rows.filter(function(x){return !(x._grp==='a1'&&selNames[x.src_name]);})       // 清 a1 组已勾选下级的旧行
         .concat(r.rows.map(function(x){x._grp='a1';return x;}));
+      WK.rows=_wkSortByBoardSrc(WK.rows);            // T-267i230：组长页集成后默认排序（看板→板块→来源）
       _wkMergeCardNames(r.rows);                     // T-250u：链接名称兜底（含不可见卡）
       _wkAsmClearSel();                              // 清空勾选框
       wkRefreshRows();_wkAsmScroll();
@@ -20230,6 +20256,7 @@ function wkAssembleAppend(){
     // T-260（用户口径）：重复提示归【集成下级】——追加集成为纯追加，不做拦截
     wkPushHist();
     WK.rows=WK.rows.concat(r.rows.map(function(x){x._grp='a2';return x;}));
+    WK.rows=_wkSortByBoardSrc(WK.rows);              // T-267i230：追加集成同样按默认排序归位
     _wkMergeCardNames(r.rows);
     _wkAsmClearSel();
     wkRefreshRows();_wkAsmScroll();

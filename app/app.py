@@ -13661,7 +13661,13 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', username
                          'board_name': _wk_join_board_names(r['src_card'], _bn_map)})
             n += 1
         sources.append({'account': c['account'], 'name': c['name'], 'status': c['status'], 'rows': n})
-    rows.sort(key=lambda x: (order.get(x['category'], 9), x['board'], x['item'], x['src_name']))
+    if ctx['role_key'] == 'group_leader':
+        # T-267i230（用户 2026-12-08）：组长页集成后**默认排序 = 看板 → 板块 → 来源**
+        #   （与前端 _wkSortByBoardSrc 同口径；无看板行排本类别末尾，同键再按事项名稳定排序）
+        rows.sort(key=lambda x: (order.get(x['category'], 9), 0 if (x.get('board_name') or '') else 1,
+                                 x.get('board_name') or '', x['board'], x['src_name'], x['item']))
+    else:
+        rows.sort(key=lambda x: (order.get(x['category'], 9), x['board'], x['item'], x['src_name']))
     return {'week': week, 'rows': rows, 'sources': sources, 'pend': pend,
             'note': '已按类别与来源人排序拼接到编辑表格，可增删改后保存/提交为本级周报'}
 
