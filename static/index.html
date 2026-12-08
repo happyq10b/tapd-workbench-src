@@ -4134,7 +4134,7 @@ function goLogin(){
   width:100%;min-width:0;box-sizing:border-box}
 /* 筛选区对齐（2026-11-03 用户反馈）：四个筛选项（归属部门/属性/状态/负责人）两列排布，
    select 与负责人按钮都必须**撑满所在列**，否则各自按内容自适应 → 左右两列宽窄不齐。 */
-.bc-filter-row #bcf_owner_box{width:100%;min-width:0}
+.bc-filter-row #bcf_owner_box,.bc-filter-row #bcf_part_box{width:100%;min-width:0}
 .bc-filter-row select:hover{border-color:var(--primary)}
 .bc-filter-row select:focus{border-color:var(--primary);box-shadow:0 0 0 2px rgba(0,45,116,.12)}
 /* ⚠️ 2026-11-03 用户反馈「看板管理滚轮没了」：
@@ -4371,6 +4371,7 @@ function goLogin(){
             <div class="bc-filter-row"><span class="lab">归属部门</span><select id="bcf_dept" onchange="bcFilterChange('dept',this.value)"></select></div>
             <div class="bc-filter-row"><span class="lab">状态</span><select id="bcf_status" onchange="bcFilterChange('status',this.value)"></select></div>
             <div class="bc-filter-row"><span class="lab">负责人</span><div id="bcf_owner_box"></div></div>
+            <div class="bc-filter-row"><span class="lab">参与人</span><div id="bcf_part_box"></div></div>
             <div class="bc-filter-row bc-opbar" style="grid-column:1/-1">
               <div class="bc-opbar-btns">
                 <button class="btn-default" id="bcPickAllBtn" style="padding:4px 10px;font-size:12px" onclick="bcTogglePickAll()" title="全选 / 取消全选（当前筛选下的看板）">全选</button>
@@ -17428,7 +17429,7 @@ var BC_SELECTED=null;
 var BC_SEL=new Set();     // 批量选中的**看板**（进入看板管理时默认【不选中】，由用户自行勾选）
 var BC_FORM={board_name:'',dept:'',dept_node_id:0,status:'启用',remark:'',
           owner:'',participants:[],collab_depts:[]};   // owner=负责人（账号）；participants=参与人；collab_depts=T-013d 协作部门（org_nodes.id 数组）
-var BC_FILTER={dept:'',status:'',owner:''};   // owner: 负责人筛选（存**账号**；'__no_owner__' = 无负责人）
+var BC_FILTER={dept:'',status:'',owner:'',part:''};   // owner: 负责人筛选（存**账号**；'__no_owner__' = 无负责人）；part: 参与人筛选（存账号）
 var BC_DEPTS=[];          // 归属部门选项：来自【架构管理】的部门层级（中心 + 部门）
 var BC_DEPTS_LOADED=false;
 // 归属部门下拉：中心级部门（财务中心）视为「全部看板」，对全员展示
@@ -17577,6 +17578,11 @@ function bcVisibleBoards(){
       if(BC_FILTER.owner===OWNER_NONE){if(b.owner)return false;}
       else if(b.owner!==BC_FILTER.owner)return false;
     }
+    // 参与人筛选（T-267i219）：b.participants 为逗号分隔账号，命中即保留
+    if(BC_FILTER.part){
+      const _ps=(b.participants||'').split(',').map(function(x){return x.trim();}).filter(Boolean);
+      if(_ps.indexOf(BC_FILTER.part)<0)return false;
+    }
     return true;
   });
 }
@@ -17622,6 +17628,7 @@ async function bcPrepModal(){
   await loadBoardConfig();
   await bcLoadAclMembers();          // 负责人回显用的账号 → 姓名映射
   renderOwnerFilterBtn();           // 映射到手后，控件可能从「降级下拉」切回「树弹窗按钮」
+  renderPartFilterBtn();            // 参与人筛选同款：映射到手后切回树弹窗形态
   // 新建看板：#205ad-cis 收窄为部门负责人及以上（组长排除）——
   // ME.can_create_board 由 /api/me 下发，与 POST /api/boards 的 _arch_head_nodes 同口径
   // （2026-11-05：原写死 is_admin，导致架构负责人看不到该按钮 —— 已由能力位解决）
@@ -17728,6 +17735,7 @@ function renderFilters(){
     +'<option value="封存"'+(BC_FILTER.status==='封存'?' selected':'')+'>封存</option>'
     +'<option value="未配置"'+(BC_FILTER.status==='未配置'?' selected':'')+'>未配置</option>';
   renderOwnerFilterBtn();
+  renderPartFilterBtn();
 }
 /** 负责人筛选按钮的显示（当前筛选值 → 按钮文字） */
 /**
@@ -17831,6 +17839,79 @@ async function bcPickOwnerFilter(anchor){
   }, {mode:'filter', pickMode:'person', width:360, height:460, tree:ORG_TREE,
       showNoneOwner:true, requireAccount:true, clearable:true, keyword:''});
 }
+/**
+ * 参与人筛选控件（T-267i219，用户 2026-12-08「参照左边的负责人筛选，追加参与人筛选」）。
+ * 与负责人筛选同款两级形态：
+ *   ① 有「人名 → 账号」映射（管理员等）→ 原生 select 外观 + 组织架构树弹窗单选；
+ *   ② 无映射（受限用户）→ 下拉降级，选项取自可见看板的 participants 账号。
+ * 口径：看板 b.participants 是**逗号分隔账号**，命中即保留（纯前端过滤）。
+ */
+function renderPartFilterBtn(){
+  const box=document.getElementById('bcf_part_box');
+  if(!box)return;
+  const hasMap=BC_ACL_MEMBERS.length>0;
+  if(hasMap){
+    let label='全部';
+    if(BC_FILTER.part){
+      const m=BC_ACL_MEMBERS.filter(function(x){return x.account===BC_FILTER.part;})[0];
+      label=m?m.name:BC_FILTER.part;
+    }
+    box.innerHTML='<select id="bcf_part" title="按看板参与人筛选（点击从组织架构树选择）">'
+      +'<option>'+esc(label)+'</option></select>';
+    const sel=document.getElementById('bcf_part');
+    if(sel){
+      sel.addEventListener('mousedown',function(e){e.preventDefault();bcPickPartFilter(sel);});
+      sel.addEventListener('keydown',function(e){
+        if(e.key==='Enter'||e.key===' '){e.preventDefault();bcPickPartFilter(sel);}
+      });
+    }
+  }else{
+    const parts={};
+    BC_BOARDS.forEach(function(b){
+      if(!(ME&&ME.is_admin)&&!b.can_edit)return;
+      (b.participants||'').split(',').forEach(function(a){a=a.trim();if(a)parts[a]=1;});
+    });
+    const list=Object.keys(parts).sort();
+    box.innerHTML='<select id="bcf_part" onchange="bcFilterChange(\'part\',this.value)">'
+      +'<option value="">全部</option>'
+      +list.map(function(a){return '<option value="'+esc(a)+'"'+(BC_FILTER.part===a?' selected':'')+'>'+esc(a)+'</option>';}).join('')
+      +'</select>';
+  }
+}
+/** 参与人筛选：组织架构树单选（复用 openTreePick；状态独立存 BC_FILTER.part） */
+async function bcPickPartFilter(anchor){
+  if(!BC_ACL_MEMBERS.length){
+    toast('当前权限下无法按姓名选参与人，请使用下拉筛选');
+    return;
+  }
+  try{ await ensureOrgTree(true); }catch(e){ toast('架构数据加载失败'); return; }
+  if(!ORG_TREE.length){ toast('架构数据为空'); return; }
+  const cur=[];
+  if(BC_FILTER.part){
+    const m=BC_ACL_MEMBERS.filter(function(x){return x.account===BC_FILTER.part;})[0];
+    if(m && m.name)cur.push(ORG_PERSON_PREFIX+m.name);
+  }
+  openTreePick(anchor, cur, function(persons){
+    if(!persons||!persons.length){          // 全取消 = 清空筛选
+      BC_FILTER.part=''; BC_SEL=new Set();
+      renderPartFilterBtn(); renderBoardList(); return;
+    }
+    const accs=(persons||[]).map(function(n){
+      const m=BC_ACL_MEMBERS.filter(function(x){return x.name===n;})[0];
+      return m?m.account:'';
+    }).filter(Boolean);
+    if(!accs.length){ toast('所选人员没有登录账号，无法作为参与人'); return; }
+    BC_FILTER.part=accs[0];
+    if(accs.length>1){
+      const m0=BC_ACL_MEMBERS.filter(function(x){return x.account===accs[0];})[0];
+      toast('参与人筛选仅支持单选，已取「'+((m0&&m0.name)||accs[0])+'」');
+    }
+    BC_SEL=new Set();
+    renderPartFilterBtn();
+    renderBoardList();
+  }, {mode:'filter', pickMode:'person', width:360, height:460, tree:ORG_TREE,
+      requireAccount:true, clearable:true, keyword:''});
+}
 function renderBoardList(){
   // 列表按**后端给的 can_edit** 过滤（2026-11-03）：
   //   管理员 → 全部；看板负责人 → 自己负责的；架构负责人 → 其管辖范围内的。
@@ -17852,6 +17933,11 @@ function renderBoardList(){
     if(BC_FILTER.owner){
       if(BC_FILTER.owner===OWNER_NONE){if(b.owner)return false;}
       else if(b.owner!==BC_FILTER.owner)return false;
+    }
+    // 参与人筛选（T-267i219）：b.participants 为逗号分隔账号，命中即保留
+    if(BC_FILTER.part){
+      const _ps=(b.participants||'').split(',').map(function(x){return x.trim();}).filter(Boolean);
+      if(_ps.indexOf(BC_FILTER.part)<0)return false;
     }
     return true;
   });
