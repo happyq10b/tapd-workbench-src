@@ -1589,6 +1589,9 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-tbl td.wk-pg-td{position:relative}
 /* T-267i223：组员编辑表格【看板】列（超长省略，悬浮看全名） */
 .wk-tbl td.wk-boardname{max-width:112px;color:var(--text2);font-size:12px;white-space:normal}
+.wk-node-tag{font-size:11px;color:var(--text3);border:1px solid var(--border);border-radius:9px;padding:0 6px;margin-left:6px;white-space:nowrap}
+.wk-tbl tr.wk-row-locked td{background:#fafbfc}
+.wk-tbl tr.wk-row-locked .wk-ro-cell{display:block;color:var(--text2);white-space:pre-wrap;word-break:break-word}
 .wk-tbl td.wk-boardname .wk-bn-line{display:block;max-width:112px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.5}
 .wk-pgcnt{position:absolute;right:6px;bottom:2px;font-size:10.5px;color:var(--text3);background:rgba(255,255,255,.88);padding:0 4px;border-radius:3px;pointer-events:none;line-height:1.5}
 .wk-pgcnt.over{color:var(--danger);font-weight:600}
@@ -19322,6 +19325,10 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
   h+='</div>';
   return h;
 }
+/* T-267i227：保存/提交只发**可编辑行**（锁定分片由后端原样保留） */
+function _wkSendRows(){
+  return (WK.rows||[]).filter(function(r){return !r._locked;});
+}
 function wkRowsHtml(){
   /* T-267i83：取消【拉取/集成/本机手工】分组展示——类别内行按录入序平铺；
      T-267i84：每个类别可进入【勾选】态 → 行首复选框 →【合并】把多条并成一条 */
@@ -19365,23 +19372,30 @@ function wkRowsHtml(){
         : '<span style="color:var(--text3)">—</span>';
       var linkCell=ids.map(function(id,ii){
           var nm=wkCardName(id)||_wkDoneFirstTitle(r)||'';   // T-267i2：卡不可见时用行内事项名兜底；T-267i90：item 已清空 → 改从完成情况正文首句取
-          return '<span class="wk-chip wk-linkchip" title="打开事项详情（工作台）"><span class="wk-lname wk-jump" style="font-size:11px" onclick="wkOpenCard(\''+wkEsc(id)+'\')">'+wkEsc(nm||'事项')+'</span><span class="wk-chipx" title="移除该链接" onclick="wkDelLinkAt('+e.i+','+ii+')">✕</span></span>';
+          return '<span class="wk-chip wk-linkchip" title="打开事项详情（工作台）"><span class="wk-lname wk-jump" style="font-size:11px" onclick="wkOpenCard(\''+wkEsc(id)+'\')">'+wkEsc(nm||'事项')+'</span>'
+            +(r._locked?'':'<span class="wk-chipx" title="移除该链接" onclick="wkDelLinkAt('+e.i+','+ii+')">✕</span>')+'</span>';
         }).join(' ')
-        +'<span class="wk-chipadd" title="勾选事项链接（可多选）" onclick="wkPickLink('+e.i+')">＋</span>';
+        +(r._locked?'':'<span class="wk-chipadd" title="勾选事项链接（可多选）" onclick="wkPickLink('+e.i+')">＋</span>');
       var _bns=_wkBoardsOf(r);
       var _bnCell=_bns.length
         ? _bns.map(function(n){return '<span class="wk-bn-line" title="'+wkEsc(n)+'">'+wkEsc(n)+'</span>';}).join('')
         : '<span style="color:var(--text3)">—</span>';
-      h+='<tr>'+(picking?'<td class="wk-pick-td">'+_wkPickBox(r,e.i)+'</td>':'')
+      /* T-267i227：锁定行（其他组长已提交/已审核的分片）只读置灰 */
+      var _lk=!!r._locked;
+      h+='<tr'+(_lk?' class="wk-row-locked"':'')+'>'
+        +(picking?'<td class="wk-pick-td">'+(_lk?'<span title="该部分已提交/已审核，不可编辑">🔒</span>':_wkPickBox(r,e.i))+'</td>':'')
         +(_showBoard?'<td class="wk-boardname">'+_bnCell+'</td>':'')
-        +'<td><textarea onchange="wkSetField('+e.i+',\'board\',this.value)" oninput="_wkTaFit(this)">'+wkEsc(r.board)+'</textarea></td>'
+        +'<td>'+(_lk?'<span class="wk-ro-cell">'+wkEsc(r.board)+'</span>'
+                    :'<textarea onchange="wkSetField('+e.i+',\'board\',this.value)" oninput="_wkTaFit(this)">'+wkEsc(r.board)+'</textarea>')+'</td>'
         /* T-267i87：【完成情况】列 = 事项标题 + 句号 + 进展文本；编辑该列 → 整段写入 progress */
-        +'<td class="wk-pg-td"><textarea onchange="wkSetDone('+e.i+',this.value)" oninput="_wkTaFit(this);wkUpdCnt(this)">'+wkEsc(_wkDoneText(r))+'</textarea><span class="wk-pgcnt">'+_wkCntTxt(_wkDoneText(r))+'</span></td>'
+        +'<td class="wk-pg-td">'+(_lk?'<span class="wk-ro-cell">'+wkEsc(_wkDoneText(r))+'</span>'
+                    :'<textarea onchange="wkSetDone('+e.i+',this.value)" oninput="_wkTaFit(this);wkUpdCnt(this)">'+wkEsc(_wkDoneText(r))+'</textarea>')
+        +'<span class="wk-pgcnt">'+_wkCntTxt(_wkDoneText(r))+'</span></td>'
         +'<td>'+linkCell+'</td>'
         +'<td>'+srcCell+'</td>'
-        +'<td class="wk-delcol"><button class="wk-rowdel" title="删除此行（可撤回）" onclick="wkDelRow('+e.i+')" aria-label="删除此行">'
+        +'<td class="wk-delcol">'+(_lk?'':'<button class="wk-rowdel" title="删除此行（可撤回）" onclick="wkDelRow('+e.i+')" aria-label="删除此行">'
           +'<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 4.2h11M6.4 4.2V3.1a1 1 0 0 1 1-1h1.2a1 1 0 0 1 1 1v1.1M4 4.2l.7 8.3a1.2 1.2 0 0 0 1.2 1.1h4.2a1.2 1.2 0 0 0 1.2-1.1l.7-8.3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>'
-          +'</button></td></tr>';
+          +'</button>')+'</td></tr>';
     });                                          // 类别内行（不再分组）
     h+='</table><div class="wk-addline"><span class="wk-add" onclick="wkAddRow(\''+cat+'\')">＋手工增加</span></div></div>';
   });
@@ -20620,7 +20634,7 @@ function wkSave(onDone){   /* T-267i111：可选 onDone —— 保存成功后�
   var lerr=_wkCheckLen();if(lerr.length){wxAlert('内容超出长度上限，无法保存',lerr.join('\n'));return}   // T-267i84
   sgBegin();                                         // T-265e：保存/提交全流程转圈遮罩（防重复交互）
   var ex=document.getElementById('wkExtras');
-  api('/api/weekly/save?role='+encodeURIComponent(WK.role||''),{method:'POST',body:JSON.stringify({week:WK.week,content:WK.rows,extras:ex?ex.value:'',report_id:WK.editRid||0})})
+  api('/api/weekly/save?role='+encodeURIComponent(WK.role||''),{method:'POST',body:JSON.stringify({week:WK.week,content:_wkSendRows(),extras:ex?ex.value:'',report_id:WK.editRid||0})})
     .then(function(r){
       toast('已保存「'+_wkShortWeek(r.title||'')+'」（'+(r.status==='rejected'?'打回':'未提交')+'）');
       WK.baseline=_wkSnap();                         // T-263：保存成功即刷新脏检查基线（行集保留在内存）
@@ -20645,7 +20659,7 @@ function wkSubmit(){
   var ex=document.getElementById('wkExtras');
   var extras=ex?ex.value:'';
   var doSubmit=function(rid,draftTitle){
-    api('/api/weekly/submit?role='+encodeURIComponent(WK.role||''),{method:'POST',body:JSON.stringify({week:WK.week,content:WK.rows,extras:extras,report_id:rid})})
+    api('/api/weekly/submit?role='+encodeURIComponent(WK.role||''),{method:'POST',body:JSON.stringify({week:WK.week,content:_wkSendRows(),extras:extras,report_id:rid})})
       .then(function(r){
         /* T-267i38：下级未提交不拦截上推——成功提示附未提交名单（仅提醒，可后续集成） */
         var pendNote=(r.pend&&r.pend.length)?('（下级尚未提交：'+r.pend.join('、')+'，可后续集成）'):'';
@@ -20668,7 +20682,7 @@ function wkSubmit(){
         sgFinish();
       });
   };
-  api('/api/weekly/save?role='+encodeURIComponent(WK.role||''),{method:'POST',body:JSON.stringify({week:WK.week,content:WK.rows,extras:extras,report_id:WK.editRid||0})})
+  api('/api/weekly/save?role='+encodeURIComponent(WK.role||''),{method:'POST',body:JSON.stringify({week:WK.week,content:_wkSendRows(),extras:extras,report_id:WK.editRid||0})})
     .then(function(sr){doSubmit(sr.report_id,sr.title||'');})
     .catch(function(e){toast(e.message||'保存失败');sgFinish();});
 }
@@ -20998,6 +21012,7 @@ function wkHistRender(){
       var t=_hkRowTitle(x,rejN2[x.id]);
       inner+='<div class="wk-child wk-hrow wk-hrow-sub">'
         +'<b class="hk-t" title="'+wkEsc(x.name||x.username)+'">'+wkEsc(x.name||x.username)+'</b>'
+        +((x.level===1&&x.node_name)?'<span class="wk-node-tag">'+wkEsc(x.node_name)+'</span>':'')
         +'<span class="hk-c"><span class="wk-badge">'+wkEsc(WK_ROLES[x.role_key]||'')+'</span></span>'
         +'<span class="hk-c">'+wkStBadge(x.status)+'</span>'
         +'<span class="hk-c" style="font-size:12px;color:var(--text2)">'+wkEsc(wkNode)+'</span>'   /* T-267i67/i226：当前节点（本周链状态） */
@@ -21017,6 +21032,7 @@ function wkHistRender(){
       var t=_hkRowTitle(x,rejN[x.id]);
       inner+='<div class="wk-child wk-hrow">'
         +'<b class="hk-t" title="'+wkEsc(t)+'">'+wkEsc(t)+'</b>'
+        +((x.level===1&&x.node_name)?'<span class="wk-node-tag">'+wkEsc(x.node_name)+'</span>':'')
         +'<span></span>'   /* T-267i59：角色列占位——与下级提交行同列对齐 */
         +'<span class="hk-c">'+wkStBadge(x.status)+'</span>'
         +'<span class="hk-c" style="font-size:12px;color:var(--text2)">'+wkEsc(wkNode)+'</span>'   /* T-267i67/i226：当前节点（本周链状态） */
@@ -21111,12 +21127,33 @@ function wkEditDraft(rid){
 function _wkEditDraftGo(rid){
   api('/api/weekly/items?report_id='+rid).then(function(r){
     var rep=r.report||{};
-    /* T-267i22：回填时记录来源行状态——编辑中名称区分 打回/草稿 */
-    WK.editStatus=rep.status||'';
-    WK.pendingBackfill={week:rep.week||WK.week,rid:rid,title:rep.title||'',status:WK.editStatus,extras:rep.extras||'',rows:(r.items||[]).map(_wkItemRow)};
-    if(rep.week&&rep.week!==WK.week)WK.week=rep.week;      // 同步到草稿所属周
-    if(WK_VIEW!=='int'){WK.rows=[];wkShow('int');}
-    else wkLoadPage();
+    var open=function(rows){
+      /* T-267i22：回填时记录来源行状态——编辑中名称区分 打回/草稿 */
+      WK.editStatus=rep.status||'';
+      WK.pendingBackfill={week:rep.week||WK.week,rid:rid,title:rep.title||'',status:WK.editStatus,extras:rep.extras||'',rows:rows};
+      if(rep.week&&rep.week!==WK.week)WK.week=rep.week;      // 同步到草稿所属周
+      if(WK_VIEW!=='int'){WK.rows=[];wkShow('int');}
+      else wkLoadPage();
+    };
+    /* T-267i227（用户 2026-12-08）：组员周报按看板绑定小组拆成多份 → 打回编辑时
+       合并展示全部行，只有**被打回/草稿**的分片可编辑，其余（已提交/已审核/归档）置灰只读。 */
+    if((rep.level||0)===1){
+      api('/api/weekly/parts?week='+encodeURIComponent(rep.week||WK.week)+'&level=1').then(function(p){
+        var rows=[];
+        (p.parts||[]).forEach(function(part){
+          var locked=(['submitted','reviewed','archived'].indexOf(part.status)>=0);
+          (part.items||[]).forEach(function(it){
+            var row=_wkItemRow(it);
+            row._node=part.node_id; row._node_name=part.node_name||'';
+            row._part_status=part.status; row._locked=locked;
+            rows.push(row);
+          });
+        });
+        open(rows.length?rows:(r.items||[]).map(_wkItemRow));
+      }).catch(function(){ open((r.items||[]).map(_wkItemRow)); });
+    }else{
+      open((r.items||[]).map(_wkItemRow));
+    }
   }).catch(function(e){toast(e.message||'读取失败')});
 }
 /* T-263：删除本人草稿/打回行 */

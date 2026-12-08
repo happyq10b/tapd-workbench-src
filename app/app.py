@@ -12749,6 +12749,71 @@ def _weekly_owned_columns(username, nm: str = ''):
     return out
 
 
+def _wk_board_group_node(board_id, username=''):
+    """看板 → 绑定的**小组节点**（workgroups.boards → org_nodes.wg_id）。
+
+    T-267i227：组员周报按事项所属看板分流审核 —— 看板绑定在哪个小组，就由该组组长审。
+    多个组绑同一看板时，优先「本人所在的组」；都不在则取第一个；无绑定返回 0。
+    """
+    if not board_id:
+        return 0
+    wg = [r['id'] for r in dbq("SELECT id, boards FROM workgroups WHERE IFNULL(boards,'')<>''")
+          if board_id in [x.strip() for x in (r['boards'] or '').split(',') if x.strip()]]
+    if not wg:
+        return 0
+    marks = ','.join('?' * len(wg))
+    nodes = [dict(r) for r in dbq(
+        f"""SELECT id, name FROM org_nodes WHERE wg_id IN ({marks})
+              AND node_type IN ('group','special') AND IFNULL(deleted,0)=0 ORDER BY id""",
+        tuple(wg))]
+    if not nodes:
+        return 0
+    # 优先级：① 看板负责人是该组组长（T-267i213 集成锚定看板负责人，同一口径）
+    #          ② 本人是该组**组员**（跨组兼职时按组员身份送审）
+    #          ③ 第一个绑定组
+    _b = dbq('SELECT owner FROM boards WHERE board_id=?', (board_id,))
+    owner = ((_b[0]['owner'] if _b else '') or '').strip()
+    if owner:
+        for n in nodes:
+            e = _wk_reviewer_edge('member', int(n['id']))
+            if e and e['account'] == owner:
+                return int(n['id'])
+    if username:
+        mine = {int(r['node_id']) for r in dbq(
+            """SELECT a.node_id AS node_id FROM org_appointments a
+               JOIN team_members m ON m.id=a.member_id
+               WHERE m.account=? AND a.role_key='member'""", (username,))}
+        for n in nodes:
+            if int(n['id']) in mine:
+                return int(n['id'])
+    return int(nodes[0]['id'])
+
+
+def _wk_row_target_node(row, username, fallback):
+    """一行周报内容应归属的小组节点：事项 → 看板 → 绑定小组；无则回退提交节点。"""
+    cards = [x.strip() for x in str(row.get('src_card') or row.get('card_id') or '').split(';') if x.strip()]
+    if not cards:
+        return int(fallback or 0)
+    cr = dbq('SELECT board_id FROM cards WHERE card_id=?', (cards[0],))
+    if not cr:
+        return int(fallback or 0)
+    return _wk_board_group_node(cr[0]['board_id'], username) or int(fallback or 0)
+
+
+def _wk_split_by_node(rows, username, fallback):
+    """按目标小组节点把行分组（保持原顺序）。"""
+    out = {}
+    for r in rows or []:
+        nid = _wk_row_target_node(r, username, fallback)
+        out.setdefault(nid, []).append(r)
+    return out
+
+
+def _wk_node_name(node_id):
+    r = dbq('SELECT name FROM org_nodes WHERE id=?', (node_id,))
+    return (r[0]['name'] if r else '') or ''
+
+
 def _wk_pull_card_rows(username, week, role_key=''):
     """**拉取命中的事项行**（周报拉取与「拉取按钮可用性」共用同一口径）。
 
@@ -13225,10 +13290,8 @@ def _wk_children(username, ctx, week):
         seen.add(_key)
         lv_c = _WEEKLY_LVL.get(rk, 0)
         rep = _wk_report_of_level(week, acc, lv_c, cand_nid)   # T-267i41：该层级自己的行（不串其他层级）
-        if not rep:
-            # T-267i211：跨组兼职者（如 预算组组员 + 专项组组员）只在一个组提交 → 兜底取该层任意行，
-            #   否则另一个组的组长会永远看到他「未提交」。查看/审核按该行节点定位。
-            rep = _wk_report_of_level(week, acc, lv_c)
+        # T-267i227：**取消跨组兜底** —— 拆分流转后，每个组只认自己的分片；
+        # 原来「取该层任意行」会让统筹组长看到预算组那份已审报告（误显示已审核）。
         # T-267i182（用户 2026-12-07）：**组员**当周负责的板块没有事项 → no_items=1
         #   （前端据此显示「该成员当周无汇报事项」、隐藏催促按钮、并从一键催促中剔除）。
         #   其他岗位（组长/文书/部门长）不适用该判断 —— 他们不按板块拉取。
@@ -13419,8 +13482,25 @@ def weekly_info(week: str = '', role: str = '', username: str = Depends(require_
         _pullable, _pull_reason = _wk_pull_state(username, week, ctx['role_key'])
     else:
         _pullable, _pull_reason = True, ''
+    # T-267i227：组员视角下发**同周全部分片**（跨组拆分后的每份状态/内容），
+    # 供编辑器合并展示：被某个组长打回时，只有该分片可编辑，其余置灰。
+    parts = []
+    if ctx and ctx['level'] == 1:
+        for _r in dbq('''SELECT id, node_id, status, title, extras, submitted_at, updated_at
+                          FROM weekly_reports WHERE week=? AND username=? AND level=1 ORDER BY id''',
+                      (week, username)):
+            _items = [dict(x) for x in dbq(
+                'SELECT seq, category, board, item, progress, src_card, src_name, src_grp'
+                ' FROM weekly_report_items WHERE report_id=? ORDER BY seq', (_r['id'],))]
+            _wk_items_with_board(_items)
+            parts.append({'id': _r['id'], 'node_id': _r['node_id'],
+                          'node_name': _wk_node_name(_r['node_id']),
+                          'status': _r['status'], 'title': _r['title'],
+                          'extras': _r['extras'] or '', 'items': _items,
+                          'updated_at': _r['updated_at'] or ''})
     return {'week': week, 'ctx': ctx, 'my': my, 'children': children, 'unlocked': unlocked,
             'chain_pend': chain_pend, 'reject': reject, 'flows': flows, 'items': items,
+            'parts': parts,
             'week_archived': _wk_week_archived(week),
             # T-267i162：组员【拉取】按钮可用性（无板块负责/当周无事项 → 置灰）
             'pullable': _pullable, 'pull_reason': _pull_reason,
@@ -13665,6 +13745,97 @@ def weekly_card_owners(ids: str = '', username: str = Depends(require_auth)):
     return {'owners': out}
 
 
+def _wk_member_parts_state(week, username):
+    """组员同周的全部分片行（含锁定状态）。"""
+    return [dict(r) for r in dbq(
+        'SELECT * FROM weekly_reports WHERE week=? AND username=? AND level=1 ORDER BY id',
+        (week, username))]
+
+
+def _wk_save_member_split(week, username, ctx, req, request):
+    """T-267i227：组员保存 —— 按「事项所属看板 → 绑定小组」拆成多份草稿。
+
+    锁定分片（已提交/已审核/已归档）**不被覆盖**：前端已置灰，后端再兜底丢弃其行。
+    """
+    eff = _wk_validate_content(req.content)
+    parts = _wk_split_by_node(eff, username, ctx['node_id'])
+    exist = _wk_member_parts_state(week, username)
+    locked = {int(r['node_id']) for r in exist
+              if r['status'] in ('submitted', 'reviewed', 'archived')}
+    parts = {n: rows for n, rows in parts.items() if n not in locked}
+    keep, out_parts = [], []
+    for nid, rows in parts.items():
+        row = next((r for r in exist
+                    if int(r['node_id']) == nid and r['status'] in ('draft', 'rejected')), None)
+        if row:
+            dbe('UPDATE weekly_reports SET extras=?, updated_at=? WHERE id=?',
+                (req.extras or '', _wk_now(), row['id']))
+            _wk_replace_items(row['id'], rows)
+            keep.append(row['id'])
+            out_parts.append({'id': row['id'], 'node_id': nid, 'status': row['status']})
+        else:
+            _ctx = dict(ctx)
+            _ctx['node_id'] = nid
+            rid = _wk_new_draft(week, username, _ctx)
+            _wk_replace_items(rid, rows)
+            dbe('UPDATE weekly_reports SET extras=?, updated_at=? WHERE id=?',
+                (req.extras or '', _wk_now(), rid))
+            keep.append(rid)
+            out_parts.append({'id': rid, 'node_id': nid, 'status': 'draft'})
+    # 本次未出现的可编辑分片 → 删除（用户已清空该部分）；锁定分片保留
+    for r in exist:
+        if r['status'] in ('draft', 'rejected') and r['id'] not in keep:
+            dbe('DELETE FROM weekly_report_items WHERE report_id=?', (r['id'],))
+            dbe('DELETE FROM weekly_reports WHERE id=?', (r['id'],))
+    audit_log(username, client_ip(request), 'weekly_save', week,
+              f'保存组员周报（{len(parts)} 个分片 / {len(eff)} 行）')
+    return {'ok': True, 'report_id': keep[0] if keep else 0, 'status': 'draft',
+            'parts': out_parts, 'locked': sorted(locked)}
+
+
+def _wk_submit_member_split(week, username, ctx, req, request):
+    """T-267i227：组员提交 —— 每份分片独立提交给对应小组组长审核。"""
+    eff = _wk_validate_content(req.content)
+    parts = _wk_split_by_node(eff, username, ctx['node_id'])
+    exist = _wk_member_parts_state(week, username)
+    locked = {int(r['node_id']) for r in exist
+              if r['status'] in ('submitted', 'reviewed', 'archived')}
+    parts = {n: rows for n, rows in parts.items() if n not in locked}
+    results = []
+    for nid, rows in parts.items():
+        off = _wk_official_of(week, username, 1, nid)
+        if off and off['status'] in ('reviewed', 'archived'):
+            continue
+        resub = bool(off and off['status'] == 'submitted')
+        if off:
+            _wk_replace_items(off['id'], rows)
+            dbe('UPDATE weekly_reports SET extras=?, status=?, title=?, submitted_at=?, updated_at=?'
+                ' WHERE id=?', (req.extras or '', 'submitted', week, _wk_now(), _wk_now(), off['id']))
+            rid = off['id']
+        else:
+            _ctx = dict(ctx)
+            _ctx['node_id'] = nid
+            rid = _wk_upsert_report(week, username, _ctx, 'submitted')
+            _wk_replace_items(rid, rows)
+            dbe('UPDATE weekly_reports SET extras=?, submitted_at=?, updated_at=? WHERE id=?',
+                (req.extras or '', _wk_now(), _wk_now(), rid))
+        for r in exist:
+            if int(r['node_id']) == nid and r['status'] in ('draft', 'rejected'):
+                dbe('DELETE FROM weekly_report_items WHERE report_id=?', (r['id'],))
+                dbe('DELETE FROM weekly_reports WHERE id=?', (r['id'],))
+        edge = _wk_reviewer_edge('member', nid)
+        if edge:
+            _wk_notify(edge['account'], username, 'weekly_submit', week,
+                       f'{_wk_member_name(username)} 已提交 {week} 周报（{_wk_node_name(nid)}），待您审核')
+        results.append({'id': rid, 'node_id': nid, 'node_name': _wk_node_name(nid),
+                        'resubmitted': resub})
+    audit_log(username, client_ip(request), 'weekly_submit', week,
+              f'提交组员周报（{len(results)} 个分片）')
+    return {'ok': True, 'status': 'submitted', 'parts': results,
+            'report_id': results[0]['id'] if results else 0,
+            'resubmitted': any(x['resubmitted'] for x in results), 'pend': []}
+
+
 @app.post('/api/weekly/save')
 def weekly_save(req: WeeklySaveReq, username: str = Depends(require_auth), request: Request = None, role: str = ''):
     """T-263 多草稿：report_id 定向覆盖本人草稿/打回行；否则新建草稿（title=周-草稿N）。
@@ -13675,6 +13846,9 @@ def weekly_save(req: WeeklySaveReq, username: str = Depends(require_auth), reque
     ctx = _weekly_context(username, role)
     if not ctx and not is_admin(username):
         raise HTTPException(403, '您暂未列入周报链（无架构任命），请联系管理员')
+    # T-267i227：组员按看板绑定小组拆分保存（跨组事项分别成稿）
+    if ctx and ctx['level'] == 1:
+        return _wk_save_member_split(week, username, ctx, req, request)
     if req.report_id:
         row = _wk_report_row(req.report_id)
         if not row or row['username'] != username:
@@ -13711,6 +13885,9 @@ def weekly_submit(req: WeeklySaveReq, username: str = Depends(require_auth), req
     ctx = _weekly_context(username, role)
     if not ctx:
         raise HTTPException(403, '您暂未列入周报链（无架构任命），请联系管理员')
+    # T-267i227：组员按看板绑定小组拆分提交（各组长分别审核）
+    if ctx['level'] == 1:
+        return _wk_submit_member_split(week, username, ctx, req, request)
     children = _wk_children(username, ctx, week)
     # T-267i38（2026-12-02 用户口径）：下级未提交**不妨碍**上级提交——集成允许部分内容，
     # 未提交的下级可后续集成/补交，不再拦截上推（仅保留归档周/已审核等拦截）。
@@ -13979,7 +14156,7 @@ def weekly_history(role: str = '', username: str = Depends(require_auth)):
                                        FROM weekly_reports WHERE username=? AND role_key=? ORDER BY id DESC''',
                                     (username, rk))]
         # 该角色下全部人员的非草稿周报（草稿仅本人可见，超管列表同样不展示）
-        children = [dict(r) for r in dbq('''SELECT id, week, username, name, level, role_key, status, extras, title, submitted_at, updated_at
+        children = [dict(r) for r in dbq('''SELECT id, week, username, name, level, role_key, node_id, status, extras, title, submitted_at, updated_at
                                             FROM weekly_reports WHERE role_key=? AND status!='draft' ORDER BY id DESC''', (rk,))]
         ctx = {'role_key': rk, 'role_name': _WEEKLY_ROLE_NAME.get(rk, ''),
                'my_roles': [{'role_key': k, 'role_name': _WEEKLY_ROLE_NAME.get(k, ''),
@@ -13997,9 +14174,21 @@ def weekly_history(role: str = '', username: str = Depends(require_auth)):
             accs = [c['account'] for c in _wk_children(username, ctx, _wk_default_week())]
             if accs:
                 marks = ','.join('?' * len(accs))
-                children = [dict(r) for r in dbq(f'''SELECT id, week, username, name, level, role_key, status, extras, title, submitted_at, updated_at
+                children = [dict(r) for r in dbq(f'''SELECT id, week, username, name, level, role_key, node_id, status, extras, title, submitted_at, updated_at
                                                      FROM weekly_reports WHERE username IN ({marks})
                                                      AND status IN ('submitted','reviewed','archived','rejected') ORDER BY id DESC''', accs)]
+    # T-267i227：只保留「审核边=我×当前角色」的分片 —— 拆分后同一成员有多份，
+    #   其他组的分片不归我审，不能出现在我的历史列表里（否则会显示可审核但实际 403）
+    if ctx and not super_view:
+        _keep = []
+        for _r in children:
+            _e = _wk_reviewer_edge(_r['role_key'], _r['node_id'])
+            if _e and _e['account'] == username and _e['role_key'] == ctx['role_key']:
+                _keep.append(_r)
+        children = _keep
+    # T-267i227：历史行补小组名（同周拆分后多份，需区分是哪个组的分片）
+    for _r in own + children:
+        _r['node_name'] = _wk_node_name(_r.get('node_id') or 0)
     archives = {r['week']: r['archived_at'] for r in dbq('SELECT week, archived_at FROM weekly_archive')}
     # T-264：各周报的来源人集合（历史页来源人筛选用；src_name 行内「;」分隔）
     ids = [r['id'] for r in own] + [r['id'] for r in children]
@@ -14070,6 +14259,27 @@ def _wk_items_with_board(items):
     for it in items:
         it['board_name'] = _wk_join_board_names(it.get('src_card'), name_map)
     return items
+
+
+@app.get('/api/weekly/parts')
+def weekly_parts(week: str = '', level: int = 1, username: str = Depends(require_auth)):
+    """T-267i227：本人某周某层级的**全部分片**（跨组拆分后的每一份：节点/状态/内容）。
+
+    组员被打回后编辑时，前端据此合并展示：只有被打回的分片可编辑，其余置灰只读。
+    """
+    week = _wk_norm_week(week or _wk_default_week())
+    out = []
+    for r in dbq("""SELECT id, node_id, status, title, extras, submitted_at, updated_at
+                    FROM weekly_reports WHERE week=? AND username=? AND level=? ORDER BY id""",
+                 (week, username, level)):
+        items = [dict(x) for x in dbq(
+            "SELECT seq, category, board, item, progress, src_card, src_name, src_grp"
+            " FROM weekly_report_items WHERE report_id=? ORDER BY seq", (r['id'],))]
+        _wk_items_with_board(items)
+        out.append({'id': r['id'], 'node_id': r['node_id'], 'node_name': _wk_node_name(r['node_id']),
+                    'status': r['status'], 'title': r['title'], 'extras': r['extras'] or '',
+                    'items': items, 'updated_at': r['updated_at'] or ''})
+    return {'week': week, 'level': level, 'parts': out}
 
 
 @app.get('/api/weekly/items')
