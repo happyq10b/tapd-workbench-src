@@ -19738,17 +19738,17 @@ function _wkBoardsOf(r){
 }
 /* T-267i228：组员【去向】列 —— 该行提交后流转到的下一处理人（小组组长）。
    与提交分流同源：只看**首个**事项链接（`_wk_row_target_node` 口径），多链接不合并姓名。
+   T-267i236（用户 2026-12-08）：去向**完全跟随事项链接**——还没选链接（或链接为空）时显示「—」，
+   不预填本组组长（未选链接时行本身也保存不了）。
    取值优先级：① 首个链接卡片的去向（拉取行 / 链接候选随卡片索引下发，链接变更后实时更新）；
-              ② 行上的后端快照 dest（卡片不可见等兜底）；
-              ③ 无链接（手工新增行）→ 提交时回退当前节点 → 当前节点的审核人。 */
+              ② 行上的后端快照 dest（卡片不可见等兜底）；③ 无链接 → 「—」。 */
 function _wkRowDest(r){
   var ids=String(r&&r.src_card||'').split(';').filter(Boolean);
-  var c=ids.length?(WK._cardIdx&&WK._cardIdx[ids[0]]):null;
+  if(!ids.length)return [];
+  var c=WK._cardIdx&&WK._cardIdx[ids[0]];
   var d=(c&&c.dest)||'';
   if(d)return [d];
-  if(ids.length)return String((r&&r.dest)||'').split('、').filter(Boolean);
-  var rv=WK.info&&WK.info.ctx&&WK.info.ctx.reviewer;
-  return (rv&&rv.name)?[rv.name]:[];
+  return String((r&&r.dest)||'').split('、').filter(Boolean);
 }
 /* T-267i87：【完成情况】列文本 = 事项标题 + 中文句号（末尾已有句号则不重复加）+ 进展文本 */
 function _wkDoneText(r){
