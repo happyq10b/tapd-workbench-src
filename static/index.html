@@ -1533,7 +1533,8 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-name.wk-nc{cursor:default}
 .wk-name.wk-nc:hover{background:none}
 /* T-267i47：周报集成卡栅格化——复选框/姓名/角色/状态/备注/操作 六列严格对齐不拥挤 */
-.wk-child.wk-grid{display:grid;grid-template-columns:22px 64px 78px 78px minmax(0,1fr) auto;gap:10px;align-items:center}   /* T-267i72：职位/状态列全部定宽——未提交徽标跨行严格对齐，不随徽标字数浮动 */
+.wk-child.wk-grid{display:grid;grid-template-columns:22px 64px 76px 78px 78px minmax(0,1fr) auto;gap:10px;align-items:center}   /* T-267i72：职位/状态列全部定宽——未提交徽标跨行严格对齐，不随徽标字数浮动；T-267i211：姓名后加「小组」列 */
+.wk-child.wk-grid>.wk-grp{font-size:11.5px;color:var(--text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .wk-child.wk-grid>.wk-badge{white-space:nowrap}
 .wk-child.wk-grid>.hk-c{margin-left:12px}   /* T-267i70：职位与状态徽标间距放宽（备注列弹性吸收） */
 /* T-267i62：姓名紧贴勾选框（左对齐），与职位徽标之间留宽松间距 */
@@ -18905,24 +18906,10 @@ function wkLoadPage(){
     body.innerHTML=wkFillHtml(info);   // T-265：删除【我的周报待办】板块
     /* T-267i46：年份/周数与流程条移入页面顶栏（截图标注位） */
     var ts=document.getElementById('wkTopSel');
-    if(ts){
-      /* T-267i210（用户 2026-12-07「专项小组的架构未在周报中生效」）：
-         多角色 / 同岗位多节点（常规组 + 专项组）→ 顶栏给一个「视角」下拉，可切到专项组。 */
-      var _roles=(info.ctx&&info.ctx.my_roles)||[];
-      var _roleSel='';
-      if(_roles.length>1){
-        _roleSel='<select id="wkRoleSel" class="wk-week" onchange="wkRoleChange()" title="我的视角（角色 / 节点）">'
-          + _roles.map(function(r){
-              var v=r.pick||r.role_key;
-              return '<option value="'+esc(v)+'"'+(v===(WK.role||'')?' selected':'')+'>'
-                + esc((r.role_name||r.role_key)+(r.node_name?' · '+r.node_name:''))+'</option>';
-            }).join('')
-          + '</select>';
-      }
-      ts.innerHTML='<select id="wkYearSel" class="wk-week" onchange="wkYearChange()" title="年份筛选（切换年份，周数选项随年份变化）"></select>'
-        +'<select id="wkWeek" class="wk-week" onchange="wkReload()" title="周数筛选"></select>'
-        +_roleSel;
-    }
+    if(ts)ts.innerHTML='<select id="wkYearSel" class="wk-week" onchange="wkYearChange()" title="年份筛选（切换年份，周数选项随年份变化）"></select>'
+      +'<select id="wkWeek" class="wk-week" onchange="wkReload()" title="周数筛选"></select>';
+    /* T-267i211（用户 2026-12-08）：顶栏「视角」下拉与流程条的角色切换重复 → 已移除；
+       组长带多个组时在集成列表里**直接合并展示两组成员**（行上带小组名称）。 */
     var tf=document.getElementById('wkTopFlow');
     if(tf)tf.innerHTML=info.ctx?wkFlowBar(info):'';   // T-267i52：管理员无任命(ctx=null)时流程条留空，不炸
     if(pb){var ex0=document.getElementById('wkExtras');if(ex0)ex0.value=pb.extras||'';wkHistReset();}
@@ -20420,6 +20407,7 @@ function wkChildrenBrief(info){
   var meRow='<div class="wk-child wk-grid">'
     +'<input type="checkbox" style="cursor:pointer" '+(WK.asmSel['__me__']?'checked':'')+' onchange="wkAsmSel(\'__me__\',this.checked)" title="勾选【我】后点【集成/追加/剔除】= 对自己负责的板块执行拉取组操作">'
     +'<b class="wk-name'+(_wkSrcHas(myNm)?' on':'')+nc+'" onclick="wkSrcToggleName(\''+wkEsc(myNm)+'\')" title="点击按来源人筛选下方表格行">我</b>'
+    +'<span class="wk-grp"></span>'
     +'<span class="wk-badge">'+wkEsc(info.ctx?info.ctx.role_name:'')+'</span>'
     +'<span class="hk-c">'+wkStBadge(mySt)+'</span>'   /* T-267i60/61：【我】行与其他行同一徽标渲染 */
     /* T-267i182：组员当周负责的板块没有事项 → 备注列显示说明（与下级行同款） */
@@ -20442,6 +20430,7 @@ function wkChildrenBrief(info){
     return '<div class="wk-child wk-grid">'
       +'<input type="checkbox" style="cursor:pointer" '+(can?'':'disabled')+' '+(WK.asmSel[c.account]?'checked':'')+' onchange="wkAsmSel(\''+wkEsc(c.account)+'\',this.checked)" title="'+(can?'已审核：勾选后点【集成】或【追加】获取该下级的周报':'未审核，不可勾选集成')+'">'
       +'<b class="wk-name'+(_wkSrcHas(c.name)?' on':'')+nc+'" onclick="wkSrcToggleName(\''+wkEsc(c.name)+'\')" title="点击按来源人筛选下方表格行">'+wkEsc(c.name)+'</b>'
+      +'<span class="wk-grp" title="所属小组">'+wkEsc(c.node_name||'')+'</span>'
       +'<span class="wk-badge">'+wkEsc(c.role_name)+'</span><span class="hk-c">'+wkStBadge(c.status)+'</span>'   /* T-267i73：状态与【我】行同构（hk-c包装）——未提交左边缘跨行严格对齐 */
       +(c.extras?'<span class="wk-remark-inline" onclick="this.classList.toggle(\'open\')" title="点击展开 / 收起备注">'+wkEsc(c.extras)+'</span>'
                 :(c.no_items?'<span class="wk-noitem">该成员当周无汇报事项</span>':'<span></span>'))
@@ -20673,10 +20662,6 @@ function wkSetRole(rk,selEl){
   WK.role=rk;
   _wkDiscard();
   wkLoadPage();
-}
-function wkRoleChange(){
-  var sel=document.getElementById('wkRoleSel');
-  if(sel)wkSetRole(sel.value,sel);
 }
 /* ---------- 待办（T-250j2：单页整合——去填报/去审核改为页内锚点滚动） ---------- */
 // ---------- 周报历史独立界面（T-250k / T-263 改版）：本人（按角色隔离）+ 链上下级正式件，角色/周数/状态筛选 ----------

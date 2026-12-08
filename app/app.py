@@ -13112,6 +13112,10 @@ def _wk_children(username, ctx, week):
         seen.add(_key)
         lv_c = _WEEKLY_LVL.get(rk, 0)
         rep = _wk_report_of_level(week, acc, lv_c, cand_nid)   # T-267i41：该层级自己的行（不串其他层级）
+        if not rep:
+            # T-267i211：跨组兼职者（如 预算组组员 + 专项组组员）只在一个组提交 → 兜底取该层任意行，
+            #   否则另一个组的组长会永远看到他「未提交」。查看/审核按该行节点定位。
+            rep = _wk_report_of_level(week, acc, lv_c)
         # T-267i182（用户 2026-12-07）：**组员**当周负责的板块没有事项 → no_items=1
         #   （前端据此显示「该成员当周无汇报事项」、隐藏催促按钮、并从一键催促中剔除）。
         #   其他岗位（组长/文书/部门长）不适用该判断 —— 他们不按板块拉取。
@@ -13125,30 +13129,45 @@ def _wk_children(username, ctx, week):
         out.append({'account': acc, 'name': _wk_member_name(acc), 'role_key': rk,
                     'role_name': _WEEKLY_ROLE_NAME.get(rk, ''),
                     'level': lv_c, 'is_chain': 1,
-                    'node_id': int(cand_nid or 0),         # T-267i210：查看/审核下级时精确定位行
+                    'node_id': int(rep['node_id']) if (rep and rep.get('node_id')) else int(cand_nid or 0),
                     'node_name': node_name or '',          # 所属架构节点（看板分组）
                     'status': rep['status'] if rep else '',
                     'no_items': bool(no_items),
                     'extras': (rep['extras'] or '') if rep else ''})
 
     if lv == 2:                     # 组长 → 本组成员（任命 ∪ 组名绑定）
-        gn = dbq('SELECT name FROM org_nodes WHERE id=?', (nid,))
-        cands = []
-        for r in dbq('''SELECT m.account AS account FROM org_appointments a
-                        JOIN team_members m ON m.id=a.member_id
-                        WHERE a.node_id=? AND a.role_key='member' ''', (nid,)):
-            cands.append(r['account'])
-        if gn:
-            # T-267i184：本组**已有任命**的账号不再按组名绑定并入组员候选
-            #   （lsy 是组长、workgroups 也写着成本组 → 曾在自己下级列表里出现为「组员」，自审风险）
-            _appointed = {x['account'] for x in dbq(
-                '''SELECT DISTINCT m.account AS account FROM org_appointments a
-                   JOIN team_members m ON m.id=a.member_id WHERE a.node_id=?''', (nid,))}
-            for r in _wk_bound_accounts([gn[0]['name']]):
-                if r['account'] not in _appointed:
-                    cands.append(r['account'])
-        for acc in cands:
-            _add(acc, 'member', nid, gn[0]['name'] if gn else '')
+        # T-267i211（用户 2026-12-08）：组长可能同时带多个组（常规组 + 专项组）——
+        #   **直接合并展示两组成员**，每行带小组名称；同一人只出现一次（第一个组）。
+        _lead = [r['node_id'] for r in dbq(
+            '''SELECT a.node_id AS node_id FROM org_appointments a
+               JOIN org_nodes n ON n.id=a.node_id
+               JOIN team_members m ON m.id=a.member_id
+               WHERE m.account=? AND a.role_key='group_leader' AND IFNULL(n.deleted,0)=0
+               ORDER BY CASE n.node_type WHEN 'group' THEN 0 WHEN 'special' THEN 1 ELSE 2 END, n.id''',
+            (username,))]
+        if nid not in _lead:
+            _lead.insert(0, nid)
+        _added_members = set()
+        for _lnid in _lead:
+            gn = dbq('SELECT name FROM org_nodes WHERE id=?', (_lnid,))
+            cands = []
+            for r in dbq('''SELECT m.account AS account FROM org_appointments a
+                            JOIN team_members m ON m.id=a.member_id
+                            WHERE a.node_id=? AND a.role_key='member' ''', (_lnid,)):
+                cands.append(r['account'])
+            if gn:
+                # T-267i184：本组**已有任命**的账号不再按组名绑定并入组员候选
+                _appointed = {x['account'] for x in dbq(
+                    '''SELECT DISTINCT m.account AS account FROM org_appointments a
+                       JOIN team_members m ON m.id=a.member_id WHERE a.node_id=?''', (_lnid,))}
+                for r in _wk_bound_accounts([gn[0]['name']]):
+                    if r['account'] not in _appointed:
+                        cands.append(r['account'])
+            for acc in cands:
+                if acc in _added_members:
+                    continue
+                _added_members.add(acc)
+                _add(acc, 'member', _lnid, gn[0]['name'] if gn else '')
     elif lv in (3, 4):              # 部门文书/部门长 → 部门子树内「审核边=我×当前角色」的直连下级
         sub = _org_node_descendants(nid) | {nid}
         marks = ','.join('?' * len(sub))
