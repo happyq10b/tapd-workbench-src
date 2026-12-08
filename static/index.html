@@ -18178,7 +18178,7 @@ function renderEditArea(){
     // 看板名称（2026-11-10 #124）：可直接改名 —— 权限与基本信息同口径（canEdit）；
     //   改名后 boards 表 + cards 冗余 board_name 由后端一并同步，目录/卡片实时更新
     +'<div class="bc-section"><div class="lab"><span class="req">*</span>看板名称</div>'
-    +'<input type="text" class="form-input" id="bc_board_name" maxlength="100" style="max-width:320px"'+roAttr
+    +'<input type="text" class="form-input" id="bc_board_name" maxlength="100" style="max-width:340px"'+roAttr
     +' value="'+esc(BC_FORM.board_name||'')+'" oninput="BC_FORM.board_name=this.value" title="看板名称（目录树、看板卡片、事项导出中显示的名字）"></div>'
     +'<div class="bc-section"><div class="lab"><span class="req">*</span>归属部门</div>'
     +'<div style="display:flex;gap:14px;align-items:center;flex-wrap:nowrap">'
