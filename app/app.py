@@ -12940,6 +12940,9 @@ def _weekly_context(username, role_pick=''):
         lv = _WEEKLY_LVL.get(r['role_key'])
         if not lv:
             continue
+        # T-267i234：名下有看板的组长才是周报链节点；无看板组长的岗位不进 my_roles（不能切到空视角）
+        if r['role_key'] == 'group_leader' and not _wk_leader_node_valid(username):
+            continue
         d = dict(r)
         d['level'] = lv
         key = (r['role_key'], int(r['node_id'] or 0))
@@ -12987,8 +12990,8 @@ def _weekly_context(username, role_pick=''):
         return None
     nid, lv = best['node_id'], best['level']
     # T-267i92：链 5 级 —— 组员→组长→部门文书→部门长→中心文书（中心文书=链末）
-    if lv == 1:      # 组员 → 组长（无组长则沿链上溯）
-        reviewer = _wk_appt_on(nid, 'group_leader') or \
+    if lv == 1:      # 组员 → 组长（无有效组长则沿链上溯）
+        reviewer = _wk_valid_leader_on(nid) or \
             _wk_find_reviewer(nid, ['dept_clerk', 'dept_head', 'center_clerk'])
     elif lv == 2:    # 组长 → 部门文书 → 部门长 → 中心文书
         reviewer = _wk_find_reviewer(nid, ['dept_clerk', 'dept_head', 'center_clerk'])
@@ -13044,6 +13047,29 @@ def _wk_has_leader_role(username: str) -> bool:
     return bool(dbq("""SELECT 1 AS hit FROM org_appointments a
                        JOIN team_members m ON m.id=a.member_id
                        WHERE m.account=? AND a.role_key='group_leader' LIMIT 1""", (username,)))
+
+
+def _wk_leader_node_valid(account: str) -> bool:
+    """组长岗位是否具备**周报链节点资格** —— T-267i234（用户 2026-12-08）：
+    「hfc 虽然是组长，但名下没有任何负责的看板，这种情况不应该有组长的节点」。
+
+    组长节点的动作 = 拉取/集成自己负责的看板（T-267i213 锚定 boards.owner）；
+    名下无看板 → 该节点没有任何可做的事，既不作为自己的上报环节，也不作为他人的审核人。
+    """
+    return bool(_wk_owned_board_ids(account))
+
+
+def _wk_valid_leader_on(node_id):
+    """该节点上**有效**的组长（名下有负责的看板）；多个组长时取第一个有效的，无则 None。"""
+    rows = dbq('''SELECT a.node_id AS node_id, a.role_key AS role_key, m.account AS account, m.name AS name
+                  FROM org_appointments a JOIN team_members m ON m.id=a.member_id
+                  WHERE a.node_id=? AND a.role_key='group_leader' ORDER BY a.id''', (node_id,))
+    for r in rows:
+        if _wk_leader_node_valid(r['account']):
+            d = dict(r)
+            d['level'] = _WEEKLY_LVL.get(d['role_key'], 0)
+            return d
+    return None
 
 
 def _wk_member_excluded_boards(username: str) -> set:
@@ -13255,7 +13281,8 @@ def _wk_reviewer_edge(rk, node_id):
     否则中心级链路（部门长件→中心文书审）会被判无审核边。"""
     # T-267i92：链 5 级（gm/center_head 已移出周报链）
     if rk == 'member':
-        return _wk_appt_on(node_id, 'group_leader') or \
+        # T-267i234：名下有看板的组长才是有效节点；无看板组长 → 沿链上溯到文书
+        return _wk_valid_leader_on(node_id) or \
             _wk_find_reviewer(node_id, ['dept_clerk', 'dept_head', 'center_clerk'])
     if rk == 'group_leader':
         return _wk_find_reviewer(node_id, ['dept_clerk', 'dept_head', 'center_clerk'])

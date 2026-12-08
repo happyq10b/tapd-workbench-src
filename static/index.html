@@ -19113,10 +19113,14 @@ function wkFlowBar(info){
   var mine={};   // T-250z2：多角色人员——链条上自己的全部环节可点击切换编辑视角（后续各角色编辑界面差异化）
   // T-267i210：同岗位多节点时取第一条（默认视角），节点切换走顶栏「视角」下拉
   (info.ctx.my_roles||[]).forEach(function(r){if(!mine[r.role_key])mine[r.role_key]=r;});
+  /* T-267i234（用户 2026-12-08）：组员的上报链**不经过组长**（本组组长名下无看板 / 本组无组长）→
+     该环节不存在，整段不渲染（序号顺延）；本人另有效组长岗位时仍保留（可切换视角）。 */
+  var skipLeader=(myRk==='member'&&rvRk!=='group_leader'&&!mine['group_leader']);
   var idx=0,h='<div class="wx-steps">';
   CHAIN.forEach(function(p){
-    idx++;
     var rk=p[0], nm=p[1], cls='wx-step', label, attr='';
+    if(skipLeader&&rk==='group_leader')return;
+    idx++;
     if(rk===myRk){cls+=' now';label='我 · '+nm;}   // 当前生效岗位
     else if(mine[rk]){
       cls+=' mine';label='我 · '+nm;
