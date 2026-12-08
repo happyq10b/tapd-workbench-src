@@ -12776,7 +12776,7 @@ def _wk_pull_card_rows(username, week, role_key=''):
                          AND ({" OR ".join(conds)})''', tuple(args)):
             out[r['card_id']] = dict(r)
     if (role_key or '').strip() == 'member':
-        own_bids = _wk_owned_board_ids(username)
+        own_bids = _wk_member_excluded_boards(username)
         # 事项负责人可能是**多人**（`;`/`、`/`,` 分隔）→ SQL 取当周候选后在 Python 侧拆分比对，
         #   避免 LIKE 子串误命中（如「王伟」命中「王伟娜」）
         for r in dbq('''SELECT cd.card_id AS card_id, cd.card_name AS item,
@@ -12974,11 +12974,32 @@ def _wk_owned_board_ids(username: str) -> set:
     return out
 
 
-def _wk_pull_scope_columns(username: str, role_key: str = ''):
-    """周报**拉取**范围（按角色区分）—— T-267i214（用户 2026-12-08）：
+def _wk_has_leader_role(username: str) -> bool:
+    """本人是否有**组长**岗位（决定「自己负责的看板」能否在组长阶段拉到）。"""
+    return bool(dbq("""SELECT 1 AS hit FROM org_appointments a
+                       JOIN team_members m ON m.id=a.member_id
+                       WHERE m.account=? AND a.role_key='group_leader' LIMIT 1""", (username,)))
 
-      · 组员(member)：本人负责的板块，但**排除本人是看板负责人的看板**
+
+def _wk_member_excluded_boards(username: str) -> set:
+    """组员阶段需要**隔离**的看板：本人是看板负责人 **且** 本人有组长岗位。
+
+    T-267i221（用户 2026-12-08「隔离不拉取的是自己作为看板负责人的板块事项，
+    这部分事项作为组长时拉取，不至于重复」）：
+      · 有组长岗位 → 这些看板在组长阶段拉，组员阶段隔离（两阶段不重复）；
+      · **没有组长岗位** → 组长阶段根本不存在，若仍隔离会永久漏拉 → 不隔离。
+    """
+    if not _wk_has_leader_role(username):
+        return set()
+    return _wk_owned_board_ids(username)
+
+
+def _wk_pull_scope_columns(username: str, role_key: str = ''):
+    """周报**拉取**范围（按角色区分）—— T-267i214 / T-267i221（用户 2026-12-08）：
+
+      · 组员(member)：本人负责的板块，**排除「本人是看板负责人」的看板**
         （这些留给「组长」阶段拉，保证同一人在组员/组长两个节点之间不重复拉取）；
+        本人没有组长岗位时不做该隔离（否则永远拉不到）。
       · 组长(group_leader)：本人是**看板负责人**的看板下的**全部板块**；
       · 文书 / 部门长 / 中心文书 / 总经理 / 中心负责人 / 无角色：沿用「板块负责人」口径。
     """
@@ -12987,7 +13008,8 @@ def _wk_pull_scope_columns(username: str, role_key: str = ''):
         return _weekly_owned_columns(username)
     owned = _wk_owned_board_ids(username)
     if rk == 'member':
-        return [c for c in _weekly_owned_columns(username) if c['board_id'] not in owned]
+        excl = _wk_member_excluded_boards(username)
+        return [c for c in _weekly_owned_columns(username) if c['board_id'] not in excl]
     if not owned:
         return []                      # 不是任何看板负责人 → 组长阶段没有可拉的
     out = []
