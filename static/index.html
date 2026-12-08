@@ -4698,6 +4698,7 @@ function renderMsgList(list){
   const box=document.getElementById('msgList');
   if(!box)return;
   window._msgCount=list.length;   // T-240：清空按钮可用性依据
+  window._MSG_LIST=list||[];      // T-267i238：协同邀请审批用（invite id → board_id）
   const cb=document.getElementById('msgClearBtn');
   if(cb)cb.disabled=!list.length;
   if(!list.length){
@@ -4714,12 +4715,19 @@ function renderMsgList(list){
         ?`<b>${esc(_sname)}</b> · 周报`
         :`<b>${esc(_sname)}</b> 的消息`);
     const weekly=m.kind&&m.kind.indexOf('weekly_')===0;
+    /* T-267i238：跨组协同邀请 —— 被邀请人/其组长在消息里直接同意/拒绝 */
+    const _inv=(m.kind==='board_collab_invite'&&m.invite&&m.invite.can_act)
+      ?`<div style="display:flex;gap:8px;margin-top:6px">
+          <button class="wk-btn p" onclick="event.stopPropagation();decideCollabInvite(${m.invite.id},'approve',this)">同意</button>
+          <button class="wk-btn" onclick="event.stopPropagation();decideCollabInvite(${m.invite.id},'reject',this)">拒绝</button>
+        </div>`:'';
     return `<div class="msg-item ${unread?'unread':'read'}" data-id="${m.id}" data-card="${esc(m.card_id||'')}" data-kind="${esc(m.kind||'')}" title="${unread?'未读 · 点击查看并标记已读':(weekly?'点击进入周报对应界面':'点击查看详情')}">
       <span class="msg-dot"></span>
       <div class="mi-body">
         <div class="mi-title">${title}</div>
         <div class="mi-text">${esc(m.content||'')}</div>
-        <div class="mi-meta">${esc(m.created_at||'')}${weekly?' · 点击进入周报':(m.card_id&&!weekly?' · 点击跳转对应事项':'')}</div>
+        <div class="mi-meta">${esc(m.created_at||'')}${weekly?' · 点击进入周报':(m.kind==='board_collab_invite'?' · 看板协同邀请':(m.card_id&&!weekly?' · 点击跳转对应事项':''))}</div>
+        ${_inv}
       </div>
     </div>`;
   }).join('');
@@ -4750,6 +4758,7 @@ async function openMessage(id){
     if(kind==='weekly_submit')setTimeout(function(){var el=document.getElementById('wkFillSec');if(el)el.scrollIntoView({behavior:'smooth'})},900);
     return;
   }
+  if(kind==='board_collab_invite'){toast('请在消息内点击【同意】或【拒绝】处理协同邀请');return;}
   if(cardId){
     closeMsgPanel();
     // 跳转到对应事项：先定位到它所在的看板，再打开详情弹窗
@@ -4757,6 +4766,22 @@ async function openMessage(id){
   }else{
     toast('已标记为已读');
   }
+}
+// T-267i238：消息中心内直接审批跨组协同邀请
+async function decideCollabInvite(inviteId, action, btn){
+  const m=(window._MSG_LIST||[]).find(function(x){return x.invite&&x.invite.id===inviteId;});
+  const bid=m&&m.invite?m.invite.board_id:'';
+  if(!bid){toast('邀请信息已失效，请刷新消息');return;}
+  if(btn)btn.disabled=true;
+  try{
+    const r=await api('/api/boards/'+encodeURIComponent(bid)+'/collab/decide',
+      {method:'POST',body:JSON.stringify({invite_id:inviteId,action:action})});
+    toast(action==='approve'
+      ? (r&&r.added?'已同意，协同人员已加入看板':'已同意（等待对方同意后生效）')
+      : '已拒绝协同邀请');
+    await openMsgPanel();
+  }catch(e){toast(e.message||'操作失败');}
+  finally{if(btn)btn.disabled=false;}
 }
 // 跳转到一个事项（跨看板时先切换看板）
 async function jumpToCard(cardId){
@@ -16131,6 +16156,21 @@ function renderBoardChecks(boards, limit, searchTerm, readonly){
   //    否则保存时不在池里的已绑项会被当成「取消勾选」误清掉。
   const mineIds=WG_MY_BINDABLE||null;
   if(mineIds) pool=pool.filter(b=>mineIds.includes(b.board_id)||sel.includes(b.board_id));
+  /* T-267i238（用户 2026-12-08）：一个看板只能绑定一个小组 ——
+     已被**其他小组**绑定的看板不再出现在候选里（本节点已绑的始终保留，避免保存时被误清）。 */
+  if(!isDeptNode){
+    const myId=node?node.id:0;
+    const boundElse=new Set();
+    (ORG_FLAT||[]).forEach(function(x){
+      if(!x||x.id===myId)return;
+      if(x.node_type!=='group'&&x.node_type!=='special')return;
+      String(x.wg_boards||'').split(',').forEach(function(bid){
+        bid=bid.trim();
+        if(bid&&sel.indexOf(bid)<0)boundElse.add(bid);
+      });
+    });
+    pool=pool.filter(function(b){return !boundElse.has(b.board_id)||sel.indexOf(b.board_id)>=0;});
+  }
   const totalPool=pool.length;
   if(search) pool=pool.filter(b=>((b.board_name||'').toLowerCase().includes(search))||((b.board_id||'').toLowerCase().includes(search)));
   const chk=pool.map(b=>`<label class="tm-grp-opt${sel.includes(b.board_id)?' on':''}" style="display:flex;align-items:center;gap:6px;height:28px;box-sizing:border-box;border:1px solid var(--border);border-radius:4px;padding:2px 8px;background:var(--bg)"><input type="checkbox" class="g_brd_chk" value="${esc(b.board_id)}" ${sel.includes(b.board_id)?'checked':''}${readonly?' disabled':''}><span style="font-size:12.5px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(b.board_name)}</span><span style="font-size:11.5px;color:var(--text3);flex:none" title="看板负责人">（负责人：${esc(b.owner_name||b.owner||'未指定')}）</span>${(!mineIds||mineIds.includes(b.board_id))?'':'<span style="font-size:10px;color:var(--text3);flex-shrink:0">已绑定</span>'}</label>`).join('');
@@ -18153,9 +18193,11 @@ function bcSelect(bid){
   bcSwitchLock(b);   // 编辑锁：换选看板即切换持有者
   BC_FORM={board_name:b.board_name||'',dept:b.dept||'',dept_node_id:b.dept_node_id||bcDeptNodeId(b.dept||''),status:b.status||'启用',remark:b.remark||'',
           owner:b.owner||'',participants:(b.participants||'').split(',').filter(Boolean),
-          collab_depts:(b.collab_depts||'').split(',').filter(Boolean)};   // T-013d
+          collab_depts:(b.collab_depts||'').split(',').filter(Boolean),collab_pick:[]};   // T-013d / T-267i238
   // 部门约束（2026-11-12）：存量数据不符合归属部门约束的负责人/参与人 → 过滤+提示
   bcFilterAclByDept();
+  BC_GROUP_INFO=null;   // T-267i238：绑定小组/组员池/跨组协同（异步加载后重绘）
+  bcLoadGroupInfo(b.board_id,function(){renderEditArea();});
   renderBoardList();
   renderEditArea();
 }
@@ -18165,7 +18207,9 @@ function configBoard(){
   BC_SELECTED=unconf[0];
   BC_EDIT_ID=0;
   bcSwitchLock(unconf[0]);   // 未配置看板：无编辑锁，换选即释放上一把
-  BC_FORM={board_name:unconf[0].board_name||'',dept:(bcDefaultDept().dept||''),dept_node_id:(bcDefaultDept().dept_node_id||0),status:'启用',remark:'',owner:'',participants:[],collab_depts:[]};
+  BC_FORM={board_name:unconf[0].board_name||'',dept:(bcDefaultDept().dept||''),dept_node_id:(bcDefaultDept().dept_node_id||0),status:'启用',remark:'',owner:'',participants:[],collab_depts:[],collab_pick:[]};
+  BC_GROUP_INFO=null;
+  bcLoadGroupInfo(unconf[0].board_id,function(){renderEditArea();});
   renderBoardList();
   renderEditArea();
 }
@@ -18182,7 +18226,9 @@ function bcChangeBoard(bid){
   if(b.config_id){bcSelect(bid);return;}
   BC_SELECTED=b;BC_EDIT_ID=0;
   bcSwitchLock(b);   // 未配置看板：无编辑锁，换选即释放上一把
-  BC_FORM={board_name:b.board_name||'',dept:(bcDefaultDept().dept||''),dept_node_id:(bcDefaultDept().dept_node_id||0),status:'启用',remark:'',participants:[],collab_depts:[]};
+  BC_FORM={board_name:b.board_name||'',dept:(bcDefaultDept().dept||''),dept_node_id:(bcDefaultDept().dept_node_id||0),status:'启用',remark:'',participants:[],collab_depts:[],collab_pick:[]};
+  BC_GROUP_INFO=null;
+  bcLoadGroupInfo(b.board_id,function(){renderEditArea();});
   renderBoardList();
   renderEditArea();
 }
@@ -18268,7 +18314,7 @@ function renderEditArea(){
   // 删除 = **删除看板本身**（连同板块、事项、子事项、配置一起清掉）—— 高危操作 → 两次确认
   if(canDelete)footer+='<button class="btn-secondary bc-del-single" onclick="bcDeleteOne(\''+esc(b.board_id)+'\')" title="删除该看板本身（连同其下的板块与事项，不可撤销）">删除看板</button>';
   // 保存 = **一个按钮搞定**：能改配置就存配置（+参与人），能指派负责人就存负责人
-  if(canEdit||canAssign)footer+='<button class="btn-primary" onclick="saveBoardAll()" title="保存该看板的基本信息、负责人与参与人">保存看板</button>';
+  if(canEdit)footer+='<button class="btn-primary" onclick="saveBoardAll()" title="保存该看板的基本信息与参与人（负责人由绑定小组组长自动同步）">保存看板</button>';
   footer+='<button class="btn-secondary" onclick="resetBoardConfigForm()">取消</button></div>';
   // 无权编辑时：表单整体只读（置灰不可改），并给出身份说明
   const roAttr=canEdit?'':' disabled';
@@ -18276,7 +18322,7 @@ function renderEditArea(){
   //（表单只读 + 保存按钮不渲染），此处给出明确原因提示
   const archNote=b.archived?'<div class="bc-hint" style="color:var(--danger)">🔒 看板已封存：配置与负责人均不可编辑，点左侧卡片上的「启用」按钮恢复后再编辑。</div>':'';
   const permNote='<div class="bc-hint" style="margin-top:-2px">你在该看板的身份：<b>'+esc(b.perm_role||'无权限')+'</b>'
-    +(canEdit?(canAssign?' · 可改基本信息并指定负责人':' · 可改基本信息'):' · 仅可查看，不可修改')+'</div>'+archNote;
+    +(canEdit?' · 可改基本信息与参与人（负责人=绑定小组组长，自动同步）':' · 仅可查看，不可修改')+'</div>'+archNote;
   area.innerHTML='<div class="bc-edit">'
     +'<div class="bc-edit-title">'+(isEdit?'✏️ 编辑看板配置':'➕ 新建看板配置')+'<span class="sub">'+(isEdit?'修改该看板的基本信息':'为真实看板登记基本信息')+'</span></div>'
     +boardBlock
@@ -18360,39 +18406,71 @@ function orgTreeForNode(nodeId){
   return found?[found]:ORG_TREE;
 }
 // 从树中剔除指定人员（2026-11-05：取消负责人/参与人互斥后已无调用方，函数移除）
+// ---------- T-267i238：看板 ⇄ 小组绑定 / 参与人 / 跨组协同 ----------
+var BC_GROUP_INFO=null;   // {board_id,bound_group,leader,members,collab,pending}
+function bcLoadGroupInfo(bid,cb){
+  api('/api/boards/'+encodeURIComponent(bid)+'/group_info').then(function(r){
+    BC_GROUP_INFO=r; if(cb)cb();
+  }).catch(function(){
+    BC_GROUP_INFO={board_id:bid,bound_group:null,leader:null,members:[],collab:[],pending:[]};
+    if(cb)cb();
+  });
+}
+function bcGroupInfoOf(b){return (BC_GROUP_INFO&&BC_GROUP_INFO.board_id===b.board_id)?BC_GROUP_INFO:null;}
 function renderAclSection(b){
-  const owner=BC_FORM.owner||'';
+  const gi=bcGroupInfoOf(b);
+  if(!gi)return '<div class="bc-section bc-owner-sec"><div class="lab">看板负责人与参与人</div><div class="bc-hint">加载中…</div></div>';
+  const g=gi.bound_group, leader=gi.leader;
+  const members=(gi&&gi.members)||[];
+  const collab=(gi&&gi.collab)||[];
+  const pending=(gi&&gi.pending)||[];
   const parts=BC_FORM.participants||[];
-  const label=owner?aclMemberLabel(owner):'';
-  // 指定/变更看板负责人 = **架构负责人及以上**（与页脚【保存看板】内的负责人分支同一能力位）。
-  const canSetOwner=!!b.can_assign_owner;
-  // 指派看板参与人 = 看板负责人及以上（与后端 participants 接口 min_level=LV_BOARD_OWNER 同口径）
-  const canSetParts=!!b.can_edit;
-  const ownerChip=owner
-    ? '<span class="cf-chip" title="'+esc(label)+'">'+esc(label)+'</span>'
-    : '<span style="font-size:12px;color:var(--text3)">未指定</span>';
+  const picks=BC_FORM.collab_pick||[];
+  const canSetParts=!!b.can_edit&&!!g;
+  const ownerChip=leader
+    ? '<span class="cf-chip" title="绑定小组组长（自动）">'+esc(leader.name)+'</span>'
+    : '<span style="font-size:12px;color:var(--text3)">'+(g?'该小组暂未任命组长':'未绑定小组')+'</span>';
   const partChips=parts.length
     ? parts.map(function(a){
         const nm=bcMemberName(a);
         return '<span class="cf-chip" title="'+esc(nm)+'">'+esc(nm)
-          +'<i style="cursor:pointer;margin-left:4px;font-style:normal" data-acc="'+esc(a)+'" onclick="bcRemoveParticipant(this.dataset.acc)">✕</i></span>';}).join('')
+          +(canSetParts?'<i style="cursor:pointer;margin-left:4px;font-style:normal" data-acc="'+esc(a)+'" onclick="bcRemoveParticipant(this.dataset.acc)">✕</i>':'')+'</span>';}).join('')
     : '<span style="font-size:12px;color:var(--text3)">未指定</span>';
-  // 负责人/参与人并排两框（与板块弹窗同布局）；选人范围 = 归属架构子树（层级约束）
+  const collabChips=(collab.map(function(x){
+      const nm=x.name||bcMemberName(x.account);
+      return '<span class="cf-chip" title="跨组协同（已双方同意）">'+esc(nm)
+        +(canSetParts?'<i style="cursor:pointer;margin-left:4px;font-style:normal" data-acc="'+esc(x.account)+'" onclick="bcRemoveCollab(this.dataset.acc)">✕</i>':'')+'</span>';
+    }).join('')
+    +picks.map(function(a){
+      return '<span class="cf-chip" style="border-style:dashed;color:var(--text2)" title="待发起邀请">'+esc(bcMemberName(a))
+        +'<i style="cursor:pointer;margin-left:4px;font-style:normal" data-acc="'+esc(a)+'" onclick="bcUnpickCollab(this.dataset.acc)">✕</i></span>';
+    }).join('')
+    +pending.map(function(p){
+      const nm=p.invitee_name||p.invitee;
+      const st=(p.status_invitee==='approved'?'本人已同意':'待本人')+' / '+(p.status_leader==='approved'?'组长已同意':'待组长');
+      return '<span class="cf-chip" style="border-style:dotted;background:#fffbe6;border-color:#ffe58f;color:#ad6800" title="'+esc(st)+'">'+esc(nm)+'（待审批）</span>';
+    }).join('')) || '<span style="font-size:12px;color:var(--text3)">未指定</span>';
+  const boundLine=g
+    ? '绑定小组：<b>'+esc(g.name)+'</b>　负责人：'+ownerChip+'　<span style="color:var(--text3)">（负责人=小组组长，自动同步；参与人只能从本组组员中选）</span>'
+    : '<span style="color:#ad6800">未绑定小组：请先在【架构管理】把看板绑定到一个小组（一块看板只能绑一个小组），负责人将自动取该组组长。</span>';
   return '<div class="bc-section bc-owner-sec"><div class="lab">看板负责人与参与人</div>'
-    +'<div style="display:flex;gap:10px;align-items:stretch;margin-top:8px">'
+    +'<div style="font-size:12px;margin:6px 0 8px">'+boundLine+'</div>'
+    +'<div style="display:flex;gap:10px;align-items:stretch">'
     +'<div style="flex:1;min-width:0;border:1px solid var(--border);border-radius:6px;padding:8px 10px;box-sizing:border-box">'
-    +'<div style="font-size:12px;font-weight:600;margin-bottom:6px">负责人</div>'
-    +'<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">'
-    +'<span id="bc_owner_box" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;min-height:22px">'+ownerChip+'</span>'
-    +(canSetOwner?'<button type="button" class="icon-btn" onclick="bcPickOwner(this)" title="从归属部门成员中选择负责人（财务中心可选全员；单选）">🌳 选择</button>':'')
-    +(owner&&canSetOwner?'<button type="button" class="icon-btn" onclick="bcClearOwner()" title="清除负责人">✕</button>':'')
-    +'</div></div>'
-    +'<div style="flex:1;min-width:0;border:1px solid var(--border);border-radius:6px;padding:8px 10px;box-sizing:border-box">'
-    +'<div style="font-size:12px;font-weight:600;margin-bottom:6px">参与人</div>'
+    +'<div style="font-size:12px;font-weight:600;margin-bottom:6px">参与人<span style="font-weight:400;color:var(--text3)">（本组组员）</span></div>'
     +'<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">'
     +'<span id="bc_parts_box" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;min-height:22px">'+partChips+'</span>'
-    +(canSetParts?'<button type="button" class="icon-btn" onclick="bcPickParticipants(this)" title="从归属部门成员中选择参与人（财务中心可选全员；可多选）">🌳 选择</button>':'')
+    +(canSetParts?'<button type="button" class="icon-btn" onclick="bcPickParticipants(this)" title="从绑定小组的组员中选择（可多选）">🌳 选择</button>':'')
     +(parts.length&&canSetParts?'<button type="button" class="icon-btn" onclick="bcClearParticipants()" title="清空参与人">✕</button>':'')
+    +'</div></div>'
+    +'<div style="flex:1;min-width:0;border:1px solid var(--border);border-radius:6px;padding:8px 10px;box-sizing:border-box">'
+    +'<div style="font-size:12px;font-weight:600;margin-bottom:6px">跨组协同人员<span style="font-weight:400;color:var(--text3)">（本部门其他人员，邀请后双方同意生效）</span></div>'
+    +'<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">'
+    +'<span id="bc_collab_box" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;min-height:22px">'+collabChips+'</span>'
+    +(canSetParts?'<button type="button" class="icon-btn" onclick="bcPickCollab(this)" title="从本部门架构下的其他人员中选择（跨组协助）">🌳 选择</button>':'')
+    +(picks.length&&canSetParts?'<button type="button" class="icon-btn" style="border-color:#91caff;color:#0958d9" onclick="bcSendCollabInvite(this)" title="向所选人员及其组长发出协同邀请（双方同意后生效）">邀请</button>':'')
+    +'</div>'
+    +(pending.length?'<div style="font-size:11px;color:var(--text3);margin-top:6px">待审批 '+pending.length+' 条（消息中心可同意/拒绝）</div>':'')
     +'</div></div></div></div>';
 }
 // 树状图选负责人：复用筛选栏「👤 人员」那套架构树（ORG_TREE + pickMode:'person'），
@@ -18457,11 +18535,12 @@ function bcPickParticipants(anchor){
   }).catch(function(){toast('架构数据加载失败');});
 }
 function bcOpenParticipantsTree(anchor){
-  // 选人范围 = 归属部门成员池（2026-11-12 部门约束，与负责人同池）。
-  // T-0186：同样改用「架构树形状 + 部门成员挂载」合成树（负责人入口同款）。
-  // 2026-11-05：取消互斥 —— 不再排除当前负责人。
-  const _dept=BC_FORM.dept||'';
-  const tree=bcDeptShapeTree(_dept);
+  // T-267i238：参与人只能从**绑定小组的组员**中选（未绑定小组 → 不可选）
+  const gi=bcGroupInfoOf(BC_SELECTED||{});
+  const g=gi&&gi.bound_group;
+  if(!g){toast('看板未绑定小组：请先在【架构管理】绑定小组');return;}
+  const names=((gi&&gi.members)||[]).map(function(m){return m.name;}).filter(Boolean);
+  if(!names.length){toast('该小组暂无组员');return;}
   const cur=(BC_FORM.participants||[]).map(function(a){return bcMemberName(a);}).filter(Boolean);
   openTreePick(anchor, cur.map(function(n){return ORG_PERSON_PREFIX+n;}), function(persons){
     if(!persons||!persons.length){BC_FORM.participants=[];renderEditArea();return;}
@@ -18473,9 +18552,73 @@ function bcOpenParticipantsTree(anchor){
     });
     BC_FORM.participants=accs;
     renderEditArea();
-  }, {mode:'filter', pickMode:'person', width:360, height:460, tree:tree, keyword:'', requireAccount:true, clearable:true});
+  }, {mode:'filter', pickMode:'person', width:360, height:420,
+      tree:poolTree(names,'小组成员（'+g.name+'）'), keyword:'', requireAccount:true, clearable:true});
 }
 function bcClearParticipants(){BC_FORM.participants=[];renderEditArea();}
+/* T-267i238：跨组协同人员 —— 选择 / 邀请 / 移除 */
+function bcPickCollab(anchor){
+  Promise.all([
+    ORG_TREE.length?Promise.resolve():ensureOrgTree(),
+    bcLoadAclMembers()
+  ]).then(function(){
+    const gi=bcGroupInfoOf(BC_SELECTED||{});
+    const g=gi&&gi.bound_group;
+    if(!g){toast('看板未绑定小组');return;}
+    const dept=BC_FORM.dept||'';
+    const poolAcc=bcDeptPoolAccounts(dept);        // null = 不限（中心级）
+    const memberSet=new Set(((gi&&gi.members)||[]).map(function(m){return m.account;}));
+    const collabSet=new Set(((gi&&gi.collab)||[]).map(function(x){return x.account;}));
+    const pendSet=new Set(((gi&&gi.pending)||[]).map(function(x){return x.invitee;}));
+    const names=BC_ACL_MEMBERS.filter(function(m){
+      if(!m.name||!m.account)return false;
+      if(poolAcc!==null&&!poolAcc.has(m.account))return false;   // 本部门架构下
+      if(memberSet.has(m.account)||collabSet.has(m.account)||pendSet.has(m.account))return false;
+      return true;
+    }).map(function(m){return m.name;});
+    if(!names.length){toast('本部门暂无其他可选人员');return;}
+    const cur=(BC_FORM.collab_pick||[]).map(function(a){return bcMemberName(a);}).filter(Boolean);
+    openTreePick(anchor, cur.map(function(n){return ORG_PERSON_PREFIX+n;}), function(persons){
+      const accs=[];
+      (persons||[]).forEach(function(n){
+        const acc=bcAccountByName(n);
+        if(!acc){toast('成员「'+n+'」没有登录账号，无法邀请');return;}
+        if(accs.indexOf(acc)<0)accs.push(acc);
+      });
+      BC_FORM.collab_pick=accs;
+      renderEditArea();
+    }, {mode:'filter', pickMode:'person', width:360, height:460,
+        tree:poolTree(names,'本部门其他人员'), keyword:'', requireAccount:true, clearable:true});
+  }).catch(function(){toast('架构数据加载失败');});
+}
+function bcUnpickCollab(acc){
+  BC_FORM.collab_pick=(BC_FORM.collab_pick||[]).filter(function(a){return a!==acc;});
+  renderEditArea();
+}
+function bcSendCollabInvite(btn){
+  const picks=BC_FORM.collab_pick||[];
+  if(!picks.length){toast('请先选择要邀请的人员');return;}
+  const bid=BC_SELECTED&&BC_SELECTED.board_id;
+  if(!bid)return;
+  if(btn)btn.disabled=true;
+  api('/api/boards/'+encodeURIComponent(bid)+'/collab/invite',{method:'POST',
+      body:JSON.stringify({accounts:picks.join(',')})})
+    .then(function(r){
+      BC_FORM.collab_pick=[];
+      toast('已发出协同邀请 '+((r.created||[]).length)+' 人（被邀请人与其组长都同意后生效）');
+      bcLoadGroupInfo(bid,function(){renderEditArea();});
+    })
+    .catch(function(e){toast(e.message||'邀请失败')})
+    .then(function(){if(btn)btn.disabled=false;});
+}
+function bcRemoveCollab(acc){
+  if(!confirm('确定移除该跨组协同人员？移除后其将不再拥有本看板的参与权限。'))return;
+  const bid=BC_SELECTED&&BC_SELECTED.board_id;
+  if(!bid)return;
+  api('/api/boards/'+encodeURIComponent(bid)+'/collab/remove',{method:'POST',body:JSON.stringify({account:acc})})
+    .then(function(){toast('已移除');bcLoadGroupInfo(bid,function(){renderEditArea();});})
+    .catch(function(e){toast(e.message||'移除失败')});
+}
 function bcRemoveParticipant(acc){
   BC_FORM.participants=(BC_FORM.participants||[]).filter(function(a){return a!==acc;});
   renderEditArea();
@@ -18496,13 +18639,8 @@ async function saveBoardAll(){
   if(canEdit&&!(BC_FORM.board_name||'').trim()){toast('看板名称不能为空');return;}
   const saved=[];
   try{
-    // ① 负责人（架构负责人及以上）
-    if(canAssign){
-      const _aclR=await api('/api/boards/'+encodeURIComponent(bid)+'/acl',{method:'PUT',
-        body:JSON.stringify({owner:BC_FORM.owner||''})});
-      if(_aclR&&_aclR.removed&&_aclR.removed.length)BC_REMOVED_TIP=(BC_REMOVED_TIP||[]).concat(_aclR.removed);
-      saved.push('负责人');
-    }
+    // ① 负责人：T-267i238 起 = 绑定小组组长（架构管理绑定时自动同步）——
+    //    看板编辑不再提供负责人选择，也不再调用 /acl。
     // ② 基本信息 + 参与人（看板负责人及以上）
     if(canEdit){
       const payload={board_id:bid, dept:BC_FORM.dept,
@@ -18535,7 +18673,8 @@ async function saveBoardAll(){
     if(nb){BC_SELECTED=nb;BC_EDIT_ID=nb.config_id||0;
       BC_FORM={board_name:nb.board_name||'',dept:nb.dept||'',dept_node_id:nb.dept_node_id||bcDeptNodeId(nb.dept||''),
         status:nb.status||'启用',remark:nb.remark||'',
-        owner:nb.owner||'',participants:(nb.participants||'').split(',').filter(Boolean)};}
+        owner:nb.owner||'',participants:(nb.participants||'').split(',').filter(Boolean),collab_pick:[]};
+      bcLoadGroupInfo(bid,function(){renderEditArea();});}
     renderBoardList();
     renderEditArea();
     toast('已保存'+(saved.length?('（'+saved.join('、')+'）'):'')

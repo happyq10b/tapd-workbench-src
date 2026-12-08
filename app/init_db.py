@@ -1131,6 +1131,21 @@ def init_db(force_import=False):
     # T-250z：补 src_grp 列（行来源组标记：p1=拉取事项 / p2=追加拉取 / a1=集成下级 / a2=追加集成；幂等）
     if wcols and 'src_grp' not in wcols:
         conn.execute("ALTER TABLE weekly_report_items ADD COLUMN src_grp TEXT NOT NULL DEFAULT ''")
+    # ── T-267i238（2026-12-08）：看板跨组协同人员 + 邀请审批（幂等）──
+    bcols = [r[1] for r in conn.execute('PRAGMA table_info(boards)').fetchall()]
+    if bcols and 'collab_accounts' not in bcols:
+        conn.execute("ALTER TABLE boards ADD COLUMN collab_accounts TEXT NOT NULL DEFAULT ''")
+    conn.execute('''CREATE TABLE IF NOT EXISTS board_collab_invites (
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        board_id       TEXT NOT NULL,
+        invitee        TEXT NOT NULL,                 -- 被邀请人账号
+        leader         TEXT NOT NULL DEFAULT '',      -- 被邀请人所在组组长账号（第二审批人）
+        inviter        TEXT NOT NULL DEFAULT '',      -- 邀请人账号（看板负责人/部门长）
+        status_invitee TEXT NOT NULL DEFAULT 'pending',  -- pending/approved/rejected/cancelled
+        status_leader  TEXT NOT NULL DEFAULT 'pending',
+        created_at     TEXT NOT NULL DEFAULT '',
+        updated_at     TEXT NOT NULL DEFAULT ''
+    )''')
     # ── T-263 历史周报调整：weekly_archive 周归档标记表（幂等）──
     conn.execute('''CREATE TABLE IF NOT EXISTS weekly_archive (
         week        TEXT PRIMARY KEY,                -- 归档周「2026年第48周」

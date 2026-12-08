@@ -726,11 +726,12 @@ def _column_allowed_accounts(bid: str, actor: str = None):
     （用户反馈：板块已配置的参与人被架构范围错误排除、协同部门未并入）。
     看板 ACL 与协同部门均空 → 空集（完全限制，与前端空选人池一致）。"""
     acl = set()
-    row = dbq('SELECT owner, participants FROM boards WHERE board_id=?', (bid,))
+    row = dbq('SELECT owner, participants, collab_accounts FROM boards WHERE board_id=?', (bid,))
     if row:
         if (row[0]['owner'] or '').strip():
             acl.add(row[0]['owner'].strip())
         acl |= {x.strip() for x in (row[0]['participants'] or '').split(',') if x.strip()}
+        acl |= {x.strip() for x in (row[0]['collab_accounts'] or '').split(',') if x.strip()}   # T-267i238：跨组协同
     acl |= _collab_dept_accounts(bid)
     if is_admin(actor or ''):
         return None          # 管理员指派不受池限（#138 用户认可口径）
@@ -1395,12 +1396,16 @@ def _owner_participant_boards(username: str) -> set:
     （boards.owner）或参与人（boards.participants 含我）→ 该看板可见。
     """
     out = set()
-    for r in dbq('SELECT board_id, owner, participants FROM boards'):
+    for r in dbq('SELECT board_id, owner, participants, collab_accounts FROM boards'):
         if (r['owner'] or '').strip() == username:
             out.add(r['board_id'])
             continue
         parts = (r['participants'] or '')
         if username in [x.strip() for x in parts.split(',') if x.strip()]:
+            out.add(r['board_id'])
+            continue
+        # T-267i238：跨组协同人员（双方审批通过后）→ 与看板参与人同效
+        if username in [x.strip() for x in (r['collab_accounts'] or '').split(',') if x.strip()]:
             out.add(r['board_id'])
     return out
 
@@ -1599,6 +1604,136 @@ def _unbind_board_from_workgroups(bid: str) -> int:
             dbe('UPDATE workgroups SET boards=? WHERE id=?', (','.join(kept), r['id']))
             n += 1
     return n
+
+
+# ==================== T-267i238：看板 ⇄ 小组（架构）绑定 / 跨组协同 ====================
+# 用户口径（2026-12-08）：
+#   · 每个看板只能绑定**一个**小组；已被绑定的小组看板不再出现在其他组的候选里（后端再兜底校验）。
+#   · 看板负责人 = 绑定小组的组长（自动派生，看板编辑不再提供负责人选择框）。
+#   · 看板参与人只能从绑定小组的组员中选择；跨组协同人员从本部门其他人员中邀请，
+#     被邀请人 + 其组长**都同意**后生效（效果同看板参与人）。
+#   · 解绑小组 → 清空负责人/参与人/跨组协同（日志与历史事项人员不动）。
+
+def _board_group_node(bid: str):
+    """看板当前绑定的小组节点（唯一；返回 {id,name,wg_id} 或 None）。"""
+    if not bid:
+        return None
+    wg = [r['id'] for r in dbq("SELECT id, boards FROM workgroups WHERE IFNULL(boards,'')<>'' AND boards<>'*'")
+          if bid in [x.strip() for x in (r['boards'] or '').split(',') if x.strip()]]
+    if not wg:
+        return None
+    marks = ','.join('?' * len(wg))
+    rows = dbq(f"""SELECT id, name, wg_id FROM org_nodes
+                   WHERE wg_id IN ({marks}) AND node_type IN ('group','special') AND IFNULL(deleted,0)=0
+                   ORDER BY id""", tuple(wg))
+    return dict(rows[0]) if rows else None
+
+
+def _board_group_leader(node_id):
+    """小组组长（任命 group_leader；唯一槽位）。"""
+    if not node_id:
+        return None
+    return _wk_appt_on(int(node_id), 'group_leader')
+
+
+def _board_group_members(node_id):
+    """小组组员（任命 member ∪ 成员表绑定该组的人员）→ {account: name}。"""
+    out = {}
+    if not node_id:
+        return out
+    for r in dbq("""SELECT m.account AS account, m.name AS name FROM org_appointments a
+                    JOIN team_members m ON m.id=a.member_id
+                    WHERE a.node_id=? AND a.role_key='member'""", (int(node_id),)):
+        if r['account']:
+            out[r['account']] = r['name'] or r['account']
+    node = _org_node(int(node_id))
+    if node:
+        try:
+            for r in _wk_bound_accounts([node['name']]):
+                out.setdefault(r['account'], r['name'] or r['account'])
+        except Exception:
+            pass
+    return out
+
+
+def _board_binding_other(bid: str, wg_id: int):
+    """该看板是否已被**其他**小组绑定（返回 {id,name} 或 None）。"""
+    for r in dbq("SELECT id, name, boards FROM workgroups WHERE IFNULL(boards,'')<>'' AND boards<>'*'"):
+        if int(r['id']) == int(wg_id or 0):
+            continue
+        if bid in [x.strip() for x in (r['boards'] or '').split(',') if x.strip()]:
+            return {'id': r['id'], 'name': r['name']}
+    return None
+
+
+def _sync_board_owner(bid: str):
+    """看板负责人 = 绑定小组组长（无绑定/无组长 → 空）；负责人自动从参与人除名。"""
+    g = _board_group_node(bid)
+    leader = _board_group_leader(g['id']) if g else None
+    owner = (leader['account'] if leader else '') or ''
+    row = dbq('SELECT participants FROM boards WHERE board_id=?', (bid,))
+    parts = ((row[0]['participants'] if row else '') or '')
+    owner, parts = _excl_owner_pair(owner, parts, ',')
+    dbe('UPDATE boards SET owner=?, participants=? WHERE board_id=?', (owner, parts, bid))
+    return owner
+
+
+def _clear_board_people(bid: str):
+    """解绑小组 → 清空负责人 / 参与人 / 跨组协同，取消未决邀请（历史日志与事项人员不动）。"""
+    dbe("UPDATE boards SET owner='', participants='', collab_accounts='' WHERE board_id=?", (bid,))
+    dbe("""UPDATE board_collab_invites SET status_invitee='cancelled', status_leader='cancelled',
+                  updated_at=? WHERE board_id=? AND (status_invitee='pending' OR status_leader='pending')""",
+        (_wk_now(), bid))
+
+
+def _board_collab_accounts(bid: str):
+    row = dbq('SELECT collab_accounts FROM boards WHERE board_id=?', (bid,))
+    return [x.strip() for x in ((row[0]['collab_accounts'] if row else '') or '').split(',') if x.strip()]
+
+
+def _binding_conflicts(bids, wg_id):
+    """候选看板里已被**其他小组**绑定的 → [(bid, 组名)]（T-267i238 唯一绑定约束）。"""
+    out = []
+    for bid in bids or []:
+        o = _board_binding_other(bid, wg_id)
+        if o:
+            out.append((bid, o['name']))
+    return out
+
+
+def _apply_binding_side_effects(wg_id, old_boards, new_boards):
+    """绑定变更后的联动：解绑 → 清人员；绑定 → 负责人=该组组长。"""
+    old = {x.strip() for x in str(old_boards or '').split(',') if x.strip() and x.strip() != '*'}
+    new = {x.strip() for x in str(new_boards or '').split(',') if x.strip() and x.strip() != '*'}
+    for bid in old - new:
+        if not _board_group_node(bid):      # 已无任何小组绑定 → 解绑清理
+            _clear_board_people(bid)
+    for bid in new:
+        _sync_board_owner(bid)
+
+
+def _sync_boards_owner_for_node(node_id):
+    """组长任命变更 → 同步该小组绑定看板的负责人（T-267i238）。"""
+    node = _org_node(int(node_id or 0))
+    if not node or not node.get('wg_id'):
+        return
+    wg = dbq('SELECT boards FROM workgroups WHERE id=?', (node['wg_id'],))
+    for bid in [x.strip() for x in ((wg[0]['boards'] if wg else '') or '').split(',')]:
+        if bid and bid != '*':
+            _sync_board_owner(bid)
+
+
+def _board_collab_leader_account(invitee: str):
+    """被邀请人所在常规小组的组长（用于协同邀请的第二审批人）。"""
+    rows = dbq("""SELECT a.node_id AS node_id FROM org_appointments a
+                  JOIN team_members m ON m.id=a.member_id
+                  WHERE m.account=? AND a.role_key='member'
+                  ORDER BY a.id""", (invitee,))
+    for r in rows:
+        e = _board_group_leader(r['node_id'])
+        if e and e['account'] != invitee:
+            return e
+    return None
 
 
 def _orphan_ctx():
@@ -6078,7 +6213,24 @@ def get_messages(username: str = Depends(require_auth)):
                     LEFT JOIN team_members m ON m.account = g.sender
                     WHERE g.receiver IN ({marks}) ORDER BY g.id DESC LIMIT 200''', tuple(names))
     unread = dbq(f'SELECT COUNT(*) c FROM messages g WHERE g.receiver IN ({marks}) AND read_at=\'\'', tuple(names))
-    return {'messages': [dict(r) for r in msgs], 'unread': unread[0]['c'] if unread else 0}
+    out = []
+    for r in msgs:
+        d = dict(r)
+        # T-267i238：跨组协同邀请 → 附带审批信息（当前用户可否同意/拒绝）
+        if d.get('kind') == 'board_collab_invite':
+            try:
+                inv = dbq('SELECT * FROM board_collab_invites WHERE id=?', (int(d.get('card_id') or 0),))
+            except Exception:
+                inv = []
+            if inv:
+                i = dict(inv[0])
+                side = 'invitee' if i['invitee'] in names else ('leader' if i['leader'] in names else '')
+                stt = i['status_invitee'] if side == 'invitee' else (i['status_leader'] if side == 'leader' else '')
+                d['invite'] = {'id': i['id'], 'board_id': i['board_id'], 'side': side,
+                               'status': stt, 'can_act': bool(side) and stt == 'pending',
+                               'invitee_name': _account_member_name(i['invitee'])}
+        out.append(d)
+    return {'messages': out, 'unread': unread[0]['c'] if unread else 0}
 
 @app.post('/api/messages/{mid}/read')
 def read_message(mid: int, username: str = Depends(require_auth)):
@@ -7040,10 +7192,19 @@ def update_wg_node(gid: int, req: WgNodeReq, username: str = Depends(require_adm
     else:
         boards = _norm_boards(req.boards)
     _check_child_boards(req.parent_id, boards)
+    # T-267i238：一个看板只能绑定一个小组 —— 已被其他小组绑定的看板不可再选（后端兜底）
+    _old_wg = dbq('SELECT boards FROM workgroups WHERE id=?', (gid,))
+    _old_boards = (_old_wg[0]['boards'] if _old_wg else '') or ''
+    _new_only = {x.strip() for x in str(boards or '').split(',') if x.strip()} - \
+                {x.strip() for x in str(_old_boards or '').split(',') if x.strip()}
+    _conf = _binding_conflicts(_new_only, gid)
+    if _conf:
+        raise HTTPException(409, '看板已被其他小组绑定：' + '、'.join('%s（%s）' % (b, n) for b, n in _conf))
     dbe('UPDATE workgroups SET name=?, parent_id=?, leader=?, function=?, boards=? WHERE id=?',
         (name, req.parent_id, req.leader.strip(), req.function.strip(), boards, gid))
     # 父级板块收缩 → 级联清理后代超范围看板
     cascade = _cascade_boards(gid, boards)
+    _apply_binding_side_effects(gid, _old_boards, boards)   # T-267i238：解绑清人员 / 绑定同步负责人
     audit_log(username, client_ip(request), 'group_update', f'工作组 {name} (id={gid})',
               '更新工作组信息/上级/板块绑定' + (f'；级联调整 {len(cascade)} 个子级板块' if cascade else ''), 'success')
     return {'ok': True}
@@ -9225,8 +9386,15 @@ def update_node_boards(nid: int, req: NodeBoardsReq, username: str = Depends(req
     _prow = dbq('SELECT wg_id FROM org_nodes WHERE id=?', (node['parent_id'],))
     _pwg = _prow[0]['wg_id'] if _prow and _prow[0]['wg_id'] else 0
     _check_child_boards(_pwg, boards)
+    # T-267i238：一个看板只能绑定一个小组（已被其他小组绑定 → 409，前端候选已剔除）
+    _conf = _binding_conflicts(newset - existing, node['wg_id'])
+    if _conf:
+        if _fresh:
+            _lock_release(_lk, username)
+        raise HTTPException(409, '看板已被其他小组绑定：' + '、'.join('%s（%s）' % (b, n) for b, n in _conf))
     dbe('UPDATE workgroups SET boards=? WHERE id=?', (boards, node['wg_id']))
     cascade = _cascade_boards(node['wg_id'], boards)
+    _apply_binding_side_effects(node['wg_id'], ','.join(existing), boards)   # T-267i238：解绑清人员 / 绑定同步负责人
     audit_log(username, client_ip(request), 'org_node_bind', f'节点 {node["name"]} (id={nid})',
               '修改看板绑定 → [' + boards + ']' + (f'；级联调整 {len(cascade)} 个子级' if cascade else ''),
               'success')
@@ -9619,6 +9787,8 @@ def create_org_appointment(req: OrgAppointmentReq, username: str = Depends(requi
     # （角色配置参照表：部门层面架构参与人来源 = 部门骨干、组长、组员）
     if role_key in ('group_leader', 'member', 'dept_backbone'):
         _auto_arch_participant(_nearest_dept_ancestor(req.node_id), m[0]['account'])
+    if role_key == 'group_leader':
+        _sync_boards_owner_for_node(req.node_id)   # T-267i238：组长上任 → 绑定看板负责人同步
     audit_log(username, client_ip(request), 'org_appointment_create',
               f'{m[0]["name"]} @ {node["name"]}',
               f'新增任职，岗位 {role_key}' + ('（已同步架构参与人）' if role_key in ('group_leader', 'member') else ''),
@@ -9648,6 +9818,8 @@ def delete_org_appointment(aid: int, username: str = Depends(require_auth), requ
     #   否则会残留在看板负责人候选池（候选池按 departments 挂人）。
     if row[0]['role_key'] in ('dept_head', 'center_head'):
         _org_sync_member_depts(row[0]['member_id'], row[0]['node_id'])
+    if row[0]['role_key'] == 'group_leader':
+        _sync_boards_owner_for_node(row[0]['node_id'])   # T-267i238：组长离任 → 负责人清空/同步
     audit_log(username, client_ip(request), 'org_appointment_delete',
               f'{row[0]["member_name"]}', '删除任职关系', 'success')
     if _fresh:
@@ -9725,6 +9897,10 @@ def move_org_appointment(req: OrgMoveApptReq, username: str = Depends(require_ad
     if new_role in _WK_HIGH_ROLES:
         _excl_group_roles_for_dept_head(row[0]['member_id'])
     _org_sync_member_legacy(row[0]['member_id'])
+    # T-267i238：组长岗位变动（原节点/新节点）→ 绑定看板负责人同步
+    if row[0]['role_key'] == 'group_leader' or new_role == 'group_leader':
+        _sync_boards_owner_for_node(old_node)
+        _sync_boards_owner_for_node(new_node)
     audit_log(username, client_ip(request), 'org_appointment_move',
               f'{row[0]["member_name"]}',
               f'任职调整：节点 {old_node} → {new_node}，岗位 {row[0]["role_key"]} → {new_role}', 'success')
@@ -10103,9 +10279,15 @@ async def set_board_acl(board_id: str, req: AclReq, username: str = Depends(requ
     _lk = 'board:' + bid
     _fresh = _lock_oneshot(_lk, username, '看板', '设置负责人')
     owner = _norm_acl_owner(req.owner)
+    # T-267i238（用户 2026-12-08）：看板负责人 = 绑定小组组长（自动派生）——
+    #   已绑定小组时忽略请求里的 owner，直接取该组组长；未绑定小组保持原口径（兼容存量）。
+    _bind_g = _board_group_node(bid)
+    if _bind_g:
+        _bind_leader = _board_group_leader(_bind_g['id'])
+        owner = (_bind_leader['account'] if _bind_leader else '') or ''
     # T-267i184（用户 2026-12-07）：部门长不得兼任自己架构下看板的负责人（事项除外）
     #   ⚠️ 必须在「部门池剔除」之前判断 —— 否则会先被静默剔除（owner 变空），用户看不到原因
-    if owner:
+    if owner and not _bind_g:
         _dh_board_msg = _dept_head_board_error(bid, owner)
         if _dh_board_msg:
             if _fresh:
@@ -10115,7 +10297,7 @@ async def set_board_acl(board_id: str, req: AclReq, username: str = Depends(requ
     # 负责人不属于归属部门 → 剔除为空（响应带回 removed）
     _removed_owner = []
     _pool = _board_allowed_accounts(bid)   # #205q：并入协同部门成员
-    if _pool is not None and owner and owner not in _pool:
+    if _pool is not None and owner and owner not in _pool and not _bind_g:
         _removed_owner = [owner]
         owner = ''
     # 2026-11-04 恢复：参与人字段重新启用（人员选择层级约束 —— 板块的选人池
@@ -10152,12 +10334,17 @@ async def set_board_participants(board_id: str, req: AclReq, username: str = Dep
     _lk = 'board:' + bid
     _fresh = _lock_oneshot(_lk, username, '看板', '设置参与人')
     parts = _norm_acl_participants(req.participants)
-    # 部门约束（2026-11-12）+ 范围剔除（2026-11-17 用户要求）：池外参与人直接除名
+    # T-267i238（用户 2026-12-08）：看板参与人**只能从绑定小组的组员中选择**；
+    #   未绑定小组 → 不提供选择入口（前端禁用），此处**保持原名单不动**（避免存量看板被误清）。
     _removed_parts = []
-    _pool = _board_allowed_accounts(bid)   # #205q：并入协同部门成员
-    if _pool is not None:
-        _kept, _removed_parts = _filter_acl_accounts(parts.split(','), _pool)
+    _g = _board_group_node(bid)
+    if _g:
+        _members = set(_board_group_members(_g['id']))
+        _kept, _removed_parts = _filter_acl_accounts([x for x in parts.split(',') if x.strip()], _members)
         parts = ','.join(_kept)
+    else:
+        _cur = dbq('SELECT participants FROM boards WHERE board_id=?', (bid,))
+        parts = ((_cur[0]['participants'] if _cur else '') or '')   # 未绑定：原样保留
     # T-267i163：参与人名单自动剔除当前负责人（负责人已在负责人一栏，静默）
     _bow = dbq('SELECT owner FROM boards WHERE board_id=?', (bid,))
     parts = _excl_owner_from_parts((_bow[0]['owner'] if _bow else '') or '', parts, ',')
@@ -10173,6 +10360,162 @@ async def set_board_participants(board_id: str, req: AclReq, username: str = Dep
 
 class BoardRenameReq(BaseModel):
     board_name: str = ''
+
+
+# ==================== T-267i238：看板绑定小组 / 跨组协同邀请 ====================
+
+def _collab_board_or_404(bid):
+    if not dbq('SELECT 1 FROM boards WHERE board_id=? LIMIT 1', (bid,)):
+        raise HTTPException(404, '看板不存在')
+
+
+@app.get('/api/boards/{board_id}/group_info')
+def board_group_info(board_id: str, username: str = Depends(require_auth)):
+    """看板编辑弹窗数据：绑定小组 + 组长（负责人）+ 组员池 + 跨组协同 / 待审批邀请。"""
+    bid = (board_id or '').strip()
+    _collab_board_or_404(bid)
+    g = _board_group_node(bid)
+    leader = _board_group_leader(g['id']) if g else None
+    members = _board_group_members(g['id']) if g else {}
+    collab = _board_collab_accounts(bid)
+    pending = [dict(r) for r in dbq(
+        """SELECT id, invitee, leader, inviter, status_invitee, status_leader, created_at
+           FROM board_collab_invites WHERE board_id=?
+             AND (status_invitee='pending' OR status_leader='pending') ORDER BY id DESC""", (bid,))]
+    for p in pending:
+        p['invitee_name'] = _account_member_name(p['invitee'])
+        p['leader_name'] = _account_member_name(p['leader']) if p['leader'] else ''
+    return {'board_id': bid,
+            'bound_group': ({'node_id': g['id'], 'name': g['name']} if g else None),
+            'leader': ({'account': leader['account'], 'name': leader['name']} if leader else None),
+            'members': [{'account': k, 'name': v} for k, v in members.items()],
+            'collab': [{'account': a, 'name': _account_member_name(a)} for a in collab],
+            'pending': pending}
+
+
+class CollabInviteReq(BaseModel):
+    accounts: str = ''
+
+
+@app.post('/api/boards/{board_id}/collab/invite')
+async def board_collab_invite(board_id: str, req: CollabInviteReq,
+                              username: str = Depends(require_writer), request: Request = None):
+    """发起跨组协同邀请：给被邀请人 + 其组长各发一条通知，**双方都同意**后才加入协同名单。"""
+    bid = (board_id or '').strip()
+    _collab_board_or_404(bid)
+    _ensure_board_not_archived(bid)
+    perm_check(username, perm_chain(board_id=bid), OP_ASSIGN_PARTICIPANT,
+               LV_BOARD_OWNER, 'board:' + bid, min_level=LV_BOARD_OWNER)
+    g = _board_group_node(bid)
+    if not g:
+        raise HTTPException(400, '看板未绑定小组，不能邀请跨组协同人员')
+    members = set(_board_group_members(g['id']))
+    collab = set(_board_collab_accounts(bid))
+    pool = _board_dept_pool_accounts(bid)   # 本部门架构池（None=不限）
+    accounts = [a.strip() for a in (req.accounts or '').replace('；', ',').split(',') if a.strip()]
+    if not accounts:
+        raise HTTPException(400, '请先选择要邀请的人员')
+    created, skipped = [], []
+    for acc in accounts:
+        if acc in members or acc in collab:
+            skipped.append(acc)
+            continue
+        if pool is not None and acc not in pool:
+            raise HTTPException(400, '只能邀请本部门架构下的人员：' + _account_member_name(acc))
+        leader = _board_collab_leader_account(acc)
+        if not leader:
+            raise HTTPException(400, '该人员没有所在小组组长，无法发起协同邀请：' + _account_member_name(acc))
+        dup = dbq("""SELECT id FROM board_collab_invites WHERE board_id=? AND invitee=?
+                     AND (status_invitee='pending' OR status_leader='pending')""", (bid, acc))
+        if dup:
+            skipped.append(acc)
+            continue
+        cur = dbq('SELECT id FROM board_collab_invites WHERE board_id=? AND invitee=? AND '
+                  'status_invitee=\'approved\' AND status_leader=\'approved\'', (bid, acc))
+        if cur:
+            skipped.append(acc)
+            continue
+        dbe("""INSERT INTO board_collab_invites (board_id, invitee, leader, inviter, status_invitee,
+                  status_leader, created_at, updated_at) VALUES (?,?,?,?, 'pending','pending',?,?)""",
+            (bid, acc, leader['account'], username, _wk_now(), _wk_now()))
+        iid = dbq('SELECT MAX(id) AS id FROM board_collab_invites')[0]['id']
+        bname = (dbq('SELECT board_name FROM boards WHERE board_id=?', (bid,))[0]['board_name']
+                 if dbq('SELECT board_name FROM boards WHERE board_id=?', (bid,)) else bid)
+        _wk_notify(acc, username, 'board_collab_invite', str(iid),
+                   f'{_account_member_name(username)} 邀请你参与看板「{bname}」的跨组协同（需你与你的组长都同意）')
+        _wk_notify(leader['account'], username, 'board_collab_invite', str(iid),
+                   f'{_account_member_name(username)} 邀请你的组员 {_account_member_name(acc)} 参与看板「{bname}」的跨组协同（需你与本人同意）')
+        created.append(acc)
+    audit_log(username, client_ip(request), 'board_collab_invite', f'看板 {bid}',
+              f'发起跨组协同邀请：{",".join(created) or "(无)"}' + (f'；跳过 {len(skipped)} 人' if skipped else ''),
+              'success')
+    return {'ok': True, 'created': created, 'skipped': skipped}
+
+
+class CollabDecideReq(BaseModel):
+    invite_id: int = 0
+    action: str = ''          # approve / reject
+
+
+@app.post('/api/boards/{board_id}/collab/decide')
+def board_collab_decide(board_id: str, req: CollabDecideReq,
+                        username: str = Depends(require_auth), request: Request = None):
+    """审批协同邀请：被邀请人 / 其组长各自审批；双方都通过 → 加入跨组协同名单。"""
+    bid = (board_id or '').strip()
+    _collab_board_or_404(bid)
+    rows = dbq('SELECT * FROM board_collab_invites WHERE id=? AND board_id=?', (int(req.invite_id or 0), bid))
+    if not rows:
+        raise HTTPException(404, '邀请不存在')
+    inv = dict(rows[0])
+    action = (req.action or '').strip()
+    if action not in ('approve', 'reject'):
+        raise HTTPException(400, '操作无效')
+    st = 'approved' if action == 'approve' else 'rejected'
+    acted = ''
+    if username == inv['invitee'] and inv['status_invitee'] == 'pending':
+        dbe('UPDATE board_collab_invites SET status_invitee=?, updated_at=? WHERE id=?', (st, _wk_now(), inv['id']))
+        acted = 'invitee'
+    if inv['leader'] and username == inv['leader'] and inv['status_leader'] == 'pending':
+        dbe('UPDATE board_collab_invites SET status_leader=?, updated_at=? WHERE id=?', (st, _wk_now(), inv['id']))
+        acted = acted or 'leader'
+    if not acted:
+        raise HTTPException(403, '你不是该邀请的被邀请人或其组长，或该环节已处理')
+    cur = dict(dbq('SELECT * FROM board_collab_invites WHERE id=?', (inv['id'],))[0])
+    added = False
+    if cur['status_invitee'] == 'approved' and cur['status_leader'] == 'approved':
+        collab = _board_collab_accounts(bid)
+        if cur['invitee'] not in collab:
+            collab.append(cur['invitee'])
+            dbe('UPDATE boards SET collab_accounts=? WHERE board_id=?', (','.join(collab), bid))
+            added = True
+        _wk_notify(cur['inviter'], username, 'board_collab_invite',
+                   str(cur['id']), f'{_account_member_name(cur["invitee"])} 的跨组协同邀请已双方同意，已加入看板协同')
+    elif 'rejected' in (cur['status_invitee'], cur['status_leader']):
+        _wk_notify(cur['inviter'], username, 'board_collab_invite',
+                   str(cur['id']), f'{_account_member_name(cur["invitee"])} 的跨组协同邀请被拒绝')
+    audit_log(username, client_ip(request), 'board_collab_decide', f'看板 {bid}',
+              f'审批协同邀请 #{inv["id"]}（{acted}）：{action}' + ('；已加入协同' if added else ''), 'success')
+    return {'ok': True, 'invite': cur, 'added': added}
+
+
+class CollabRemoveReq(BaseModel):
+    account: str = ''
+
+
+@app.post('/api/boards/{board_id}/collab/remove')
+async def board_collab_remove(board_id: str, req: CollabRemoveReq,
+                              username: str = Depends(require_writer), request: Request = None):
+    """移除跨组协同人员（看板负责人及以上）。"""
+    bid = (board_id or '').strip()
+    _collab_board_or_404(bid)
+    perm_check(username, perm_chain(board_id=bid), OP_ASSIGN_PARTICIPANT,
+               LV_BOARD_OWNER, 'board:' + bid, min_level=LV_BOARD_OWNER)
+    acc = (req.account or '').strip()
+    collab = [a for a in _board_collab_accounts(bid) if a != acc]
+    dbe('UPDATE boards SET collab_accounts=? WHERE board_id=?', (','.join(collab), bid))
+    audit_log(username, client_ip(request), 'board_collab_remove', f'看板 {bid}',
+              f'移除跨组协同：{_account_member_name(acc)}', 'success')
+    return {'ok': True, 'collab': collab}
 
 
 @app.put('/api/boards/{board_id}/rename')
