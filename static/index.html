@@ -1587,6 +1587,8 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wkl-cnt.over{color:#cf1322;font-weight:600}
 /* T-267i84：每周进展字数统计（单元格右下角 n/N） */
 .wk-tbl td.wk-pg-td{position:relative}
+/* T-267i223：组员编辑表格【看板】列（超长省略，悬浮看全名） */
+.wk-tbl td.wk-boardname{max-width:112px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text2);font-size:12px}
 .wk-pgcnt{position:absolute;right:6px;bottom:2px;font-size:10.5px;color:var(--text3);background:rgba(255,255,255,.88);padding:0 4px;border-radius:3px;pointer-events:none;line-height:1.5}
 .wk-pgcnt.over{color:var(--danger);font-weight:600}
 .wk-tbl{width:100%;border-collapse:collapse;font-size:12.5px}
@@ -19330,6 +19332,21 @@ function wkRowsHtml(){
     if(!nms.length)return !!f['__self__'];
     return nms.some(function(n){return f[n];});
   });
+  /* T-267i223（用户 2026-12-08）：**仅组员界面**在表格最前追加【看板】列
+     （组长/文书等界面列不变）。看板名来自拉取行 board_name，或按事项链接反查。 */
+  var _rk=(WK.info&&WK.info.ctx)?WK.info.ctx.role_key:'';
+  var _showBoard=(_rk==='member');
+  function _wkBoardOf(r){
+    var bn=String(r.board_name||'').trim();
+    if(bn)return bn;
+    var out=[];
+    String(r.src_card||'').split(';').filter(Boolean).forEach(function(id){
+      var c=WK._cardIdx&&WK._cardIdx[id];
+      var n=c&&c.board_name?String(c.board_name).trim():'';
+      if(n&&out.indexOf(n)<0)out.push(n);
+    });
+    return out.join('、');
+  }
   var cats={};
   all.forEach(function(e){(cats[e.r.category]=cats[e.r.category]||[]).push(e)});
   var h='';
@@ -19343,6 +19360,7 @@ function wkRowsHtml(){
       +'<table class="wk-tbl" data-wkcat="'+wkEsc(cat)+'"><tr>'
       +(picking?'<th class="wk-pick-th"></th>':'')
       /* T-267i87：【板块】→【主要事项（板块）】；【事项】+【每周进展】合并为【完成情况】（data-fld=done） */
+      +(_showBoard?'<th data-fld="boardname" style="width:112px">看板</th>':'')
       +'<th data-fld="board">主要事项（板块）</th><th data-fld="done">完成情况</th><th data-fld="link" style="width:150px">事项链接</th><th data-fld="src" style="width:110px">来源</th><th data-fld="del" style="width:44px">删除</th></tr>';
     (cats[cat]||[]).forEach(function(e){
       var r=e.r;
@@ -19360,7 +19378,9 @@ function wkRowsHtml(){
           return '<span class="wk-chip wk-linkchip" title="打开事项详情（工作台）"><span class="wk-lname wk-jump" style="font-size:11px" onclick="wkOpenCard(\''+wkEsc(id)+'\')">'+wkEsc(nm||'事项')+'</span><span class="wk-chipx" title="移除该链接" onclick="wkDelLinkAt('+e.i+','+ii+')">✕</span></span>';
         }).join(' ')
         +'<span class="wk-chipadd" title="勾选事项链接（可多选）" onclick="wkPickLink('+e.i+')">＋</span>';
+      var _bn=_wkBoardOf(r);
       h+='<tr>'+(picking?'<td class="wk-pick-td">'+_wkPickBox(r,e.i)+'</td>':'')
+        +(_showBoard?'<td class="wk-boardname" title="'+wkEsc(_bn)+'">'+(_bn?wkEsc(_bn):'<span style="color:var(--text3)">—</span>')+'</td>':'')
         +'<td><textarea onchange="wkSetField('+e.i+',\'board\',this.value)" oninput="_wkTaFit(this)">'+wkEsc(r.board)+'</textarea></td>'
         /* T-267i87：【完成情况】列 = 事项标题 + 句号 + 进展文本；编辑该列 → 整段写入 progress */
         +'<td class="wk-pg-td"><textarea onchange="wkSetDone('+e.i+',this.value)" oninput="_wkTaFit(this);wkUpdCnt(this)">'+wkEsc(_wkDoneText(r))+'</textarea><span class="wk-pgcnt">'+_wkCntTxt(_wkDoneText(r))+'</span></td>'
@@ -20039,7 +20059,7 @@ function wkToggleCat(cat){
   wkRefreshRows();
 }
 /* T-250o2：集成完全手动——先勾选下级（仅✅已审核可勾），单击按钮才执行 */
-function _wkItemRow(x){return {category:x.category,board:x.board,item:x.item,progress:x.progress,src_card:x.src_card||'',src_name:x.src_name||'',_grp:x.src_grp||''}}
+function _wkItemRow(x){return {category:x.category,board:x.board,item:x.item,progress:x.progress,src_card:x.src_card||'',src_name:x.src_name||'',board_name:x.board_name||'',_grp:x.src_grp||''}}
 function wkAsmSel(acc,on){WK.asmSel[acc]=on}
 /* T-267i45：wkAsmBtns 已移除——拉取/集成按钮迁入【周报集成】卡常显，按勾选调度（wkIntegrate/wkIntegrateAppend/wkIntegrateClear） */
 /* T-250t/u：拉取行=有事项链接且来源含本人（或旧数据无来源）；集成行=来源为下级他人 */

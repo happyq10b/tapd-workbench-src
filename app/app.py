@@ -13413,6 +13413,7 @@ def weekly_info(week: str = '', role: str = '', username: str = Depends(require_
         # T-250d：已保存的快照行（含 src_card 跳转来源）随 info 下发，前端恢复表格
         items = [dict(r) for r in dbq('SELECT seq, category, board, item, progress, src_card, src_name, src_grp'
                                       ' FROM weekly_report_items WHERE report_id=? ORDER BY seq', (my['id'],))]
+        _wk_items_with_board(items)     # T-267i223：组员编辑表格【看板】列
     # 仅组员视角需要【拉取】可用性（组长及以上走勾选集成，不做无谓查询）
     if ctx and ctx['level'] == 1:
         _pullable, _pull_reason = _wk_pull_state(username, week, ctx['role_key'])
@@ -14024,6 +14025,38 @@ def weekly_history(role: str = '', username: str = Depends(require_auth)):
             'super_view': super_view, 'srcs': srcs}
 
 
+def _wk_items_with_board(items):
+    """给周报行补 **board_name**（T-267i223：组员编辑表格新增【看板】首列）。
+
+    weekly_report_items 只存板块名快照（board=板块名），没有看板名 →
+    按 src_card 反查 cards.board_id → boards.board_name；合并行的多链接取并集（、分隔）。
+    卡已被删/不可见时回退 cards.board_name 冗余值；查不到则空串（前端显示「—」）。
+    """
+    ids = set()
+    for it in items:
+        for cid in str(it.get('src_card') or '').replace('；', ';').split(';'):
+            cid = cid.strip()
+            if cid:
+                ids.add(cid)
+    name_map = {}
+    if ids:
+        marks = ','.join('?' * len(ids))
+        for r in dbq(f'''SELECT cd.card_id AS card_id,
+                             IFNULL(b.board_name, cd.board_name) AS board_name
+                      FROM cards cd LEFT JOIN boards b ON b.board_id = cd.board_id
+                      WHERE cd.card_id IN ({marks})''', tuple(ids)):
+            name_map[r['card_id']] = (r['board_name'] or '').strip()
+    for it in items:
+        names = []
+        for cid in str(it.get('src_card') or '').replace('；', ';').split(';'):
+            cid = cid.strip()
+            n = name_map.get(cid) if cid else ''
+            if n and n not in names:
+                names.append(n)
+        it['board_name'] = '、'.join(names)
+    return items
+
+
 @app.get('/api/weekly/items')
 def weekly_items(report_id: int = 0, username: str = Depends(require_auth)):
     """T-263：按行 id 取本人周报内容（历史页回填草稿/查看指定行用；他人行仅管理员可读）"""
@@ -14034,6 +14067,7 @@ def weekly_items(report_id: int = 0, username: str = Depends(require_auth)):
         raise HTTPException(403, '仅可读取本人的周报内容')
     items = [dict(r) for r in dbq('''SELECT seq, category, board, item, progress, src_card, src_name, src_grp
                                      FROM weekly_report_items WHERE report_id=? ORDER BY seq''', (report_id,))]
+    _wk_items_with_board(items)     # T-267i223：组员编辑表格【看板】列
     flows = [dict(r) for r in dbq('''SELECT reviewer, action, comment, created_at FROM weekly_report_flows
                                      WHERE report_id=? ORDER BY id DESC LIMIT 10''', (report_id,))]
     return {'report': dict(row), 'items': items, 'flows': flows}
