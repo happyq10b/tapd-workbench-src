@@ -12298,7 +12298,19 @@ function openTreePick(anchorEl, selected, onConfirm, opts){
   renderTreePick();
   const ph=Math.min(panel.offsetHeight, maxH);          // 真实渲染高度（关键：消除估算高度导致的空隙）
   const vh=window.innerHeight, vw=window.innerWidth;
-  const r0=anchorEl.getBoundingClientRect();
+  let r0=anchorEl.getBoundingClientRect();
+  /* T-267i222（用户 2026-12-08「参与人与负责人，弹窗位置异常」）：
+     板块筛选栏在 T-267i193 被压缩成「纯标签按钮」（.toolbar-left .cf-field{display:none}），
+     点击标签经事件委托转发给**隐藏的 input** → 锚点 rect 恒为 0×0 → 弹窗跑到视口左上角。
+     锚点不可见时向上找第一个有尺寸的祖先（.cf-field → .combo-filter 标签按钮）定位。 */
+  if(!r0.width&&!r0.height){
+    let el=anchorEl.parentElement, guard=0;
+    while(el&&guard<5){
+      const rr=el.getBoundingClientRect();
+      if(rr.width||rr.height){r0=rr;break;}
+      el=el.parentElement;guard++;
+    }
+  }
   const margin=40;
   const belowTop=r0.bottom+4;
   const aboveTop=r0.top-ph-4;
