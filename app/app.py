@@ -2120,17 +2120,14 @@ def visible_columns(username, boards, columns, board_id=None, counts=None, board
     counts: {col_key: (总数, 已完成数)}，用于板块进度条
     """
     rows = dbq('SELECT * FROM board_columns')
-    # #205j（2026-11-18）：板块性质（专项/日常）随 cols 载荷下发 —— 前端
-    # 「专项/日常」筛选框按 board_config.attr 客户端过滤板块（与板块状态 completion 同模式）。
-    _attr_map = {r['board_id']: (r['attr'] or '') for r in
-                 dbq('SELECT board_id, attr FROM board_config')}
+    # T-267i217（用户 2026-12-08）：看板**不再有属性**（专项/日常仅板块层 nature）——
+    #   原先这里下发 board_config.attr，前端筛选已改用 board_columns.nature，字段一并移除。
     out = []
     for r in rows:
         d = dict(r)
         # T-213 板块结存：结存板块不可见（tabs/内容区/徽标全链路排除）
         if d.get('sealed'):
             continue
-        d['attr'] = _attr_map.get(d['board_id'], '')
         if boards is not None and d['board_id'] not in boards:
             continue
         if board_id and d['board_id'] != board_id:
@@ -4733,7 +4730,7 @@ def create_board(req: BoardCreateReq, username: str = Depends(require_writer), r
     dept_node_id, dept, _is_center = _resolve_dept_node(req.dept, req.dept_node_id)
     if not dept:
         raise HTTPException(400, '归属部门必选（取自【架构管理】的部门层级）')
-    _validate_board_config(dept, '日常', '启用')   # 部门名必须在架构中真实存在
+    _validate_board_config(dept, '启用')   # 部门名必须在架构中真实存在
     if not _can_assign_board_dept(username, dept_node_id):
         raise HTTPException(403, '你无权将看板归属到「%s」（仅超级管理员/管理员/该部门负责人可设置）' % dept)
     dbe('INSERT OR REPLACE INTO boards (board_id, board_name, owner, creator, sort, created_at)'
@@ -4742,9 +4739,9 @@ def create_board(req: BoardCreateReq, username: str = Depends(require_writer), r
          time.strftime('%Y-%m-%d %H:%M:%S')))
     # 归属部门同步落配置（#206：新建即配置，看板不再出现「未配置」游离态）
     try:
-        dbe('INSERT INTO board_config (board_id, dept, dept_node_id, attr, status, remark, created_at)'
-            ' VALUES (?,?,?,?,?,?,datetime(\'now\',\'localtime\'))',
-            (bid, dept, dept_node_id, '日常', '启用', ''))
+        dbe('INSERT INTO board_config (board_id, dept, dept_node_id, status, remark, created_at)'
+            ' VALUES (?,?,?,?,?,datetime(\'now\',\'localtime\'))',
+            (bid, dept, dept_node_id, '启用', ''))
     except sqlite3.IntegrityError:
         pass    # 并发重复创建等场景：配置已存在则沿用
     audit_log(username, client_ip(request), 'board_create', f'看板 {bid}',
@@ -4910,7 +4907,6 @@ class CopyBoardReq(BaseModel):
     board_name: str = ''       # 副本名称（留空 = 原名 +（副本））
     dept: str = ''             # 归属重选：归属部门
     dept_node_id: int = 0      # 归属重选：归属部门对应的架构节点 id
-    attr: str = ''             # 归属重选：属性（日常/专项）
     status: str = ''           # 归属重选：状态（启用/封存）
     remark: str = ''
 
@@ -4947,10 +4943,9 @@ async def copy_board(board_id: str, req: CopyBoardReq, username: str = Depends(r
         node_id, dept_name, _is_center = _resolve_dept_node(dept, dept_node_id)
         dept_node_id = node_id
         dept = dept_name or dept
-    attr = (req.attr or cfg.get('attr') or '日常').strip()
     status = (req.status or cfg.get('status') or '启用').strip()
     remark = req.remark if req.remark != '' else (cfg.get('remark') or '')
-    _validate_board_config(dept, attr, status)
+    _validate_board_config(dept, status)
     name = (req.board_name or '').strip() or (src['board_name'] + COPY_SUFFIX)
     if not name:
         raise HTTPException(400, '看板名称不能为空')
@@ -4961,9 +4956,9 @@ async def copy_board(board_id: str, req: CopyBoardReq, username: str = Depends(r
         conn.execute('INSERT INTO boards (board_id, board_name, owner, creator, sort, created_at, copy_from)'
                      ' VALUES (?,?,?,?,?,?,?)',
                      (new_bid, name, username, username, src['sort'], now, board_id))
-        conn.execute('INSERT INTO board_config (board_id, dept, dept_node_id, attr, status, remark, created_at)'
-                     ' VALUES (?,?,?,?,?,?,?)',
-                     (new_bid, dept, dept_node_id, attr, status, remark, now))
+        conn.execute('INSERT INTO board_config (board_id, dept, dept_node_id, status, remark, created_at)'
+                     ' VALUES (?,?,?,?,?,?)',
+                     (new_bid, dept, dept_node_id, status, remark, now))
         conn.commit()
     except Exception:
         conn.rollback()
@@ -4976,12 +4971,12 @@ async def copy_board(board_id: str, req: CopyBoardReq, username: str = Depends(r
             board_id, new_bid, name, username)
     log_action('__board__', username, 'copy', f'复制看板 {name}')
     audit_log(username, client_ip(request), 'board_copy', f'看板 {board_id}',
-              f'复制看板「{src["board_name"]}」→「{name}」（归属部门 {dept or "未配置"}，属性 {attr}'
+              f'复制看板「{src["board_name"]}」→「{name}」（归属部门 {dept or "未配置"}'
               + (f'；整套复制：板块 {copied_cols} 个、事项 {copied_cards} 条'
                  if getattr(req, 'deep', False) else '') + '）', 'success')
     await ws_mgr.broadcast({'type': 'card_update', 'card_id': '*', 'by': username})
     return {'ok': True, 'board_id': new_bid, 'board_name': name, 'copy_from': board_id,
-            'dept': dept, 'dept_node_id': dept_node_id, 'attr': attr, 'status': status,
+            'dept': dept, 'dept_node_id': dept_node_id, 'status': status,
             'deep': bool(getattr(req, 'deep', False)),
             'copied_columns': copied_cols, 'copied_cards': copied_cards,
             'group_removed': _account_names(_grp_removed)}   # T-267i154：跨组负责人未复制
@@ -9745,7 +9740,6 @@ def move_org_appointment(req: OrgMoveApptReq, username: str = Depends(require_ad
 # 这里的固定清单仅作为架构为空时的历史回退。
 DEPT_ORDER = ['财务中心', '核算部', '总账部', '管理部', '资金部', '商务部']
 ALLOWED_DEPTS = set(DEPT_ORDER)
-ALLOWED_ATTRS = {'日常', '专项'}
 ALLOWED_STATUSES = {'启用', '封存'}
 
 class BoardConfigReq(BaseModel):
@@ -9757,7 +9751,7 @@ class BoardConfigReq(BaseModel):
     board_id: str = ''      # 关联的真实看板 id（boards ∪ cards 派生的 board_id）
     dept: str              # 归属部门名称（须是架构中的中心/部门）
     dept_node_id: int = 0  # 归属部门对应的 org_nodes.id（0=未指定，按名称解析）
-    attr: str
+    # T-267i217：attr（日常/专项）已下线 —— 该属性只存在于板块层（board_columns.nature）
     status: str = '启用'
     remark: str = ''
     collab_depts: Optional[List[str]] = None  # T-013d 协作部门（org_nodes.id 字符串数组）；None=本次不动
@@ -9801,14 +9795,12 @@ def _resolve_dept_node(dept, dept_node_id=0):
             return row[0]['id'], row[0]['name'], 1 if row[0]['node_type'] == 'center' else 0
     return 0, name, 0
 
-def _validate_board_config(dept, attr, status, allow_missing_dept=False):
+def _validate_board_config(dept, status, allow_missing_dept=False):
     """allow_missing_dept=True：归属**未变更**时跳过部门名校验 ——
     「无架构看板」的原归属节点已软删，保留原值必须放行（T-267i144）。"""
     if not allow_missing_dept and dept not in _dept_names():
         raise HTTPException(400, '归属部门必须是架构中的中心或部门，当前可选：'
                             + '/'.join(sorted(_dept_names())))
-    if attr not in ALLOWED_ATTRS:
-        raise HTTPException(400, '属性必须是 ' + '/'.join(ALLOWED_ATTRS) + ' 之一')
     if status not in ALLOWED_STATUSES:
         raise HTTPException(400, '状态必须是 ' + '/'.join(ALLOWED_STATUSES) + ' 之一')
 
@@ -9916,7 +9908,7 @@ def list_boards(username: str = Depends(require_auth), include_archived: int = 0
     # 【板块年份】字段已下线（#206 用户需求：看板本身不设定年份，年份在板块层）——
     # 列表改展示「看板创建人」（boards.creator，迁移时从审计日志/owner 回填）
     cfgs = {}
-    for r in dbq('SELECT id, board_id, dept, dept_node_id, attr, status, remark, collab_depts, created_at'
+    for r in dbq('SELECT id, board_id, dept, dept_node_id, status, remark, collab_depts, created_at'
                  ' FROM board_config'):
         cfgs[r['board_id']] = dict(r)
     # 看板负责人与参与人 —— 供【看板管理】配置与展示。
@@ -9943,7 +9935,6 @@ def list_boards(username: str = Depends(require_auth), include_archived: int = 0
             'creator': b.get('creator') or '',   # #206 看板创建人（替代原「板块年份」展示位）
             'dept': c.get('dept', ''),
             'dept_node_id': c.get('dept_node_id', 0) or 0,
-            'attr': c.get('attr', ''),
             'status': c.get('status', ''),
             'remark': c.get('remark', ''),
             'collab_depts': c.get('collab_depts', '') or '',
@@ -9994,11 +9985,11 @@ def list_board_config(username: str = Depends(require_auth)):
     """看板配置列表（含关联看板名称），按部门、属性排序。
     普通用户只返回其可见看板的配置（与看板列表口径一致）。
     ⚠️ 配置里**没有年份** —— 归属年份在板块层（board_columns.year）。"""
-    rows = dbq('''SELECT c.id, c.board_id, c.dept, c.attr, c.status, c.remark, c.collab_depts, c.created_at,
+    rows = dbq('''SELECT c.id, c.board_id, c.dept, c.status, c.remark, c.collab_depts, c.created_at,
                         COALESCE(b.board_name, '') AS board_name
                  FROM board_config c
                  LEFT JOIN boards b ON b.board_id = c.board_id
-                 ORDER BY c.dept, c.attr''')
+                 ORDER BY c.dept, c.id''')
     visible, _cols = user_allowed(username)
     if visible is not None:
         rows = [r for r in rows if r['board_id'] in visible]
@@ -10020,12 +10011,11 @@ def create_board_config(req: BoardConfigReq, username: str = Depends(require_aut
         raise HTTPException(404, '关联看板不存在')
     # 分级权限（2026-11-02）：修改看板基本信息 = 看板负责人及以上
     perm_check(username, perm_chain(board_id=bid), OP_UPDATE, LV_BOARD_OWNER, 'board:' + bid)
-    attr = req.attr.strip()
     status = (req.status or '启用').strip(); remark = (req.remark or '').strip()
     dept_node_id, dept, _is_center = _resolve_dept_node(req.dept, req.dept_node_id)
-    if not (dept and attr):
-        raise HTTPException(400, '归属部门 / 属性 均必填')
-    _validate_board_config(dept, attr, status)
+    if not dept:
+        raise HTTPException(400, '归属部门必填')
+    _validate_board_config(dept, status)
     # #206 归属部门设置分级权限（新建配置 = 首次设定归属，一律校验）
     if not _can_assign_board_dept(username, dept_node_id):
         raise HTTPException(403, '你无权将看板归属到「%s」（仅超级管理员/管理员/该部门负责人可设置；财务中心仅中心负责人/总经理/管理员）' % dept)
@@ -10033,12 +10023,12 @@ def create_board_config(req: BoardConfigReq, username: str = Depends(require_aut
     if dbq('SELECT 1 FROM board_config WHERE board_id=?', (bid,)):
         raise HTTPException(409, '该看板已存在配置，请勿重复添加')
     try:
-        dbe('INSERT INTO board_config (board_id, dept, dept_node_id, attr, status, remark, collab_depts)'
-            ' VALUES (?,?,?,?,?,?,?)',
-            (bid, dept, dept_node_id, attr, status, remark, collab_str))
+        dbe('INSERT INTO board_config (board_id, dept, dept_node_id, status, remark, collab_depts)'
+            ' VALUES (?,?,?,?,?,?)',
+            (bid, dept, dept_node_id, status, remark, collab_str))
     except sqlite3.IntegrityError:
         raise HTTPException(409, '该看板已存在配置')
-    audit_log(username, client_ip(request), 'board_config_create', f'{bid}/{dept}/{attr}',
+    audit_log(username, client_ip(request), 'board_config_create', f'{bid}/{dept}',
               f'状态={status}', 'success')
     return {'ok': True}
 
@@ -10380,7 +10370,6 @@ def update_board_config(cid: int, req: BoardConfigReq, username: str = Depends(r
     # 分级权限（2026-11-02）：修改看板基本信息 = 看板负责人及以上
     perm_check(username, perm_chain(board_id=row[0]['board_id']),
                OP_UPDATE, LV_BOARD_OWNER, 'board:' + row[0]['board_id'])
-    attr = req.attr.strip()
     status = (req.status or '启用').strip(); remark = (req.remark or '').strip()
     _old_cfg = dbq('SELECT dept, dept_node_id FROM board_config WHERE id=?', (cid,))
     _old_nid = int((_old_cfg[0]['dept_node_id'] if _old_cfg else 0) or 0)
@@ -10401,9 +10390,9 @@ def update_board_config(cid: int, req: BoardConfigReq, username: str = Depends(r
         dept = _old_dept
         _nrow = dbq('SELECT node_type FROM org_nodes WHERE id=?', (_old_nid,))
         _is_center = 1 if (_nrow and _nrow[0]['node_type'] == 'center') else 0
-    if not (dept and attr):
-        raise HTTPException(400, '归属部门 / 属性 均必填')
-    _validate_board_config(dept, attr, status, allow_missing_dept=_dept_unchanged)
+    if not dept:
+        raise HTTPException(400, '归属部门必填')
+    _validate_board_config(dept, status, allow_missing_dept=_dept_unchanged)
     # #206 归属部门**变更**分级权限（2026-11-20 用户需求）：只能设置自己管理的部门；
     # 财务中心（中心级）仅 中心负责人/总经理/管理员/超管。未变更（保留原值）不收紧 ——
     # 有看板基本信息编辑权但无归属设置权的用户仍可改属性/备注。
@@ -10419,10 +10408,10 @@ def update_board_config(cid: int, req: BoardConfigReq, username: str = Depends(r
     #    看板被自己的失败请求锁死（后续任何人保存均 409「已被 xx 编辑中」）。
     _lk = 'board:' + row[0]['board_id']
     _fresh = _lock_oneshot(_lk, username, '看板', '保存配置')
-    dbe('UPDATE board_config SET dept=?, dept_node_id=?, attr=?, status=?, remark=?, collab_depts=? WHERE id=?',
-        (dept, dept_node_id, attr, status, remark, collab_str, cid))
+    dbe('UPDATE board_config SET dept=?, dept_node_id=?, status=?, remark=?, collab_depts=? WHERE id=?',
+        (dept, dept_node_id, status, remark, collab_str, cid))
     audit_log(username, client_ip(request), 'board_config_update', f'id={cid}',
-              f'{dept}/{attr} 状态={status}' + (f' 协作部门={collab_str or "无"}' if collab_str is not None else ''),
+              f'{dept} 状态={status}' + (f' 协作部门={collab_str or "无"}' if collab_str is not None else ''),
               'success')
     if _fresh:
         _lock_release(_lk, username)
@@ -10431,7 +10420,7 @@ def update_board_config(cid: int, req: BoardConfigReq, username: str = Depends(r
 @app.delete('/api/board-config/{cid}')
 def delete_board_config(cid: int, username: str = Depends(require_auth), request: Request = None):
     """删除看板配置。权限：管理员，或该看板的负责人。"""
-    r = dbq('SELECT board_id, dept, attr FROM board_config WHERE id=?', (cid,))
+    r = dbq('SELECT board_id, dept FROM board_config WHERE id=?', (cid,))
     if not r:
         raise HTTPException(404, '配置不存在')
     # 分级权限（2026-11-02）：删除看板配置 = 看板负责人及以上
@@ -10444,7 +10433,7 @@ def delete_board_config(cid: int, username: str = Depends(require_auth), request
     dbe('DELETE FROM board_config WHERE id=?', (cid,))
     row = r[0]
     audit_log(username, client_ip(request), 'board_config_delete',
-              f'{row["dept"]}/{row["attr"]}', f'id={cid}', 'success')
+              f'{row["dept"]}', f'id={cid}', 'success')
     if _fresh:
         _lock_release(_lk, username)
     return {'ok': True}
@@ -12056,7 +12045,7 @@ async def import_data(req: ImportReq, username: str = Depends(require_admin), re
         if req.board_config:
             conn.execute('DELETE FROM board_config')
             for bc in req.board_config:
-                cols = [k for k in ('board_id', 'dept', 'dept_node_id', 'attr', 'status',
+                cols = [k for k in ('board_id', 'dept', 'dept_node_id', 'status',
                                     'remark', 'created_at') if k in bc]
                 if not cols:
                     continue

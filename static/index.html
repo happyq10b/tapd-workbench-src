@@ -3485,10 +3485,7 @@ function goLogin(){
       <!-- 看板复制的归属配置（⚠️ 不含归属年份：年份在板块层绑定） -->
       <div id="cp_board_cfg" style="display:none;flex-direction:column;gap:10px">
         <div class="form-group"><label>归属部门 <span style="color:var(--danger)">*</span></label><select class="form-select" id="cp_dept"></select></div>
-        <div class="form-row">
-          <div class="form-group"><label>属性</label><select class="form-select" id="cp_attr"><option value="日常">日常</option><option value="专项">专项</option></select></div>
-          <div class="form-group"><label>状态</label><select class="form-select" id="cp_status"><option value="启用">启用</option><option value="封存">封存</option></select></div>
-        </div>
+        <div class="form-group"><label>状态</label><select class="form-select" id="cp_status"><option value="启用">启用</option><option value="封存">封存</option></select></div>
         <!-- 整套复制（2026-11-03）：连带复制该看板下的板块、事项与子事项 -->
         <div class="form-group" id="cp_deep_wrap">
           <label class="checkbox-item" style="display:flex;align-items:center;gap:7px;cursor:pointer;font-size:13px">
@@ -4188,11 +4185,6 @@ function goLogin(){
 .bc-owner-sec{border:1px solid var(--border);border-radius:8px;padding:9px 12px;background:var(--bg)}
 .bc-section > .lab{font-size:12.5px;font-weight:600;color:var(--text);display:flex;align-items:center;gap:6px}
 .bc-section > .lab .req{color:var(--danger);font-size:12px}
-.bc-pills{display:flex;flex-wrap:wrap;gap:8px}
-.bc-pill{border:1px solid var(--border);background:var(--card);color:var(--text);padding:7px 16px;border-radius:20px;font-size:13px;cursor:pointer;transition:all .15s;-webkit-}
-.bc-pill:hover{border-color:var(--primary);color:var(--primary)}
-.bc-pill.on{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600;box-shadow:0 2px 8px rgba(0,45,116,.25)}
-.bc-pill.on.warn{background:var(--warning);border-color:var(--warning);box-shadow:0 2px 8px rgba(250,173,20,.3)}
 .bc-empty-edit{display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;color:var(--text2);font-size:13px;gap:10px;padding:50px;text-align:center}
 .bc-opbar{display:flex;flex-direction:row;align-items:center;gap:8px;flex-wrap:nowrap;min-width:0}
 .bc-opbar-btns{display:flex;align-items:center;gap:8px;flex-shrink:0}
@@ -4377,7 +4369,6 @@ function goLogin(){
           </div>
           <div class="bc-filter" id="bcFilter">
             <div class="bc-filter-row"><span class="lab">归属部门</span><select id="bcf_dept" onchange="bcFilterChange('dept',this.value)"></select></div>
-            <div class="bc-filter-row"><span class="lab">属性</span><select id="bcf_attr" onchange="bcFilterChange('attr',this.value)"></select></div>
             <div class="bc-filter-row"><span class="lab">状态</span><select id="bcf_status" onchange="bcFilterChange('status',this.value)"></select></div>
             <div class="bc-filter-row"><span class="lab">负责人</span><div id="bcf_owner_box"></div></div>
             <div class="bc-filter-row bc-opbar" style="grid-column:1/-1">
@@ -6115,7 +6106,7 @@ function boardTabHtml(b,deptLabel){
   const canCfg=!!(ME&&(ME.is_admin||(ME.editable_boards||[]).indexOf(b.board_id)>=0));
   const editBtn=canCfg
     ? `<span class="dept-home" onclick="event.stopPropagation();openBoardConfigModalFor('${b.board_id}')"`
-      +` title="编辑该看板（归属部门 / 属性 / 状态 / 备注 / 负责人）">编辑</span>`
+      +` title="编辑该看板（归属部门 / 备注 / 负责人）">编辑</span>`
     : '';
   return `<span class="tab-btn ${curBoards.has(b.board_id)?'active':''}" role="button" tabindex="0"`
     +` onclick="pickBoard('${b.board_id}')"`
@@ -8977,6 +8968,7 @@ function renderBoard(cards,cols,q,colHits,allCols){
   // ⚠️ 修复记录：原实现读 m.attr —— 那是**看板级** board_config.attr（整块看板一个值），
   // 板块级性质 nature 完全没参与 → 看板=日常时选「专项」恒空、选「日常」连专项板块一起放行，
   // 表现为「专项/日常 筛选颠倒」。未配置性质的板块视同「日常」（与新建默认一致）。
+  // T-267i217（2026-12-08）：看板级 attr 已彻底下线 —— 属性只存在于板块层。
   if(ATTR_SEL&&ATTR_SEL.size){
     names=names.filter(k=>{const m=cmeta[k];return !!m&&ATTR_SEL.has(m.nature||'日常')});
     if(!names.length){
@@ -11788,7 +11780,6 @@ async function openCopyModal(kind,payload){
     const depts=(typeof BC_DEPTS!=='undefined'&&BC_DEPTS.length)?BC_DEPTS:[];
     document.getElementById('cp_dept').innerHTML=depts.map(d=>
       `<option value="${esc(d.name)}"${P.dept===d.name?' selected':''}>${esc(bcDeptLabel(d))}</option>`).join('');
-    document.getElementById('cp_attr').value=P.attr||'日常';
     document.getElementById('cp_status').value=P.status||'启用';
     tipEl.innerHTML='副本是<b>独立的看板记录</b>（新的看板 ID），归属部门等配置随附并可修改。'
       +'勾选「整套复制」可<b>连带复制该看板下的板块、事项与子事项</b>；不勾选则只复制看板本身。<br>'
@@ -11876,7 +11867,6 @@ async function submitCopy(){
       const deep=!!(deepBox&&deepBox.checked);
       const r=await api('/api/boards/'+encodeURIComponent(P.board_id)+'/copy',{method:'POST',body:JSON.stringify({
         board_name:name, dept:dept, dept_node_id:dn.id||0,
-        attr:document.getElementById('cp_attr').value,
         status:document.getElementById('cp_status').value,
         deep:deep})});
       const _gr=(r.group_removed||[]);
@@ -17436,9 +17426,9 @@ var BC_EDIT_ID=0;
 var BC_BOARDS=[];
 var BC_SELECTED=null;
 var BC_SEL=new Set();     // 批量选中的**看板**（进入看板管理时默认【不选中】，由用户自行勾选）
-var BC_FORM={board_name:'',dept:'',dept_node_id:0,attr:'日常',status:'启用',remark:'',
+var BC_FORM={board_name:'',dept:'',dept_node_id:0,status:'启用',remark:'',
           owner:'',participants:[],collab_depts:[]};   // owner=负责人（账号）；participants=参与人；collab_depts=T-013d 协作部门（org_nodes.id 数组）
-var BC_FILTER={dept:'',attr:'',status:'',owner:''};   // owner: 负责人筛选（存**账号**；'__no_owner__' = 无负责人）
+var BC_FILTER={dept:'',status:'',owner:''};   // owner: 负责人筛选（存**账号**；'__no_owner__' = 无负责人）
 var BC_DEPTS=[];          // 归属部门选项：来自【架构管理】的部门层级（中心 + 部门）
 var BC_DEPTS_LOADED=false;
 // 归属部门下拉：中心级部门（财务中心）视为「全部看板」，对全员展示
@@ -17578,7 +17568,6 @@ function bcConfirm(msg){ return window.confirm(msg); }
 function bcVisibleBoards(){
   return BC_BOARDS.filter(function(b){
     if(BC_FILTER.dept && b.dept!==BC_FILTER.dept)return false;
-    if(BC_FILTER.attr && b.attr!==BC_FILTER.attr)return false;
     if(BC_FILTER.status){
       if(BC_FILTER.status==='未配置'){if(b.status)return false;}
       else if(b.status!==BC_FILTER.status)return false;
@@ -17664,7 +17653,7 @@ async function openBoardConfigModalFor(bid){
     bcSelect(bid);                 // 回填该看板现有信息并渲染右侧编辑区
   }else{
     BC_SELECTED=null; BC_EDIT_ID=0;
-    BC_FORM={board_name:'',dept:(bcDefaultDept().dept||''),dept_node_id:(bcDefaultDept().dept_node_id||0),attr:'日常',status:'启用',remark:'',owner:'',participants:[],collab_depts:[]};
+    BC_FORM={board_name:'',dept:(bcDefaultDept().dept||''),dept_node_id:(bcDefaultDept().dept_node_id||0),status:'启用',remark:'',owner:'',participants:[],collab_depts:[]};
     renderBoardList();
     renderEditArea();
     toast('看板不存在或不在你的可见范围内');
@@ -17675,7 +17664,7 @@ async function openBoardConfigModal(){
   BC_FROM_CARD=false;
   bcReleaseLock();   // 2026-11-12：进入看板管理先清残留编辑锁
   BC_SELECTED=null; BC_EDIT_ID=0;
-  BC_FORM={board_name:'',dept:(bcDefaultDept().dept||''),dept_node_id:(bcDefaultDept().dept_node_id||0),attr:'日常',status:'启用',remark:'',
+  BC_FORM={board_name:'',dept:(bcDefaultDept().dept||''),dept_node_id:(bcDefaultDept().dept_node_id||0),status:'启用',remark:'',
             owner:'',participants:[],collab_depts:[]};
   // 默认不选中：进入看板管理时所有**看板**均未勾选（需用户主动勾选）
   BC_SEL=new Set();
@@ -17734,7 +17723,6 @@ function renderFilters(){
                                    .map(function(b){return b.dept;}).filter(Boolean));
   const depts=BC_DEPTS.filter(function(d){return allowed.has(d.name);});
   document.getElementById('bcf_dept').innerHTML=all+depts.map(function(d){return '<option value="'+esc(d.name)+'"'+(BC_FILTER.dept===d.name?' selected':'')+'>'+esc(bcDeptLabel(d))+'</option>'}).join('');
-  document.getElementById('bcf_attr').innerHTML=all+['日常','专项'].map(function(a){return '<option value="'+a+'"'+(BC_FILTER.attr===a?' selected':'')+'>'+a+'</option>'}).join('');
   document.getElementById('bcf_status').innerHTML=all
     +'<option value="启用"'+(BC_FILTER.status==='启用'?' selected':'')+'>启用</option>'
     +'<option value="封存"'+(BC_FILTER.status==='封存'?' selected':'')+'>封存</option>'
@@ -17854,7 +17842,6 @@ function renderBoardList(){
     // 导致「看得到数字、进不去列表、无法启用」。可见性 = 可编辑 ∪ 可启停。
     if(onlyMine&&!(b.can_edit||b.can_archive))return false;
     if(BC_FILTER.dept && b.dept!==BC_FILTER.dept)return false;
-    if(BC_FILTER.attr && b.attr!==BC_FILTER.attr)return false;
     if(BC_FILTER.status){
       if(BC_FILTER.status==='未配置'){if(b.status)return false;}
       else if(b.status!==BC_FILTER.status)return false;
@@ -18059,7 +18046,7 @@ function bcSelect(bid){
   BC_SELECTED=b;
   BC_EDIT_ID=b.config_id||0;
   bcSwitchLock(b);   // 编辑锁：换选看板即切换持有者
-  BC_FORM={board_name:b.board_name||'',dept:b.dept||'',dept_node_id:b.dept_node_id||bcDeptNodeId(b.dept||''),attr:b.attr||'日常',status:b.status||'启用',remark:b.remark||'',
+  BC_FORM={board_name:b.board_name||'',dept:b.dept||'',dept_node_id:b.dept_node_id||bcDeptNodeId(b.dept||''),status:b.status||'启用',remark:b.remark||'',
           owner:b.owner||'',participants:(b.participants||'').split(',').filter(Boolean),
           collab_depts:(b.collab_depts||'').split(',').filter(Boolean)};   // T-013d
   // 部门约束（2026-11-12）：存量数据不符合归属部门约束的负责人/参与人 → 过滤+提示
@@ -18073,7 +18060,7 @@ function configBoard(){
   BC_SELECTED=unconf[0];
   BC_EDIT_ID=0;
   bcSwitchLock(unconf[0]);   // 未配置看板：无编辑锁，换选即释放上一把
-  BC_FORM={board_name:unconf[0].board_name||'',dept:(bcDefaultDept().dept||''),dept_node_id:(bcDefaultDept().dept_node_id||0),attr:'日常',status:'启用',remark:'',owner:'',participants:[],collab_depts:[]};
+  BC_FORM={board_name:unconf[0].board_name||'',dept:(bcDefaultDept().dept||''),dept_node_id:(bcDefaultDept().dept_node_id||0),status:'启用',remark:'',owner:'',participants:[],collab_depts:[]};
   renderBoardList();
   renderEditArea();
 }
@@ -18090,7 +18077,7 @@ function bcChangeBoard(bid){
   if(b.config_id){bcSelect(bid);return;}
   BC_SELECTED=b;BC_EDIT_ID=0;
   bcSwitchLock(b);   // 未配置看板：无编辑锁，换选即释放上一把
-  BC_FORM={board_name:b.board_name||'',dept:(bcDefaultDept().dept||''),dept_node_id:(bcDefaultDept().dept_node_id||0),attr:'日常',status:'启用',remark:'',participants:[],collab_depts:[]};
+  BC_FORM={board_name:b.board_name||'',dept:(bcDefaultDept().dept||''),dept_node_id:(bcDefaultDept().dept_node_id||0),status:'启用',remark:'',participants:[],collab_depts:[]};
   renderBoardList();
   renderEditArea();
 }
@@ -18137,14 +18124,6 @@ function bcDeptHint(name){
   if(d&&d.is_center)return '中心级归属：该看板对全员展示（全部看板）';
   return '该部门下的成员可见此看板；其余成员按工作组绑定进一步过滤';
 }
-function bcPick(dim,val){
-  BC_FORM[dim]=val;
-  document.querySelectorAll('[data-dim="'+dim+'"]').forEach(function(p){
-    const on=p.getAttribute('data-val')===val;
-    p.classList.toggle('on',on);
-    if(dim==='status'){ p.classList.toggle('warn', on && val==='封存'); }
-  });
-}
 function renderEditArea(){
   const area=document.getElementById('bcEditArea');
   if(!BC_SELECTED){
@@ -18175,7 +18154,6 @@ function renderEditArea(){
     return '<option value="'+esc(d.name)+'"'+(BC_FORM.dept===d.name?' selected':'')+(_ok?'':' disabled')
       +' title="'+(_ok?'':'你无权设置该归属部门（仅超级管理员/管理员/该部门负责人；财务中心仅中心负责人/总经理/管理员）')+'">'+esc(bcDeptLabel(d))+'</option>';
   }).join('');
-  const attrPills=['日常','专项'].map(function(a){return '<span class="bc-pill'+(BC_FORM.attr===a?' on':'')+'" data-dim="attr" data-val="'+a+'" onclick="bcPick(\'attr\',\''+a+'\')">'+a+'</span>';}).join('');
   // 逐项按后端能力位控制（2026-11-03）：
   //   can_edit         → 能改基本信息（归属部门/属性/状态/备注）并保存
   //   can_delete       → 能**删除看板本身**（2026-11-04：删配置已下线）
@@ -18195,7 +18173,7 @@ function renderEditArea(){
   const permNote='<div class="bc-hint" style="margin-top:-2px">你在该看板的身份：<b>'+esc(b.perm_role||'无权限')+'</b>'
     +(canEdit?(canAssign?' · 可改基本信息并指定负责人':' · 可改基本信息'):' · 仅可查看，不可修改')+'</div>'+archNote;
   area.innerHTML='<div class="bc-edit">'
-    +'<div class="bc-edit-title">'+(isEdit?'✏️ 编辑看板配置':'➕ 新建看板配置')+'<span class="sub">'+(isEdit?'修改该看板的维度属性':'为真实看板登记维度属性')+'</span></div>'
+    +'<div class="bc-edit-title">'+(isEdit?'✏️ 编辑看板配置':'➕ 新建看板配置')+'<span class="sub">'+(isEdit?'修改该看板的基本信息':'为真实看板登记基本信息')+'</span></div>'
     +boardBlock
     // 看板名称（2026-11-10 #124）：可直接改名 —— 权限与基本信息同口径（canEdit）；
     //   改名后 boards 表 + cards 冗余 board_name 由后端一并同步，目录/卡片实时更新
@@ -18218,12 +18196,10 @@ function renderEditArea(){
       :'')
     +'</div>'
     +'<div class="bc-hint" id="bc_dept_hint">'+esc(bcDeptHint(BC_FORM.dept))+(bcIsCenterDept(BC_FORM.dept)&&bcCollabLabel()?'；协作部门负责人可见此看板（仅可见，不进参与人名单）':'')+'</div></div>'
-    +'<div class="bc-section"><div class="lab"><span class="req">*</span>属性</div><div class="bc-pills'+(canEdit?'':' bc-ro')+'">'+attrPills+'</div></div>'
     // #205ad-bis 用户确认：右侧配置面板移除「状态（启用/封存）」胶囊 ——
     // 那是 board_config.status 的文本标记（无可见性联动），与真封存（boards.archived）
     // 混淆；封存/启用入口只保留在左侧目录卡片（bcArchive，看板级权限位）。
     // status 字段保留：新建/编辑保存时按 BC_FORM.status 原值回传（新建默认「启用」）。
-    +'<div class="bc-hint" style="margin-top:-4px">归属年份在【板块】层单独配置 —— 每个板块绑定唯一归属年份（点板块标题即可编辑），看板本身不再有年份。</div>'
     +'<div class="bc-section"><div class="lab">备注（可选）</div><textarea class="form-textarea" id="bc_remark" rows="2" placeholder="如：年度预算看板" oninput="BC_FORM.remark=this.value"'+roAttr+'>'+esc(BC_FORM.remark||'')+'</textarea></div>'
     +permNote
     +renderAclSection(b)
@@ -18232,7 +18208,7 @@ function renderEditArea(){
 }
 // ---------- 看板负责人（owner）----------
 // ⚠️ **语义在 2026-11-02 修订**：
-//   负责人 = 该看板的**管理权**（有权修改看板基本信息：归属部门 / 属性 / 状态 / 备注），
+//   负责人 = 该看板的**管理权**（有权修改看板基本信息：归属部门 / 备注），
 //   **不再收窄可见性** —— 谁能看见这个看板，统一由【架构管理】的看板绑定决定。
 //   参与人（participants）机制**已下线**：权限来源收敛为单一出处，
 //   避免「看板管理的 ACL」与「架构管理的绑定」两套规则互相打架。
@@ -18426,7 +18402,7 @@ async function saveBoardAll(){
     if(canEdit){
       const payload={board_id:bid, dept:BC_FORM.dept,
         dept_node_id:BC_FORM.dept_node_id||bcDeptNodeId(BC_FORM.dept),
-        attr:BC_FORM.attr, status:BC_FORM.status, remark:BC_FORM.remark,
+        status:BC_FORM.status, remark:BC_FORM.remark,
         collab_depts:bcIsCenterDept(BC_FORM.dept)?(BC_FORM.collab_depts||[]):[]};   // T-013d 协作部门
       if(BC_EDIT_ID){ await api('/api/board-config/'+BC_EDIT_ID,{method:'PUT',body:JSON.stringify(payload)}); }
       else{ await api('/api/board-config',{method:'POST',body:JSON.stringify(payload)}); }
@@ -18453,7 +18429,7 @@ async function saveBoardAll(){
     const nb=BC_BOARDS.find(function(x){return x.board_id===bid;});
     if(nb){BC_SELECTED=nb;BC_EDIT_ID=nb.config_id||0;
       BC_FORM={board_name:nb.board_name||'',dept:nb.dept||'',dept_node_id:nb.dept_node_id||bcDeptNodeId(nb.dept||''),
-        attr:nb.attr||'日常',status:nb.status||'启用',remark:nb.remark||'',
+        status:nb.status||'启用',remark:nb.remark||'',
         owner:nb.owner||'',participants:(nb.participants||'').split(',').filter(Boolean)};}
     renderBoardList();
     renderEditArea();
@@ -18470,7 +18446,7 @@ function resetBoardConfigForm(){
     return;
   }
   BC_EDIT_ID=0; BC_SELECTED=null;
-  BC_FORM={board_name:'',dept:(bcDefaultDept().dept||''),dept_node_id:(bcDefaultDept().dept_node_id||0),attr:'日常',status:'启用',remark:'',participants:[],collab_depts:[]};
+  BC_FORM={board_name:'',dept:(bcDefaultDept().dept||''),dept_node_id:(bcDefaultDept().dept_node_id||0),status:'启用',remark:'',participants:[],collab_depts:[]};
   renderBoardList();
   renderEditArea();
 }
@@ -18508,7 +18484,7 @@ async function bcDeleteSelected(){
 }
 // ---------- 批量复制（2026-11-03 用户需求）----------
 // 勾选若干看板 → 逐个**整套复制**（deep：连同板块、事项、子事项）。
-// 归属部门 / 属性 / 状态 / 备注 **不传** → 后端自动沿用各自原配置。
+// 归属部门 / 状态 / 备注 **不传** → 后端自动沿用各自原配置。
 // ⚠️ 未配置的看板（无归属部门）后端会因部门校验失败 → 跳过并提示，
 //    不让单个失败中断整批。
 async function bcCopySelected(){

@@ -128,22 +128,25 @@ CREATE TABLE IF NOT EXISTS user_board_sorts (
 -- 归属部门不再用固定枚举，改由【架构管理】的部门层级决定：
 --   dept         归属部门名称（冗余存储，便于按名称分组展示）
 --   dept_node_id 归属部门对应的 org_nodes.id（权威关联；0=未配置）
--- 年份/属性/状态的枚举仍由 CHECK 约束限定。
--- 看板配置：只管归属部门 / 属性 / 状态 / 备注。
--- ⚠️ **归属年份不在这里** —— 年份已下沉到【板块】层（board_columns.year）：
--- 每个板块绑定唯一归属年份，看板只是板块的容器，不再有自己的年份。
+-- 年份/状态的枚举仍由 CHECK 约束限定。
+-- 看板配置：只管归属部门 / 状态 / 备注。
+-- ⚠️ **归属年份不在这里** —— 年份已下沉到【板块】层（board_columns.year）。
+-- ⚠️ **属性（日常/专项）也不在这里**（T-267i217 用户 2026-12-08）：该属性只存在于
+--    【板块】层（board_columns.nature）。attr 列保留为空兼容列（旧快照/旧客户端可能
+--    仍带该字段，保留可避免回放失败），应用层不再读写。
 CREATE TABLE IF NOT EXISTS board_config (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     board_id    TEXT NOT NULL DEFAULT '',
     dept        TEXT NOT NULL DEFAULT '',
     dept_node_id INTEGER NOT NULL DEFAULT 0,
-    attr        TEXT NOT NULL CHECK (attr IN ('日常','专项')),
+    attr        TEXT NOT NULL DEFAULT '',
     status      TEXT NOT NULL DEFAULT '启用' CHECK (status IN ('启用','封存')),
     remark      TEXT NOT NULL DEFAULT '',
     created_at  TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    collab_depts TEXT NOT NULL DEFAULT '',
     UNIQUE(board_id)
 );
-CREATE INDEX IF NOT EXISTS idx_board_config ON board_config(dept, attr);
+CREATE INDEX IF NOT EXISTS idx_board_config ON board_config(dept);
 -- 注：idx_board_config_dept 依赖 dept_node_id，老库需先补列才能建索引，
 --     统一放在 _migrate_schema() 的 ALTER/重建之后创建。
 
@@ -654,8 +657,10 @@ def _migrate_schema(conn):
     # 归属部门改为联动架构管理层级：
     #   1) 去掉 dept 的固定枚举 CHECK（部门集合随架构层级动态变化）
     #   2) 新增 dept_node_id 指向 org_nodes.id
+    #   3) T-267i217：去掉 attr 的 CHECK（属性已下线，列只作空兼容占位）
     # 需要重建表时：CHECK 约束在 SQLite 中无法直接修改，只能建新表拷贝数据。
-    need_rebuild = ('dept_node_id' not in ccols) or ('CHECK (dept IN' in csql)
+    need_rebuild = ('dept_node_id' not in ccols) or ('CHECK (dept IN' in csql) \
+        or ('CHECK (attr IN' in csql)
     if 'board_id' not in ccols:
         conn.execute('ALTER TABLE board_config RENAME TO board_config_old')
         conn.execute("""CREATE TABLE board_config (
@@ -663,10 +668,11 @@ def _migrate_schema(conn):
             board_id    TEXT NOT NULL DEFAULT '',
             dept        TEXT NOT NULL DEFAULT '',
             dept_node_id INTEGER NOT NULL DEFAULT 0,
-            attr        TEXT NOT NULL CHECK (attr IN ('日常','专项')),
+            attr        TEXT NOT NULL DEFAULT '',
             status      TEXT NOT NULL DEFAULT '启用' CHECK (status IN ('启用','封存')),
             remark      TEXT NOT NULL DEFAULT '',
             created_at  TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+            collab_depts TEXT NOT NULL DEFAULT '',
             UNIQUE(board_id)
         )""")
         conn.execute('DROP TABLE board_config_old')
@@ -679,19 +685,28 @@ def _migrate_schema(conn):
             board_id    TEXT NOT NULL DEFAULT '',
             dept        TEXT NOT NULL DEFAULT '',
             dept_node_id INTEGER NOT NULL DEFAULT 0,
-            attr        TEXT NOT NULL CHECK (attr IN ('日常','专项')),
+            attr        TEXT NOT NULL DEFAULT '',
             status      TEXT NOT NULL DEFAULT '启用' CHECK (status IN ('启用','封存')),
             remark      TEXT NOT NULL DEFAULT '',
             created_at  TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+            collab_depts TEXT NOT NULL DEFAULT '',
             UNIQUE(board_id)
         )""")
-        conn.execute("""INSERT INTO board_config (id, board_id, dept, attr, status, remark, created_at)
-                        SELECT id, board_id, dept, attr, status, remark, created_at FROM board_config_old""")
+        # 动态列拷贝：老库可能没有 collab_depts（后续 ALTER 补），逐列取交集
+        _dst = ['id', 'board_id', 'dept', 'dept_node_id', 'attr', 'status', 'remark',
+                'created_at', 'collab_depts']
+        _ins = [c for c in _dst if c in ccols]
+        conn.execute('INSERT INTO board_config (%s) SELECT %s FROM board_config_old'
+                     % (','.join(_ins), ','.join(_ins)))
         conn.execute('DROP TABLE board_config_old')
         conn.execute('CREATE INDEX IF NOT EXISTS idx_board_config_board ON board_config(board_id)')
     # 索引统一在重建后补建（重建会丢索引）
-    conn.execute('CREATE INDEX IF NOT EXISTS idx_board_config ON board_config(dept, attr)')
+    conn.execute('CREATE INDEX IF NOT EXISTS idx_board_config ON board_config(dept)')
     conn.execute('CREATE INDEX IF NOT EXISTS idx_board_config_dept ON board_config(dept_node_id)')
+    # T-267i217：清空历史「属性」值（脏数据）—— 列保留为空兼容占位，应用层不再读写
+    _acc = [r[1] for r in conn.execute('PRAGMA table_info(board_config)').fetchall()]
+    if 'attr' in _acc:
+        conn.execute("UPDATE board_config SET attr='' WHERE IFNULL(attr,'')<>''")
 
     # ---- groups -> workgroups（组织概念改为工作组，字段同步更名） ----
     tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
