@@ -13551,8 +13551,11 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', username
         if not rep:
             continue
         n = 0
-        for r in dbq('SELECT category, board, item, progress, src_card, src_name FROM weekly_report_items'
-                     ' WHERE report_id=? ORDER BY seq', (rep['id'],)):
+        _items = [dict(x) for x in dbq('SELECT category, board, item, progress, src_card, src_name'
+                                       ' FROM weekly_report_items WHERE report_id=? ORDER BY seq',
+                                       (rep['id'],))]
+        _bn_map = _wk_board_name_map([x.get('src_card') for x in _items])
+        for r in _items:
             if _board_scope is not None:
                 # T-267i215：合并行可能带多个事项链接（a;b）→ 逐个反查看板；
                 # 任一链接的看板不在本人负责范围 → 整行不进入（无法归属）。
@@ -13565,7 +13568,8 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', username
                     continue          # 看板负责人不是本人（或含他人看板）→ 不进入集成范围
             rows.append({'category': r['category'] or COLUMN_CATEGORY_DEFAULT, 'board': r['board'],
                          'item': r['item'], 'progress': r['progress'],
-                         'src_card': r['src_card'] or '', 'src_name': r['src_name'] or c['name']})
+                         'src_card': r['src_card'] or '', 'src_name': r['src_name'] or c['name'],
+                         'board_name': _wk_join_board_names(r['src_card'], _bn_map)})
             n += 1
         sources.append({'account': c['account'], 'name': c['name'], 'status': c['status'], 'rows': n})
     rows.sort(key=lambda x: (order.get(x['category'], 9), x['board'], x['item'], x['src_name']))
@@ -14025,16 +14029,11 @@ def weekly_history(role: str = '', username: str = Depends(require_auth)):
             'super_view': super_view, 'srcs': srcs}
 
 
-def _wk_items_with_board(items):
-    """给周报行补 **board_name**（T-267i223：组员编辑表格新增【看板】首列）。
-
-    weekly_report_items 只存板块名快照（board=板块名），没有看板名 →
-    按 src_card 反查 cards.board_id → boards.board_name；合并行的多链接取并集（、分隔）。
-    卡已被删/不可见时回退 cards.board_name 冗余值；查不到则空串（前端显示「—」）。
-    """
+def _wk_board_name_map(src_cards):
+    """src_card（可含 `;` 多链接）→ {card_id: 看板名} 批量反查（T-267i223）。"""
     ids = set()
-    for it in items:
-        for cid in str(it.get('src_card') or '').replace('；', ';').split(';'):
+    for sc in src_cards:
+        for cid in str(sc or '').replace('；', ';').split(';'):
             cid = cid.strip()
             if cid:
                 ids.add(cid)
@@ -14046,14 +14045,30 @@ def _wk_items_with_board(items):
                       FROM cards cd LEFT JOIN boards b ON b.board_id = cd.board_id
                       WHERE cd.card_id IN ({marks})''', tuple(ids)):
             name_map[r['card_id']] = (r['board_name'] or '').strip()
+    return name_map
+
+
+def _wk_join_board_names(src_card, name_map):
+    """一行可能挂多个事项链接 → 看板名去重后以「、」拼接。"""
+    names = []
+    for cid in str(src_card or '').replace('；', ';').split(';'):
+        cid = cid.strip()
+        n = name_map.get(cid) if cid else ''
+        if n and n not in names:
+            names.append(n)
+    return '、'.join(names)
+
+
+def _wk_items_with_board(items):
+    """给周报行补 **board_name**（T-267i223：组员/组长编辑表格的【看板】列）。
+
+    weekly_report_items 只存板块名快照（board=板块名），没有看板名 →
+    按 src_card 反查 cards.board_id → boards.board_name；合并行的多链接取并集（、分隔）。
+    卡已被删/不可见时回退 cards.board_name 冗余值；查不到则空串（前端显示「—」）。
+    """
+    name_map = _wk_board_name_map([it.get('src_card') for it in items])
     for it in items:
-        names = []
-        for cid in str(it.get('src_card') or '').replace('；', ';').split(';'):
-            cid = cid.strip()
-            n = name_map.get(cid) if cid else ''
-            if n and n not in names:
-                names.append(n)
-        it['board_name'] = '、'.join(names)
+        it['board_name'] = _wk_join_board_names(it.get('src_card'), name_map)
     return items
 
 

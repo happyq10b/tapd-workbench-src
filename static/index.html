@@ -1588,7 +1588,8 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 /* T-267i84：每周进展字数统计（单元格右下角 n/N） */
 .wk-tbl td.wk-pg-td{position:relative}
 /* T-267i223：组员编辑表格【看板】列（超长省略，悬浮看全名） */
-.wk-tbl td.wk-boardname{max-width:112px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text2);font-size:12px}
+.wk-tbl td.wk-boardname{max-width:112px;color:var(--text2);font-size:12px;white-space:normal}
+.wk-tbl td.wk-boardname .wk-bn-line{display:block;max-width:112px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.5}
 .wk-pgcnt{position:absolute;right:6px;bottom:2px;font-size:10.5px;color:var(--text3);background:rgba(255,255,255,.88);padding:0 4px;border-radius:3px;pointer-events:none;line-height:1.5}
 .wk-pgcnt.over{color:var(--danger);font-weight:600}
 .wk-tbl{width:100%;border-collapse:collapse;font-size:12.5px}
@@ -19332,21 +19333,10 @@ function wkRowsHtml(){
     if(!nms.length)return !!f['__self__'];
     return nms.some(function(n){return f[n];});
   });
-  /* T-267i223（用户 2026-12-08）：**仅组员界面**在表格最前追加【看板】列
-     （组长/文书等界面列不变）。看板名来自拉取行 board_name，或按事项链接反查。 */
+  /* T-267i223/224（用户 2026-12-08）：【看板】列只给**组员 / 组长**两个界面
+     （部门文书及以上一律不显示）。看板名来自拉取行 board_name，或按事项链接反查。 */
   var _rk=(WK.info&&WK.info.ctx)?WK.info.ctx.role_key:'';
-  var _showBoard=(_rk==='member');
-  function _wkBoardOf(r){
-    var bn=String(r.board_name||'').trim();
-    if(bn)return bn;
-    var out=[];
-    String(r.src_card||'').split(';').filter(Boolean).forEach(function(id){
-      var c=WK._cardIdx&&WK._cardIdx[id];
-      var n=c&&c.board_name?String(c.board_name).trim():'';
-      if(n&&out.indexOf(n)<0)out.push(n);
-    });
-    return out.join('、');
-  }
+  var _showBoard=(_rk==='member'||_rk==='group_leader');
   var cats={};
   all.forEach(function(e){(cats[e.r.category]=cats[e.r.category]||[]).push(e)});
   var h='';
@@ -19378,9 +19368,12 @@ function wkRowsHtml(){
           return '<span class="wk-chip wk-linkchip" title="打开事项详情（工作台）"><span class="wk-lname wk-jump" style="font-size:11px" onclick="wkOpenCard(\''+wkEsc(id)+'\')">'+wkEsc(nm||'事项')+'</span><span class="wk-chipx" title="移除该链接" onclick="wkDelLinkAt('+e.i+','+ii+')">✕</span></span>';
         }).join(' ')
         +'<span class="wk-chipadd" title="勾选事项链接（可多选）" onclick="wkPickLink('+e.i+')">＋</span>';
-      var _bn=_wkBoardOf(r);
+      var _bns=_wkBoardsOf(r);
+      var _bnCell=_bns.length
+        ? _bns.map(function(n){return '<span class="wk-bn-line" title="'+wkEsc(n)+'">'+wkEsc(n)+'</span>';}).join('')
+        : '<span style="color:var(--text3)">—</span>';
       h+='<tr>'+(picking?'<td class="wk-pick-td">'+_wkPickBox(r,e.i)+'</td>':'')
-        +(_showBoard?'<td class="wk-boardname" title="'+wkEsc(_bn)+'">'+(_bn?wkEsc(_bn):'<span style="color:var(--text3)">—</span>')+'</td>':'')
+        +(_showBoard?'<td class="wk-boardname">'+_bnCell+'</td>':'')
         +'<td><textarea onchange="wkSetField('+e.i+',\'board\',this.value)" oninput="_wkTaFit(this)">'+wkEsc(r.board)+'</textarea></td>'
         /* T-267i87：【完成情况】列 = 事项标题 + 句号 + 进展文本；编辑该列 → 整段写入 progress */
         +'<td class="wk-pg-td"><textarea onchange="wkSetDone('+e.i+',this.value)" oninput="_wkTaFit(this);wkUpdCnt(this)">'+wkEsc(_wkDoneText(r))+'</textarea><span class="wk-pgcnt">'+_wkCntTxt(_wkDoneText(r))+'</span></td>'
@@ -19616,6 +19609,12 @@ function wkMergeRows(catArg){
     })(),
     src_card:cards.join(';'),
     src_name:names.join(';'),
+    /* T-267i225：合并行的看板 = 各行看板去重后**换行**拼接（与【看板】列渲染一致） */
+    board_name:(function(){
+      var bns=[];
+      sel.forEach(function(r){_wkBoardsOf(r).forEach(function(n){if(bns.indexOf(n)<0)bns.push(n);});});
+      return bns.join('\n');
+    })(),
     _grp:'mg'                                   // 合并行：来源按存储展示，不随链接改写
   };
   var out=[],done=false;
@@ -19651,6 +19650,19 @@ function _wkRowSrcNames(r){
     if(out.length)return out;
   }
   return nms;
+}
+/* T-267i223/224：【看板】列取值 —— 一行可能对应多个看板（合并行 / 多事项链接）。
+   来源优先级：行上 board_name（拉取/集成/回填自带）→ 事项链接反查卡片所属看板。
+   T-267i225（用户 2026-12-08）：合并行**换行拼接**，所以这里返回数组由渲染层逐行输出。 */
+function _wkBoardsOf(r){
+  var out=[];
+  function add(n){n=String(n||'').trim();if(n&&out.indexOf(n)<0)out.push(n);}
+  String(r.board_name||'').split(/[、\n]/).forEach(add);
+  String(r.src_card||'').split(';').filter(Boolean).forEach(function(id){
+    var c=WK._cardIdx&&WK._cardIdx[id];
+    if(c&&c.board_name)add(c.board_name);
+  });
+  return out;
 }
 /* T-267i87：【完成情况】列文本 = 事项标题 + 中文句号（末尾已有句号则不重复加）+ 进展文本 */
 function _wkDoneText(r){
