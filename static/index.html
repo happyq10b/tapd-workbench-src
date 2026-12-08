@@ -11243,12 +11243,16 @@ function bcDeptShapeTree(dept){
   // 节点名 → id（同名取第一个）
   const byName={};
   (function walk(ns){(ns||[]).forEach(function(n){ if(!(n.name in byName))byName[n.name]=n.id; walk(n.children||[]); });})(ORG_TREE);
+  /* T-267i216：归属部门的部门长不进看板负责人/参与人候选（中心级放行）；事项层选人不受影响 */
+  const _deptId=byName[dept]||0;
   // 成员挂载：nodeId → [{name,node_id}]
   const mounted={};
   const rootIds=(ORG_TREE||[]).map(function(n){return n.id;});
   BC_ACL_MEMBERS.forEach(function(m){
     if(poolSet&&!poolSet.has(m.account))return;     // 池外成员不挂（部门级约束）
     if(!m.name)return;
+    // T-267i216：归属部门的部门长（其管辖范围含该部门）→ 不进候选；中心级看板放行
+    if(!isCenter && _deptId && m.isDeptHead && (m.deptHeadScope||[]).indexOf(_deptId)>=0)return;
     // ⚠️ BC_ACL_MEMBERS 的部门字段是 **depts（数组）**（bcLoadAclMembers 映射时改名）
     const depts=(m.depts||[]);
     let hit=false;
