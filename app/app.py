@@ -13497,12 +13497,15 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', username
         for r in dbq('SELECT category, board, item, progress, src_card, src_name FROM weekly_report_items'
                      ' WHERE report_id=? ORDER BY seq', (rep['id'],)):
             if _board_scope is not None:
-                _bid = ''
-                if (r['src_card'] or '').strip():
-                    _cr = dbq('SELECT board_id FROM cards WHERE card_id=?', (r['src_card'],))
-                    _bid = (_cr[0]['board_id'] if _cr else '')
-                if _bid not in _board_scope:
-                    continue          # 看板负责人不是本人 → 不进入本组长的集成范围
+                # T-267i215：合并行可能带多个事项链接（a;b）→ 逐个反查看板；
+                # 任一链接的看板不在本人负责范围 → 整行不进入（无法归属）。
+                _bids = set()
+                for _cid in [x.strip() for x in (r['src_card'] or '').split(';') if x.strip()]:
+                    _cr = dbq('SELECT board_id FROM cards WHERE card_id=?', (_cid,))
+                    if _cr:
+                        _bids.add(_cr[0]['board_id'])
+                if not _bids or not _bids.issubset(_board_scope):
+                    continue          # 看板负责人不是本人（或含他人看板）→ 不进入集成范围
             rows.append({'category': r['category'] or COLUMN_CATEGORY_DEFAULT, 'board': r['board'],
                          'item': r['item'], 'progress': r['progress'],
                          'src_card': r['src_card'] or '', 'src_name': r['src_name'] or c['name']})

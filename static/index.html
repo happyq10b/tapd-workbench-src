@@ -19317,6 +19317,10 @@ function wkPickBarRefresh(){
 function wkPickBtns(cat,picking){
   /* T-267i96：非勾选态不渲染【合并】按钮（默认隐藏） */
   if(!picking)return '';
+  /* T-267i215（用户 2026-12-08）：**组员不得合并** —— 一个人可能是不同看板的小组组员，
+     周报要按「事项链接」分流到不同看板组长；合并会把跨看板事项揉成一行，导致无法分流。 */
+  var _rk=(WK.info&&WK.info.ctx)?WK.info.ctx.role_key:'';
+  if(_rk==='member')return '';
   var stop='event.stopPropagation();';
   return '<span class="wk-catbtns" onclick="'+stop+'">'
     +'<button class="wk-btn" onclick="'+stop+'wkMergeRows(\''+wkEsc(cat)+'\')"'
@@ -19463,6 +19467,9 @@ function _wkRenumberPicked(){
 /* T-267i84：把勾选的多条事项合并为一条——板块/事项/进展按文本换行拼接，
    链接与来源分别追加合并（去重保留顺序），删除按钮随行只保留一个；合并后退出勾选态 */
 function wkMergeRows(catArg){
+  /* T-267i215：组员不可合并（周报按事项链接分流到各看板组长，合并会破坏归属） */
+  var _rk=(WK.info&&WK.info.ctx)?WK.info.ctx.role_key:'';
+  if(_rk==='member'){toast('组员不支持合并：周报需按「事项链接」分流到各看板组长');return}
   /* T-267i94：合并**仅限同一类别内**——catArg 为该类别标题（类别标题上的【合并】按钮传入）。
      勾选态已是全局（跨类别可勾选），但合并时按类别过滤 → 禁止跨类别合并。 */
   var cat=catArg||WK.pickCat;
