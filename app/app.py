@@ -1623,7 +1623,7 @@ def _board_group_node(bid: str):
     if not wg:
         return None
     marks = ','.join('?' * len(wg))
-    rows = dbq(f"""SELECT id, name, wg_id FROM org_nodes
+    rows = dbq(f"""SELECT id, name, wg_id, node_type FROM org_nodes
                    WHERE wg_id IN ({marks}) AND node_type IN ('group','special') AND IFNULL(deleted,0)=0
                    ORDER BY id""", tuple(wg))
     return dict(rows[0]) if rows else None
@@ -10095,6 +10095,17 @@ def list_boards(username: str = Depends(require_auth), include_archived: int = 0
         d = dict(r)
         acl[d['board_id']] = {'owner': d.get('owner', ''),
                               'participants': d.get('participants', '') or ''}
+    # T-267i239：看板属性【常规/专项】跟随绑定小组类型（常规小组=常规，专项小组=专项）
+    _wg_type = {}
+    for r in dbq("SELECT wg_id, node_type FROM org_nodes WHERE node_type IN ('group','special') AND IFNULL(deleted,0)=0"):
+        _wg_type.setdefault(r['wg_id'], r['node_type'])
+    _bound_attr = {}
+    for r in dbq("SELECT id, boards FROM workgroups WHERE IFNULL(boards,'')<>'' AND boards<>'*'"):
+        _t = _wg_type.get(r['id'])
+        if not _t:
+            continue
+        for _bid in [x.strip() for x in (r['boards'] or '').split(',') if x.strip()]:
+            _bound_attr.setdefault(_bid, '专项' if _t == 'special' else '常规')
     out = []
     for b in boards:
         bid = b['board_id']
@@ -10116,6 +10127,7 @@ def list_boards(username: str = Depends(require_auth), include_archived: int = 0
             'collab_depts': c.get('collab_depts', '') or '',
             'owner': a.get('owner', ''),
             'participants': a.get('participants', ''),
+            'attr': _bound_attr.get(bid, ''),   # T-267i239：常规 / 专项（跟随绑定小组；未绑定为空）
             # 该账号是否为该看板的负责人（决定能否修改该看板基本信息）
             'is_owner': a.get('owner', '') == username,
         })
@@ -10386,7 +10398,9 @@ def board_group_info(board_id: str, username: str = Depends(require_auth)):
         p['invitee_name'] = _account_member_name(p['invitee'])
         p['leader_name'] = _account_member_name(p['leader']) if p['leader'] else ''
     return {'board_id': bid,
-            'bound_group': ({'node_id': g['id'], 'name': g['name']} if g else None),
+            'bound_group': ({'node_id': g['id'], 'name': g['name'],
+                             'node_type': g.get('node_type') or 'group',
+                             'attr': ('专项' if (g.get('node_type') == 'special') else '常规')} if g else None),
             'leader': ({'account': leader['account'], 'name': leader['name']} if leader else None),
             'members': [{'account': k, 'name': v} for k, v in members.items()],
             'collab': [{'account': a, 'name': _account_member_name(a)} for a in collab],
@@ -10409,6 +10423,8 @@ async def board_collab_invite(board_id: str, req: CollabInviteReq,
     g = _board_group_node(bid)
     if not g:
         raise HTTPException(400, '看板未绑定小组，不能邀请跨组协同人员')
+    if g.get('node_type') == 'special':
+        raise HTTPException(400, '看板绑定的是专项小组，无需跨组协同')
     members = set(_board_group_members(g['id']))
     collab = set(_board_collab_accounts(bid))
     pool = _board_dept_pool_accounts(bid)   # 本部门架构池（None=不限）
