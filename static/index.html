@@ -21050,8 +21050,7 @@ function wkChildrenBrief(info){
     +'<b class="wk-name'+(_wkSrcHas(myNm)?' on':'')+nc+'" onclick="wkSrcToggleName(\''+wkEsc(myNm)+'\')" title="点击按来源人筛选下方表格行">我</b>'
     +'<span class="wk-grp"></span>'
     +'<span class="wk-badge">'+wkEsc(info.ctx?info.ctx.role_name:'')+'</span>'
-    +'<span class="hk-c">'+wkStBadge(mySt)+((info.my&&info.my.submitted_at&&mySt&&mySt!=='draft'&&mySt!=='rejected')
-        ?('<span class="wk-subtime" title="提交时间 '+wkEsc(info.my.submitted_at)+'">'+wkEsc(_wkSubTime(info.my.submitted_at))+'</span>'):'')+'</span>'   /* T-267i60/61：【我】行与其他行同一徽标渲染 */
+    +'<span class="hk-c"></span>'   /* T-267i252（用户 2026-12-09）：【我】行不显示已提交/未提交状态与提交时间 */
     /* T-267i182：组员当周负责的板块没有事项 → 备注列显示说明（与下级行同款） */
     +((info.ctx.role_key==='member'&&info.pullable===false)
         ?'<span class="wk-noitem">该成员当周无汇报事项</span>':'<span></span>')
@@ -21085,9 +21084,8 @@ function wkChildrenBrief(info){
   }).join(''):'');
 }
 function _wkSubTime(s){
-  /* '2026-12-09 11:50' → '12-09 11:50'（组长页状态后展示，省年份） */
-  s=String(s||'');
-  return s.length>=16?s.slice(5,16):s;
+  /* T-267i252（用户 2026-12-09）：提交时间要带年份 → 原样展示 'YYYY-MM-DD HH:MM' */
+  return String(s||'').slice(0,16);
 }
 function wkViewChild(acc){
   var el=document.getElementById('wkv_'+acc);

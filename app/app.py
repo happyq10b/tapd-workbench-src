@@ -13608,6 +13608,24 @@ def _wk_member_excluded_boards(username: str) -> set:
     return _wk_owned_board_ids(username)
 
 
+def _wk_leader_board_ids(username: str):
+    """T-267i252（用户 2026-12-09）：本人作为**组长**的节点所绑定的看板集合。
+
+    组长阶段只处理「本组看板」的事项；其他小组的事项要切到组员身份提交。
+    """
+    nodes = {int(r['node_id']) for r in dbq(
+        """SELECT a.node_id AS node_id FROM org_appointments a
+           JOIN team_members m ON m.id=a.member_id
+           WHERE m.account=? AND a.role_key='group_leader'""", (username,))}
+    if not nodes:
+        return set()
+    out = set()
+    for b in dbq("SELECT board_id FROM boards WHERE IFNULL(archived,0)=0"):
+        if _wk_board_group_node(b['board_id']) in nodes:
+            out.add(b['board_id'])
+    return out
+
+
 def _wk_pull_scope_columns(username: str, role_key: str = ''):
     """周报**拉取**范围（按角色区分）—— T-267i214 / T-267i221（用户 2026-12-08）：
 
@@ -13624,8 +13642,11 @@ def _wk_pull_scope_columns(username: str, role_key: str = ''):
     if rk == 'member':
         excl = _wk_member_excluded_boards(username)
         return [c for c in _weekly_owned_columns(username) if c['board_id'] not in excl]
+    # T-267i252（用户 2026-12-09）：组长阶段**只拉本组看板**（按绑定小组判定）——
+    #   原「本人是看板负责人」口径会把挂到其他小组的看板也拉进来（其他小组的事项应切组员身份提交）。
+    owned = _wk_leader_board_ids(username)
     if not owned:
-        return []                      # 不是任何看板负责人 → 组长阶段没有可拉的
+        return []                      # 不是任何小组的组长 → 组长阶段没有可拉的
     out = []
     for c in dbq("""SELECT bc.board_id AS board_id, bc.column_id AS column_id,
                            bc.column_name AS column_name, bc.owner AS col_owner,
@@ -14229,7 +14250,9 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', username
     #   负责人=kpl）不进入该组长的集成范围。部门长/文书及以上按部门子树范围集成，不做该过滤。
     _board_scope = None
     if ctx['role_key'] == 'group_leader':
-        _board_scope = _wk_owned_board_ids(username)
+        # T-267i252（用户 2026-12-09）：组长**只集成自己小组**的看板事项（按绑定小组判定）；
+        #   其他小组的事项要切换组员身份提交。原口径「本人是看板负责人」会跨组。
+        _board_scope = _wk_leader_board_ids(username)
     children = _wk_children(username, ctx, week)
     chain = [c for c in children if c['is_chain']]
     done = [c for c in chain if c['status'] in ('reviewed', 'archived')]
