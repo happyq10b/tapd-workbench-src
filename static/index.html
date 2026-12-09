@@ -19624,7 +19624,7 @@ function wkActBtns(info){
   if(info.week_archived)return '';
   if(typeof wkReadOnly==='function'&&wkReadOnly())return '';   // T-267i179：已提交/已审核只读
   return '<button class="wk-btn" onclick="wkSave()" title="保存：普通保存生成新草稿「'+wkEsc(WK.week)+'-草稿N」；从历史回填时保存更新该草稿">保存</button>'
-    +'<button class="wk-btn p" onclick="wkSubmit()" title="提交：转正为本周周报并上推（下级未提交不拦截，可后续集成）">提交</button>';
+    +'<button class="wk-btn p" onclick="wkSubmit()" title="提交：转正为本周周报并上推；提交后不能修改，如需修改需上级打回或反审核">提交</button>';
 }
 /* T-263：编辑区横幅（归档只读提示）；T-267i37：草稿回填蓝色提示移除——编辑中徽标已承载该信息 */
 function wkEditBanner(info){
@@ -21142,6 +21142,13 @@ function wkSubmit(){
   _wkSyncEditing();                                            // T-267i84：先同步未失焦的编辑值
   var verr=_wkValidateRows();if(verr){wxAlert('必填项未填写',verr);return}
   var lerr=_wkCheckLen();if(lerr.length){wxAlert('内容超出长度上限，无法提交',lerr.join('\n'));return}   // T-267i84
+  /* T-267i248（用户 2026-12-09）：提交后**不能重复提交覆盖** —— 提交前明确提醒；
+     如需修改，必须由上级【打回】或【反审核】后重新提交。 */
+  wxConfirm('提交周报',
+    '提交后不能修改；如需修改，必须由上级「打回」或「反审核」后才能重新提交。确定提交吗？',
+    function(){ _wkSubmitDo(); });
+}
+function _wkSubmitDo(){
   sgBegin();                                         // T-265e：两段式全程遮罩（保存+提交完成才释放）
   var ex=document.getElementById('wkExtras');
   var extras=ex?ex.value:'';

@@ -14386,13 +14386,17 @@ def _wk_submit_member_split(week, username, ctx, req, request):
     exist = _wk_member_parts_state(week, username)
     locked = {int(r['node_id']) for r in exist
               if r['status'] in ('submitted', 'reviewed', 'archived')}
+    # T-267i248（用户 2026-12-09）：提交后**不再支持重复提交覆盖** ——
+    #   必须上级打回（rejected）或反审核后才能修改；存在未提交分片时仍允许提交剩余分片。
+    if locked and not any(n not in locked for n in parts):
+        raise HTTPException(409, '本周周报已提交，提交后不能修改；如需修改请联系上级打回或反审核')
     parts = {n: rows for n, rows in parts.items() if n not in locked}
     results = []
     for nid, rows in parts.items():
         off = _wk_official_of(week, username, 1, nid)
-        if off and off['status'] in ('reviewed', 'archived'):
-            continue
-        resub = bool(off and off['status'] == 'submitted')
+        if off and off['status'] in ('submitted', 'reviewed', 'archived'):
+            continue                      # 已提交分片不可覆盖（上面已对「全部分片已提交」拦截）
+        resub = False
         if off:
             _wk_replace_items(off['id'], rows)
             dbe('UPDATE weekly_reports SET extras=?, status=?, title=?, submitted_at=?, updated_at=?'
@@ -14496,9 +14500,11 @@ def weekly_submit(req: WeeklySaveReq, username: str = Depends(require_auth), req
     status = 'submitted'
     eff = _wk_validate_content(req.content)   # T-265 必填校验
     off = _wk_official_of(week, username, dlevel)
-    if off and off['status'] in ('reviewed', 'archived'):
-        raise HTTPException(409, '该周报已审核/归档，如需修改请联系上级反审核打回')
-    resub = bool(off and off['status'] == 'submitted')
+    # T-267i248（用户 2026-12-09）：提交后不再允许重复提交覆盖 ——
+    #   已提交（待审核）/已审核/已归档一律拒绝；只有被打回（rejected）或反审核后才能再提交。
+    if off and off['status'] in ('submitted', 'reviewed', 'archived'):
+        raise HTTPException(409, '本周周报已提交，提交后不能修改；如需修改请联系上级打回或反审核')
+    resub = False
     if req.report_id and off:
         # 草稿内容并入正式件（保留 flows 留痕），删除草稿行
         _wk_replace_items(off['id'], eff)
