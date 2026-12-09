@@ -1655,7 +1655,6 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-hrow .wk-badge{white-space:nowrap}
 .wk-subtime{margin-left:6px;font-size:11px;color:var(--text3);font-weight:400}   /* T-267i251：提交时间 */
 .wk-mygroups{padding:6px 12px 8px;border-bottom:1px dashed var(--border);margin-bottom:4px}   /* T-267i263：组员「我的小组」竖排列表 */
-.wk-grp-lab{display:block;font-size:12px;color:var(--text3);margin:2px 0 4px}
 .wk-mg-row{display:flex;align-items:center;gap:10px;padding:5px 2px;font-size:13px;color:var(--text);cursor:pointer;border-radius:4px}
 .wk-mg-row:hover{background:#fafcff}
 .wk-mg-row input{cursor:pointer;flex:none}
@@ -19700,8 +19699,8 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
         +'<button class="wk-btn d" onclick="wkIntegrateClear()" title="按勾选执行：勾选【我】=剔除拉取数据；勾选其他人员=剔除其集成数据">剔除</button>');
     /* T-267i180（用户 2026-12-07）：组员【拉取】为灰色时，在标题右侧补一句说明 ——
        「本周无需要汇报的板块，如有其他事项，可手工增加。」（小号灰字，随标题同行） */
-    var _asmTip=(_isMember&&!info.pullable)
-      ?'<span class="wk-asm-tip">本周无需要汇报的板块，如有其他事项，可手工增加。</span>':'';
+    /* T-267i264（用户 2026-12-09）：这句改到「我的小组」每一行分别显示（无事项的组显示「该组当周无汇报事项」） */
+    var _asmTip='';
     h+='<div class="wk-sec" id="wkAsmSec"><div style="display:flex;align-items:center;gap:10px"><h4 style="margin:0">周报集成</h4>'+_asmTip+'<span style="flex:1"></span>'
       +'<span style="display:flex;gap:8px;flex:none">'+_asmBtns+'</span></div>';
     h+='<div id="wkChildrenBrief"></div>';
@@ -21089,13 +21088,16 @@ function wkChildrenBrief(info){
      与人名列表同样的逐行结构，不做横向堆叠。 */
   var _mgHtml='';
   if(_rk==='member'&&(WK.mygroups||[]).length){
-    _mgHtml='<div class="wk-mygroups"><div class="wk-grp-lab">我的小组</div>'
+    _mgHtml='<div class="wk-mygroups">'
       +WK.mygroups.map(function(g){
+        var _cnt=parseInt(g.count||0,10)||0;
         return '<label class="wk-mg-row"><input type="checkbox" '+(WK.mgSel[g.node_id]===false?'':'checked')
           +' onchange="wkMgSel('+g.node_id+',this.checked)">'
           +'<span class="wk-mg-nm">'+wkEsc(g.name)+'</span>'
           +(g.kind==='collab'?'<span class="wk-collab-tag">协同</span>':'<span class="wk-normal-tag">常规</span>')
-          +'<span class="wk-mg-cnt">'+(g.count||0)+' 条</span></label>';
+          +(_cnt?'<span class="wk-mg-cnt">'+_cnt+' 条</span>'
+                :'<span class="wk-mg-cnt wk-noitem">该组当周无汇报事项</span>')
+          +'</label>';
       }).join('')+'</div>';
   }
   /* T-267i262（用户 2026-12-09）：组员界面**不出现「我」这一行、不出现人名** ——
