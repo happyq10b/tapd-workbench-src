@@ -14249,9 +14249,9 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', username
         raise HTTPException(409, '该周周报已归档，仅可查看，不能集成')
     ctx = _weekly_context(username, role)
     if not ctx:
-        raise HTTPException(403, '您暂未列入周报链（无架构任命），无法集成下级周报')
+        raise HTTPException(403, '您还没有被分配到部门或小组，不能集成')
     if ctx['level'] < 2:
-        raise HTTPException(403, '集成下级周报仅组长及以上层级可用')
+        raise HTTPException(403, '只有组长及以上可以集成下级周报')
     # T-267i213（用户 2026-12-08）：**组长集成锚定「看板负责人」** ——
     #   只集成「本人是看板负责人」的看板下的行；组内他人负责的看板（例如 经营分析工作
     #   负责人=kpl）不进入该组长的集成范围。部门长/文书及以上按部门子树范围集成，不做该过滤。
@@ -14529,7 +14529,7 @@ def weekly_save(req: WeeklySaveReq, username: str = Depends(require_auth), reque
         raise HTTPException(409, '该周周报已归档，仅可查看，不能修改')
     ctx = _weekly_context(username, role)
     if not ctx and not is_admin(username):
-        raise HTTPException(403, '您暂未列入周报链（无架构任命），请联系管理员')
+        raise HTTPException(403, '您还没有被分配到部门或小组，请联系管理员')
     # T-267i227：组员按看板绑定小组拆分保存（跨组事项分别成稿）
     if ctx and ctx['level'] == 1:
         return _wk_save_member_split(week, username, ctx, req, request)
@@ -14548,7 +14548,7 @@ def weekly_save(req: WeeklySaveReq, username: str = Depends(require_auth), reque
                   f'保存草稿「{row["title"]}」（{row["status"]}，{len(req.content or [])} 行）')
         return {'ok': True, 'report_id': row['id'], 'status': row['status'], 'title': row['title']}
     if not ctx:
-        raise HTTPException(403, '您暂未列入周报链（无架构任命），请联系管理员')
+        raise HTTPException(403, '您还没有被分配到部门或小组，请联系管理员')
     eff = _wk_validate_content(req.content)   # T-265 必填校验
     rid = _wk_new_draft(week, username, ctx)
     _wk_replace_items(rid, eff)
@@ -14568,7 +14568,7 @@ def weekly_submit(req: WeeklySaveReq, username: str = Depends(require_auth), req
         raise HTTPException(409, '该周周报已归档，仅可查看，不能提交')
     ctx = _weekly_context(username, role)
     if not ctx:
-        raise HTTPException(403, '您暂未列入周报链（无架构任命），请联系管理员')
+        raise HTTPException(403, '您还没有被分配到部门或小组，请联系管理员')
     # T-267i227：组员按看板绑定小组拆分提交（各组长分别审核）
     if ctx['level'] == 1:
         return _wk_submit_member_split(week, username, ctx, req, request)
@@ -14670,7 +14670,7 @@ def weekly_review(req: WeeklyReviewReq, username: str = Depends(require_auth), r
             raise HTTPException(403, '您不是该成员的周报审核人')
     action = req.action if req.action in ('approve', 'reject', 'unreview') else None
     if not action:
-        raise HTTPException(400, 'action 应为 approve / reject / unreview')
+        raise HTTPException(400, '操作类型不正确')
     if _wk_week_archived(week):
         raise HTTPException(409, '该周周报已归档，仅可查看，不能审核/打回/反审核')
     # 状态机（T-250e + T-263）：submitted → approve(reviewed)/reject(rejected 打回)；reviewed → unreview(rejected 打回)
@@ -14785,7 +14785,7 @@ def card_week_remind(card_id: str, req: CardWeekRemindReq,
         own = (r2[0]['owner'] if r2 else '') or ''
         owners = {x.strip() for x in own.replace(',', ';').split(';') if x.strip()}
         if username not in owners:
-            raise HTTPException(403, '仅该板块负责人可催更（管理员亦可）')
+            raise HTTPException(403, '只有该板块负责人可以催促')
     nm_acc = {r['name']: r['account'] for r in
               dbq("SELECT name, account FROM team_members WHERE IFNULL(account,'')<>''") if r['name']}
     targets = []
@@ -14794,7 +14794,7 @@ def card_week_remind(card_id: str, req: CardWeekRemindReq,
         if acc and acc != username and acc not in targets:
             targets.append(acc)
     if not targets:
-        raise HTTPException(400, '该事项负责人就是您本人，无需催更')
+        raise HTTPException(400, '这是您自己的事项，不用催促')
     sent, skipped = [], []
     for t in targets:
         r = dbq('SELECT count, last_at FROM card_week_reminds WHERE card_id=? AND week=? AND target=?',
@@ -15142,7 +15142,7 @@ def weekly_flow_action(req: WeeklyFlowActionReq, username: str = Depends(require
         raise HTTPException(403, '仅中心文书可推进周报流程（发布/整合/归档）')
     step = (req.step or '').strip()
     if step not in WK_FLOW_STEPS:
-        raise HTTPException(400, '未知的流程环节：%s' % step)
+        raise HTTPException(400, '流程环节不正确' % step)
     if _wk_flow_archived(week):
         raise HTTPException(409, '该周已归档，流程不可再推进')
     steps = {s['step']: s for s in _wk_flow_map(week)}
