@@ -9811,7 +9811,7 @@ function srItemHtml(x){
   return `<div class="sr-item">
     <span class="sr-name" onclick="openDetail('${x.card_id}')" title="${esc(x.card_name)}">${esc(x.card_name)}</span>
     <span class="sr-badge" title="所属板块 / 看板">${esc(badge)}</span>
-    <span class="fcols">${fieldCols({owner:x.owner,created:x.created,due:x.due,status:x.status,overdue_days:x.overdue_days})}</span>
+    <span class="fcols">${fieldCols({owner:x.owner,begin:x.begin,created:x.created,due:x.due,status:x.status,overdue_days:x.overdue_days,week_no:x.week_no})}</span>
     <span class="slot-status"><span class="status-tag ${x.status==='done'?'done':x.status==='progressing'?'progressing':x.status==='notstarted'?'pending':''}">${x.status==='done'?'已完成':x.status==='progressing'?'进行中':x.status==='notstarted'?'未开始':'未完成'}</span></span>
   </div>`;
 }
@@ -10059,10 +10059,13 @@ function cardSortField(o,f){
 }
 function colSortField(m,f){
   if(f==='due')return m.due_date;
+  // T-267i246-ter（用户 2026-12-09 复盘）：板块已有独立开始时间（T-267i141 起必填），
+  //   原 #205w 把 begin 也指向 created_at → 按「开始时间」排序实际按创建时间；现改真实 begin_date。
+  if(f==='begin')return m.begin_date||m.created_at;
   if(f==='status')return m.completion||'';    // 板块「状态」= 完成情况（四态同枚举）
   if(f==='nature')return m.nature||'';
   if(f==='category')return m.category||'';
-  return m.created_at;                        // begin / created → 板块创建时间（#205w 口径）
+  return m.created_at;                        // created → 板块创建时间
 }
 function cmpCard(a,b){
   const pa=isPinned('card',a.card_id),pb=isPinned('card',b.card_id);
