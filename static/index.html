@@ -2962,7 +2962,7 @@ function goLogin(){
           </span>
           <span class="tb-band-head-entry" id="boardNewEntry" style="display:none">
             <button id="bandNewBoardBtn" class="syn-band-btn"
-              onclick="bandBoardManage()" title="进入看板管理：查看/配置看板、负责人与参与人、结存与封存，并可新建看板">看板管理</button>
+              onclick="bandBoardManage()" title="查看看板配置、负责人与参与人（有权限时可编辑；无权限只读，可筛选与拖拽排序）">看板管理</button>
           </span>
           <!-- 归属年份筛选已移入下方筛选工具栏（2026-11-06 #81 用户需求）：
                改为与周数同款的 combo 多选下拉，与本栏解耦。 -->
@@ -17981,9 +17981,10 @@ async function bandBoardManage(){
 // 看板管理准入（T-267i240）：管理员 / 任一看板负责人 / 任一可编辑看板 / 架构负责人 ——
 // 与 bcPrepModal 完全同口径（原先只看新建权限，会把有看板但非架构负责人的组长挡在外面）。
 function bcCanOpenBoardConfig(){
-  if(!ME)return false;
-  return !!(ME.is_admin || (ME.managed_boards||[]).length || (ME.editable_boards||[]).length ||
-            ME.is_arch_owner || (ME.arch_scope||[]).length);
+  /* T-267i270（用户 2026-12-09）：**普通用户也开放看板管理** —— 只读查看 + 筛选 + 拖拽排序；
+     编辑类操作（新建/改名/归属/负责人/参与人/协同/封存/删除）由每块看板的
+     can_edit / can_delete / can_assign_owner 与顶部按钮权限位逐个控制，无权限即不渲染。 */
+  return !!ME;
 }
 async function loadBoardConfig(){
   // #205ad：看板管理带 include_archived=1 —— 封存看板只在这里可见（普通视图 tabs 由 /api/me 自动过滤）
@@ -18210,12 +18211,9 @@ function renderBoardList(){
   // 列表按**后端给的 can_edit** 过滤（2026-11-03）：
   //   管理员 → 全部；看板负责人 → 自己负责的；架构负责人 → 其管辖范围内的。
   // ⚠️ 不再在前端用 managed_boards 推断 —— 那是另一套口径，会与后端漂移。
-  const onlyMine=!(ME&&ME.is_admin);
+  /* T-267i270（用户 2026-12-09）：普通用户也能进看板管理 → 列表按**可见范围**展示（/api/boards 已按权限过滤），
+     不再用 can_edit/can_archive 二次过滤，否则只读用户会看到空列表。 */
   const list=BC_BOARDS.filter(function(b){
-    // T-267i149（2026-12-04 用户要求）：**有启停权（can_archive）也要在列表可见** ——
-    // 部门长只有 can_archive、没有 can_edit，只按 can_edit 过滤会把封存看板整批滤掉，
-    // 导致「看得到数字、进不去列表、无法启用」。可见性 = 可编辑 ∪ 可启停。
-    if(onlyMine&&!(b.can_edit||b.can_archive))return false;
     if(BC_FILTER.dept && b.dept!==BC_FILTER.dept)return false;
     if(BC_FILTER.status){
       if(BC_FILTER.status==='未配置'){if(b.status)return false;}
@@ -18555,7 +18553,12 @@ function renderEditArea(){
   const permNote='<div class="bc-hint" style="margin-top:-2px">你在该看板的身份：<b>'+esc(b.perm_role||'无权限')+'</b>'
     +(canEdit?' · 可改基本信息与参与人':' · 仅可查看，不可修改')+'</div>'+archNote;
   area.innerHTML='<div class="bc-edit">'
-    +'<div class="bc-edit-title">'+(isEdit?'✏️ 编辑看板配置':'➕ 新建看板配置')+'<span class="sub">'+(isEdit?'修改该看板的基本信息':'为真实看板登记基本信息')+'</span></div>'
+    +'<div class="bc-edit-title">'+((canEdit||canDelete||canAssign)
+        ?(isEdit?'✏️ 编辑看板配置':'➕ 新建看板配置')
+        :'👁 查看看板配置')
+      +'<span class="sub">'+((canEdit||canDelete||canAssign)
+        ?(isEdit?'修改该看板的基本信息':'为真实看板登记基本信息')
+        :'只读：可筛选与拖拽排序，配置不可修改')+'</span></div>'
     +boardBlock
     // 看板名称（2026-11-10 #124）：可直接改名 —— 权限与基本信息同口径（canEdit）；
     //   改名后 boards 表 + cards 冗余 board_name 由后端一并同步，目录/卡片实时更新
