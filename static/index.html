@@ -19375,15 +19375,11 @@ function wkLoadPage(){
     /* T-267i258（用户 2026-12-09「为何还能重复提交」）：进入页面时按**本周本岗位的实际状态**初始化只读态。
        原来只在「历史回填 / 提交成功」时才设 WK.editStatus，刷新或重新进入页面后又变成可编辑 →
        已提交的周报还能再点提交。已提交/已审核/归档 → 只读（保存/提交不渲染）。 */
+    /* T-267i260（用户 2026-12-09）：不再「进页面就锁只读」——是否重复由提交时按小组校验并提示；
+       这里只同步记录信息（编辑名称/草稿定位），不锁编辑。 */
     if(!pb&&info.my){
       WK.editRid=info.my.id||0;
       WK.editTitle=info.my.title||'';
-      WK.editStatus=info.my.status||'';
-      /* 只读态（已提交/已审核/归档）把已交内容回显到表格——否则页面一片空白，看不出交了什么 */
-      if(['submitted','reviewed','archived'].indexOf(WK.editStatus)>=0&&!WK.rows.length){
-        WK.rows=(info.items||[]).map(function(it){return _wkItemRow(it);});
-        WK.baseline=_wkSnap();
-      }
     }
     _wkMergeCardNames(info.items);                 // T-250u：链接名称兜底
     body.innerHTML=wkFillHtml(info);   // T-265：删除【我的周报待办】板块
@@ -21225,10 +21221,8 @@ function _wkSubmitDo(onlyUnsub){
         /* T-267i255（用户 2026-12-09「为何可以不断重复提交」）：后端判定「已提交」时，
            前端必须同步进只读态（隐藏保存/提交），否则按钮还在、点一次报一次。
            组员的 ctx 节点可能没有自己的分片（内容拆到别的组），info.my 为空 → wkReload 也救不回来。 */
-        var _locked=/^已提交/.test(_msg);   /* T-267i256：成员路径=「已提交：X（…）」，组长路径=「已提交，不能修改（…）」 */
-        /* T-267i258（用户 2026-12-09「怎么还是可以提交」）：必须在 **wkReload 之前** 置只读——
-           保存/提交按钮是在 wkFillHtml 渲染的，wkReload 之后再改状态，DOM 里的按钮不会消失。 */
-        if(_locked){ WK.editStatus='submitted'; }
+        /* T-267i260（用户 2026-12-09）：不锁只读 —— 后端已按小组拦截并给出「已提交：X」，
+           用户可继续编辑其他小组的内容或去历史里处理该小组。 */
         try{ wkReload(); } finally { sgFinish(); }
       });
   };
@@ -21699,25 +21693,10 @@ function _wkEditDraftGo(rid){
       if(WK_VIEW!=='int'){WK.rows=[];wkShow('int');}
       else wkLoadPage();
     };
-    /* T-267i227（用户 2026-12-08）：组员周报按看板绑定小组拆成多份 → 打回编辑时
-       合并展示全部行，只有**被打回/草稿**的分片可编辑，其余（已提交/已审核/归档）置灰只读。 */
-    if((rep.level||0)===1){
-      api('/api/weekly/parts?week='+encodeURIComponent(rep.week||WK.week)+'&level=1').then(function(p){
-        var rows=[];
-        (p.parts||[]).forEach(function(part){
-          var locked=(['submitted','reviewed','archived'].indexOf(part.status)>=0);
-          (part.items||[]).forEach(function(it){
-            var row=_wkItemRow(it);
-            row._node=part.node_id; row._node_name=part.node_name||'';
-            row._part_status=part.status; row._locked=locked;
-            rows.push(row);
-          });
-        });
-        open(rows.length?rows:(r.items||[]).map(_wkItemRow));
-      }).catch(function(){ open((r.items||[]).map(_wkItemRow)); });
-    }else{
-      open((r.items||[]).map(_wkItemRow));
-    }
+    /* T-267i260（用户 2026-12-09「从历史进入编辑，应该仅有对应小组的事项」）：
+       组员的分片各自独立编辑 —— 只回填**本条记录**的事项，不再把其他小组的分片混进来。
+       其他小组的内容从历史里各自点【编辑】处理。 */
+    open((r.items||[]).map(_wkItemRow));
   }).catch(function(e){toast(e.message||'读取失败')});
 }
 /* T-263：删除本人草稿/打回行 */
