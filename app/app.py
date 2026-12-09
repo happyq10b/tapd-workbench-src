@@ -14744,7 +14744,8 @@ def weekly_history(role: str = '', username: str = Depends(require_auth)):
     if admin_view:
         super_view = True
         rk = role if role in _WK_CHAIN_ORDER else 'member'
-        own = [dict(r) for r in dbq('''SELECT id, week, level, role_key, node_id, status, extras, title, submitted_at, updated_at
+        own = [dict(r) for r in dbq('''SELECT id, week, username, name, level, role_key, node_id, status, extras,
+                                              title, submitted_at, updated_at
                                        FROM weekly_reports WHERE username=? AND role_key=? ORDER BY id DESC''',
                                     (username, rk))]
         # 该角色下全部人员的非草稿周报（草稿仅本人可见，超管列表同样不展示）
@@ -14756,11 +14757,13 @@ def weekly_history(role: str = '', username: str = Depends(require_auth)):
                'super_view': True}   # 管理员视角标记（仅控制查看范围，无删除权）
     else:
         if ctx:
-            own = [dict(r) for r in dbq('''SELECT id, week, level, role_key, node_id, status, extras, title, submitted_at, updated_at
+            own = [dict(r) for r in dbq('''SELECT id, week, username, name, level, role_key, node_id, status, extras,
+                                                  title, submitted_at, updated_at
                                            FROM weekly_reports WHERE username=? AND role_key=? ORDER BY id DESC''',
                                         (username, ctx['role_key']))]
         else:
-            own = [dict(r) for r in dbq('''SELECT id, week, level, role_key, node_id, status, extras, title, submitted_at, updated_at
+            own = [dict(r) for r in dbq('''SELECT id, week, username, name, level, role_key, node_id, status, extras,
+                                                  title, submitted_at, updated_at
                                            FROM weekly_reports WHERE username=? ORDER BY id DESC''', (username,))]
         if ctx:
             accs = [c['account'] for c in _wk_children(username, ctx, _wk_default_week())]
