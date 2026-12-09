@@ -21095,7 +21095,9 @@ function wkChildrenBrief(info){
           +'<span class="wk-mg-cnt">'+(g.count||0)+' 条</span></label>';
       }).join('')+'</div>';
   }
-  var meRow=_isClerk?'':(_mgHtml+'<div class="wk-child wk-grid">'
+  /* T-267i262（用户 2026-12-09）：组员界面**不出现「我」这一行、不出现人名** ——
+     只按「我的小组」格式列示小组并勾选。 */
+  var meRow=_isClerk?'':(_rk==='member'?_mgHtml:(_mgHtml+'<div class="wk-child wk-grid">'
     +'<input type="checkbox" style="cursor:pointer" '+(WK.asmSel['__me__']?'checked':'')+' onchange="wkAsmSel(\'__me__\',this.checked)" title="勾选「我」：对自己的板块执行拉取">'
     +'<b class="wk-name'+(_wkSrcHas(myNm)?' on':'')+nc+'" onclick="wkSrcToggleName(\''+wkEsc(myNm)+'\')" title="点击按来源人筛选下方表格行">我</b>'
     +'<span class="wk-grp"></span>'
@@ -21104,7 +21106,7 @@ function wkChildrenBrief(info){
     /* T-267i182：组员当周负责的板块没有事项 → 备注列显示说明（与下级行同款） */
     +((info.ctx.role_key==='member'&&info.pullable===false)
         ?'<span class="wk-noitem">该成员当周无汇报事项</span>':'<span></span>')
-    +'</div>');
+    +'</div>'));
   el.innerHTML=meRow+(subs.length?subs.map(function(c){
     var can=!arch&&(c.status==='reviewed'||c.status==='archived');   // 仅✅已审核可勾选集成
     var pending=c.status===''||c.status==='draft'||c.status==='rejected';
