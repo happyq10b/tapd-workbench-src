@@ -4789,7 +4789,7 @@ function showNextPopup(){
   const icon=isInvite?'📩':(isResult?(p.ok?'✅':'⚠️'):'🔔');
   let sub='';
   if(isInvite)sub=p.side==='invitee'?'你是被邀请人 · 需你与组长都同意':'你是该组员的组长 · 需你与本人同意';
-  else if(isResult)sub='来自看板协同通知';
+  else if(isResult)sub=(p.sender_name?('来自 '+p.sender_name+' · '):'')+'看板协同结果';
   else sub=(p.sender_name?('来自 '+p.sender_name):'')+(p.card_name?(' · 事项「'+p.card_name+'」'):'');
   const mask=document.createElement('div');
   mask.className='pop-mask';mask.id='popMask';
@@ -4868,7 +4868,7 @@ function renderMsgList(list){
     // T-250e：抬头显示姓名（后端 sender_name；未绑定回退账号）；周报类消息专属标题
     const _sname=m.sender_name||((typeof bcMemberName==='function')?(bcMemberName(m.sender||'')||m.sender||'系统'):(m.sender||'系统'));
     const title=m.kind==='mention'
-      ?`<b>${esc(m.sender||'系统')}</b> 提及了你`
+      ?`<b>${esc(_sname)}</b> 提及了你`
       :(m.kind&&m.kind.indexOf('weekly_')===0
         ?`<b>${esc(_sname)}</b> · 周报`
         :`<b>${esc(_sname)}</b> 的消息`);
@@ -17573,6 +17573,16 @@ function connectWS(){
         wpRefreshLock();
       }
     }
+    if(m.type==='board_collab'){
+      // T-267i244-bis：协同邀请/审批变化 → 开着该看板编辑弹窗的人实时刷新人员区
+      //（待审批 → 已加入 的迁移不再要等重开弹窗；邀请人也能立刻看到结果）
+      if(m.board_id&&document.getElementById('boardConfigModal').style.display==='flex'
+         &&BC_SELECTED&&BC_SELECTED.board_id===m.board_id){
+        bcLoadGroupInfo(m.board_id,function(){renderEditArea();});
+      }
+      refreshMessages();
+      pollMessagePopups();
+    }
     if(m.type==='comment'){
       // 评论实时刷新（2026-11-13，T-204d）：他人发表评论时，开着详情/预览的用户即时同步
       // 评论列表与操作记录（评论动作本身会写入操作记录流水）。
@@ -18793,8 +18803,21 @@ function bcSendCollabInvite(btn){
   api('/api/boards/'+encodeURIComponent(bid)+'/collab/invite',{method:'POST',
       body:JSON.stringify({accounts:picks.join(',')})})
     .then(function(r){
-      BC_FORM.collab_pick=[];
-      toast('已发出协同邀请 '+((r.created||[]).length)+' 人（被邀请人与其组长都同意后生效）');
+      const created=(r&&r.created)||[], detail=(r&&r.skipped_detail)||[];
+      // T-267i244-bis：只为**已发出**的人清空勾选；一个都没发出去时保留勾选并说明原因，
+      //   否则用户看到的是「人凭空消失、不知道邀请发没发」。
+      if(created.length){
+        const names=created.map(function(a){return bcMemberName(a)||a;}).join('、');
+        BC_FORM.collab_pick=(BC_FORM.collab_pick||[]).filter(function(a){return created.indexOf(a)<0;});
+        let msg='已向 '+names+' 发出协同邀请（被邀请人与其组长都同意后生效）';
+        if(detail.length){
+          msg+='；'+detail.map(function(d){return (d.name||d.account)+'：'+d.reason;}).join('、');
+        }
+        toast(msg);
+      }else{
+        const why=detail.map(function(d){return (d.name||d.account)+'：'+d.reason;}).join('；');
+        toast(why?('未发出邀请 — '+why):'没有新增邀请');
+      }
       bcLoadGroupInfo(bid,function(){renderEditArea();});
     })
     .catch(function(e){toast(e.message||'邀请失败')})

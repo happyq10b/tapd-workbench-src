@@ -845,9 +845,20 @@ def _account_names(accs):
 
 
 def _account_member_name(acc: str) -> str:
-    """账号 → 成员姓名（提示文案用；查不到回退账号本身）。"""
+    """账号 → 成员姓名（提示文案用）。
+
+    T-267i244-bis（用户 2026-12-09）：没有 team_members 档案的账号（内置 admin 等）
+    不能直接回退账号名 —— 通知里出现「admin 邀请你…」等于没署名。管理员账号统一显示「管理员」。
+    """
+    if not acc:
+        return ''
     rows = dbq('SELECT name FROM team_members WHERE account=? LIMIT 1', (acc,))
-    return (rows[0]['name'] if rows else '') or acc
+    if rows and rows[0]['name']:
+        return rows[0]['name']
+    u = dbq('SELECT role FROM users WHERE username=? LIMIT 1', (acc,))
+    if u and (u[0]['role'] or '') == 'admin':
+        return '管理员'
+    return acc
 
 
 # ==================== 小组归属（T-267i154，2026-12-04 用户口径） ====================
@@ -6219,9 +6230,10 @@ def get_messages(username: str = Depends(require_auth)):
             names.append(r['name'])
     marks = ','.join('?' * len(names))
     msgs = dbq(f'''SELECT g.id, g.receiver, g.sender, g.card_id, g.kind, g.content, g.read_at, g.created_at,
-                          IFNULL(m.name, g.sender) AS sender_name
+                          COALESCE(NULLIF(m.name, ''), CASE WHEN u.role='admin' THEN '管理员' ELSE g.sender END) AS sender_name
                     FROM messages g
                     LEFT JOIN team_members m ON m.account = g.sender
+                    LEFT JOIN users u ON u.username = g.sender
                     WHERE g.receiver IN ({marks}) ORDER BY g.id DESC LIMIT 200''', tuple(names))
     unread = dbq(f'SELECT COUNT(*) c FROM messages g WHERE g.receiver IN ({marks}) AND read_at=\'\'', tuple(names))
     out = []
@@ -6281,10 +6293,12 @@ def message_popups(username: str = Depends(require_auth)):
                     'board_name': i['board_name'], 'side': side, 'inviter': inviter,
                     'invitee': invitee, 'text': text})
     # ②③ 一次性弹窗消息
-    msgs = dbq(f'''SELECT g.id, g.kind, g.card_id, g.content, IFNULL(m.name, g.sender) AS sender_name,
+    msgs = dbq(f'''SELECT g.id, g.kind, g.card_id, g.content,
+                          COALESCE(NULLIF(m.name, ''), CASE WHEN u.role='admin' THEN '管理员' ELSE g.sender END) AS sender_name,
                           IFNULL(c.card_name, '') AS card_name
                    FROM messages g
                    LEFT JOIN team_members m ON m.account=g.sender
+                   LEFT JOIN users u ON u.username=g.sender
                    LEFT JOIN cards c ON c.card_id=g.card_id
                    WHERE g.receiver IN ({marks}) AND g.need_popup=1 AND IFNULL(g.popup_at,'')=''
                    ORDER BY g.id DESC LIMIT 10''', tuple(names))
@@ -10513,26 +10527,27 @@ async def board_collab_invite(board_id: str, req: CollabInviteReq,
     accounts = [a.strip() for a in (req.accounts or '').replace('；', ',').split(',') if a.strip()]
     if not accounts:
         raise HTTPException(400, '请先选择要邀请的人员')
-    created, skipped = [], []
+    created, skipped, detail = [], [], []
     for acc in accounts:
-        if acc in members or acc in collab:
-            skipped.append(acc)
-            continue
+        _nm = _account_member_name(acc)
+        # T-267i244-bis：跳过要说明原因（否则前端清空勾选后「人凭空消失」，像是邀请没发出去）
+        if acc in members:
+            skipped.append(acc); detail.append({'account': acc, 'name': _nm, 'reason': '本组组员'}); continue
+        if acc in collab:
+            skipped.append(acc); detail.append({'account': acc, 'name': _nm, 'reason': '已在协同中'}); continue
         if pool is not None and acc not in pool:
-            raise HTTPException(400, '只能邀请本部门架构下的人员：' + _account_member_name(acc))
+            raise HTTPException(400, '只能邀请本部门架构下的人员：' + _nm)
         leader = _board_collab_leader_account(acc)
         if not leader:
-            raise HTTPException(400, '该人员没有所在小组组长，无法发起协同邀请：' + _account_member_name(acc))
+            raise HTTPException(400, '该人员没有所在小组组长，无法发起协同邀请：' + _nm)
         dup = dbq("""SELECT id FROM board_collab_invites WHERE board_id=? AND invitee=?
                      AND (status_invitee='pending' OR status_leader='pending')""", (bid, acc))
         if dup:
-            skipped.append(acc)
-            continue
+            skipped.append(acc); detail.append({'account': acc, 'name': _nm, 'reason': '已有待审批邀请'}); continue
         cur = dbq('SELECT id FROM board_collab_invites WHERE board_id=? AND invitee=? AND '
-                  'status_invitee=\'approved\' AND status_leader=\'approved\'', (bid, acc))
+                  "status_invitee='approved' AND status_leader='approved'", (bid, acc))
         if cur:
-            skipped.append(acc)
-            continue
+            skipped.append(acc); detail.append({'account': acc, 'name': _nm, 'reason': '已加入协同'}); continue
         dbe("""INSERT INTO board_collab_invites (board_id, invitee, leader, inviter, status_invitee,
                   status_leader, created_at, updated_at) VALUES (?,?,?,?, 'pending','pending',?,?)""",
             (bid, acc, leader['account'], username, _wk_now(), _wk_now()))
@@ -10547,7 +10562,8 @@ async def board_collab_invite(board_id: str, req: CollabInviteReq,
     audit_log(username, client_ip(request), 'board_collab_invite', f'看板 {bid}',
               f'发起跨组协同邀请：{",".join(created) or "(无)"}' + (f'；跳过 {len(skipped)} 人' if skipped else ''),
               'success')
-    return {'ok': True, 'created': created, 'skipped': skipped}
+    await ws_mgr.broadcast({'type': 'board_collab', 'board_id': bid, 'by': username})
+    return {'ok': True, 'created': created, 'skipped': skipped, 'skipped_detail': detail}
 
 
 class CollabDecideReq(BaseModel):
@@ -10556,7 +10572,7 @@ class CollabDecideReq(BaseModel):
 
 
 @app.post('/api/boards/{board_id}/collab/decide')
-def board_collab_decide(board_id: str, req: CollabDecideReq,
+async def board_collab_decide(board_id: str, req: CollabDecideReq,
                         username: str = Depends(require_auth), request: Request = None):
     """审批协同邀请：被邀请人 / 其组长各自审批；双方都通过 → 加入跨组协同名单。"""
     bid = (board_id or '').strip()
@@ -10612,6 +10628,9 @@ def board_collab_decide(board_id: str, req: CollabDecideReq,
                        popup=True)
     audit_log(username, client_ip(request), 'board_collab_decide', f'看板 {bid}',
               f'审批协同邀请 #{inv["id"]}（{acted}）：{action}' + ('；已加入协同' if added else ''), 'success')
+    # T-267i244-bis：审批结果广播 —— 开着该看板编辑弹窗的人（邀请人/负责人）实时刷新，
+    #   否则「待审批」消失后人员要等下次打开才出现在协同名单里，看起来像「人消失了」
+    await ws_mgr.broadcast({'type': 'board_collab', 'board_id': bid, 'by': username})
     return {'ok': True, 'invite': cur, 'added': added}
 
 

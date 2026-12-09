@@ -1144,6 +1144,15 @@ def init_db(force_import=False):
                       AND sender IN (SELECT m.account FROM org_appointments a
                                      JOIN team_members m ON m.id=a.member_id
                                      WHERE a.role_key IN ('gm','center_head'))""")
+    # T-267i244-bis：历史协同邀请正文里的账号名（如「admin 邀请你…」）改成「管理员」，
+    #   与新的显示口径一致（只替换「账号 + 空格 + 邀请」这一前缀，保留「邀请」二字；幂等）
+    for _acc, in conn.execute("""SELECT DISTINCT g.sender FROM messages g
+                                   LEFT JOIN team_members m ON m.account=g.sender
+                                   LEFT JOIN users u ON u.username=g.sender
+                                   WHERE IFNULL(m.name,'')='' AND u.role='admin'""").fetchall():
+        conn.execute("""UPDATE messages SET content=REPLACE(content, ?, '管理员 邀请')
+                        WHERE sender=? AND kind='board_collab_invite'""",
+                     (_acc + ' 邀请', _acc))
     # ── T-267i238（2026-12-08）：看板跨组协同人员 + 邀请审批（幂等）──
     bcols = [r[1] for r in conn.execute('PRAGMA table_info(boards)').fetchall()]
     if bcols and 'collab_accounts' not in bcols:
