@@ -4319,13 +4319,14 @@ async def add_column_comment(req: ColumnCommentReq, username: str = Depends(requ
     if ms:
         crow = dbq('SELECT column_name FROM board_columns WHERE col_key=?', (req.col_key,))
         cname = crow[0]['column_name'] if crow else req.col_key
+        _pop = 1 if _is_senior_sender(username) else 0   # T-267i244：上级的 @ 需弹窗
         for m in ms:
             recv = _mention_receiver(m)
             if not recv or recv == username:
                 continue   # 不给自己发消息
-            dbe('INSERT INTO messages (receiver, sender, card_id, kind, content) VALUES (?,?,?,?,?)',
+            dbe('INSERT INTO messages (receiver, sender, card_id, kind, content, need_popup) VALUES (?,?,?,?,?,?)',
                 (recv, username, '', 'mention',
-                 f'在板块「{cname}」的评论中提及了你：{content[:160]}'))
+                 f'在板块「{cname}」的评论中提及了你：{content[:160]}', _pop))
     await ws_mgr.broadcast({'type': 'comment', 'card_id': 'column:' + req.col_key,
         'by': username}, exclude=username)
     # 板块变更信号（2026-11-13）：开着预览的客户端刷新评论/待办/操作记录（含广播者自身——
@@ -6113,13 +6114,14 @@ async def add_comment(card_id: str, req: CommentReq, username: str = Depends(req
         crow = dbq('SELECT card_name FROM cards WHERE card_id=? AND deleted=0', (card_id,))
         if crow:
             card_name = crow[0]['card_name'] or ''
+        _pop = 1 if _is_senior_sender(username) else 0   # T-267i244：上级的 @ 需弹窗
         for m in ms:
             recv = _mention_receiver(m)
             if not recv or recv == username:
                 continue   # 不给自己发消息
-            dbe('INSERT INTO messages (receiver, sender, card_id, kind, content) VALUES (?,?,?,?,?)',
+            dbe('INSERT INTO messages (receiver, sender, card_id, kind, content, need_popup) VALUES (?,?,?,?,?,?)',
                 (recv, username, card_id, 'mention',
-                 (req.content.strip()[:200] if req.content.strip() else '提及了你')))
+                 (req.content.strip()[:200] if req.content.strip() else '提及了你'), _pop))
     await ws_mgr.broadcast({'type': 'comment', 'card_id': card_id,
         'by': username}, exclude=username)
     return {'ok': True}
@@ -6184,6 +6186,15 @@ async def save_week_progress(card_id: str, req: WeekProgressReq,
     return {'ok': True}
 
 # ---------------- API：消息中心 ----------------
+def _is_senior_sender(account: str) -> bool:
+    """发送人是否「总经理 / 中心负责人」（T-267i244：其 @ 提及需登录后弹窗同步，不能只躺在通知里）。"""
+    if not account:
+        return False
+    return bool(dbq("""SELECT 1 AS hit FROM org_appointments a
+                       JOIN team_members m ON m.id=a.member_id
+                       WHERE m.account=? AND a.role_key IN ('gm','center_head') LIMIT 1""", (account,)))
+
+
 def _mention_receiver(member_name):
     """把被提及的成员姓名映射到收件人标识。
     优先用该成员绑定的登录账号（team_members.account）；
@@ -6231,6 +6242,77 @@ def get_messages(username: str = Depends(require_auth)):
                                'invitee_name': _account_member_name(i['invitee'])}
         out.append(d)
     return {'messages': out, 'unread': unread[0]['c'] if unread else 0}
+
+
+@app.get('/api/messages/popups')
+def message_popups(username: str = Depends(require_auth)):
+    """登录后需要**弹窗同步**的通知（T-267i244，用户 2026-12-09）。
+
+    三类（不能只躺在消息中心）：
+      ① 待我审批的跨组协同邀请 —— 每次登录都弹，直到我处理（不置 popup_at）；
+      ② 跨组协同结果（已加入 / 被拒绝）—— need_popup=1 且未弹过，弹一次即置 popup_at；
+      ③ 总经理 / 中心负责人的 @ 提及 —— 同上，弹一次。
+    """
+    names = [username]
+    for r in dbq('SELECT name FROM team_members WHERE account=?', (username,)):
+        if r['name'] and r['name'] not in names:
+            names.append(r['name'])
+    marks = ','.join('?' * len(names))
+    out = []
+    # ① 待我审批的协同邀请
+    invs = dbq(f'''SELECT i.*, IFNULL(b.board_name, i.board_id) AS board_name
+                   FROM board_collab_invites i LEFT JOIN boards b ON b.board_id=i.board_id
+                   WHERE (i.invitee IN ({marks}) AND i.status_invitee='pending')
+                      OR (i.leader IN ({marks}) AND i.status_leader='pending')
+                   ORDER BY i.id DESC LIMIT 20''', tuple(names) + tuple(names))
+    seen = set()
+    for r in invs:
+        i = dict(r)
+        if i['id'] in seen:
+            continue
+        seen.add(i['id'])
+        side = 'invitee' if i['invitee'] in names else 'leader'
+        inviter = _account_member_name(i['inviter'])
+        invitee = _account_member_name(i['invitee'])
+        text = (f'{inviter} 邀请你参与看板「{i["board_name"]}」的跨组协同，需你同意（你的组长也需同意）'
+                if side == 'invitee' else
+                f'{inviter} 邀请你的组员 {invitee} 参与看板「{i["board_name"]}」的跨组协同，需你同意（本人也需同意）')
+        out.append({'type': 'invite', 'invite_id': i['id'], 'board_id': i['board_id'],
+                    'board_name': i['board_name'], 'side': side, 'inviter': inviter,
+                    'invitee': invitee, 'text': text})
+    # ②③ 一次性弹窗消息
+    msgs = dbq(f'''SELECT g.id, g.kind, g.card_id, g.content, IFNULL(m.name, g.sender) AS sender_name,
+                          IFNULL(c.card_name, '') AS card_name
+                   FROM messages g
+                   LEFT JOIN team_members m ON m.account=g.sender
+                   LEFT JOIN cards c ON c.card_id=g.card_id
+                   WHERE g.receiver IN ({marks}) AND g.need_popup=1 AND IFNULL(g.popup_at,'')=''
+                   ORDER BY g.id DESC LIMIT 10''', tuple(names))
+    for r in msgs:
+        d = dict(r)
+        if d['kind'] == 'board_collab_invite':
+            out.append({'type': 'invite_result', 'message_id': d['id'],
+                        'ok': ('已双方同意' in (d['content'] or '')),
+                        'text': d['content'] or '', 'sender_name': d['sender_name']})
+        else:
+            out.append({'type': 'mention', 'message_id': d['id'], 'sender_name': d['sender_name'],
+                        'text': d['content'] or '', 'card_id': d['card_id'] or '',
+                        'card_name': d['card_name'] or ''})
+    return {'popups': out}
+
+
+@app.post('/api/messages/{mid}/popup-ack')
+def message_popup_ack(mid: int, username: str = Depends(require_auth)):
+    """标记消息已弹过窗（T-267i244：一次性弹窗，避免每次登录重复打扰）。"""
+    names = [username]
+    for r in dbq('SELECT name FROM team_members WHERE account=?', (username,)):
+        if r['name'] and r['name'] not in names:
+            names.append(r['name'])
+    marks = ','.join('?' * len(names))
+    dbe(f"""UPDATE messages SET popup_at=datetime('now','localtime')
+            WHERE id=? AND receiver IN ({marks}) AND IFNULL(popup_at,'')=''""",
+        (mid,) + tuple(names))
+    return {'ok': True}
 
 @app.post('/api/messages/{mid}/read')
 def read_message(mid: int, username: str = Depends(require_auth)):
@@ -10501,6 +10583,9 @@ def board_collab_decide(board_id: str, req: CollabDecideReq,
         dbe("""UPDATE board_collab_invites SET status_invitee='rejected', status_leader='rejected',
                       updated_at=? WHERE id=?""", (_wk_now(), inv['id']))
     cur = dict(dbq('SELECT * FROM board_collab_invites WHERE id=?', (inv['id'],))[0])
+    _brow = dbq('SELECT board_name FROM boards WHERE board_id=?', (bid,))
+    _bname = (_brow[0]['board_name'] if _brow else bid) or bid
+    _invitee_nm = _account_member_name(cur['invitee'])
     added = False
     if cur['status_invitee'] == 'approved' and cur['status_leader'] == 'approved':
         collab = _board_collab_accounts(bid)
@@ -10509,10 +10594,22 @@ def board_collab_decide(board_id: str, req: CollabDecideReq,
             dbe('UPDATE boards SET collab_accounts=? WHERE board_id=?', (','.join(collab), bid))
             added = True
         _wk_notify(cur['inviter'], username, 'board_collab_invite',
-                   str(cur['id']), f'{_account_member_name(cur["invitee"])} 的跨组协同邀请已双方同意，已加入看板协同')
+                   str(cur['id']), f'{_invitee_nm} 的跨组协同邀请已双方同意，已加入看板协同',
+                   popup=True)   # T-267i244：结果需弹窗提示邀请人
+        # T-267i244：另一方（被邀请人 / 组长）也收到「已生效」结果，登录即弹窗
+        for _who in {cur['invitee'], cur['leader']} - {username, cur['inviter'], ''}:
+            _wk_notify(_who, username, 'board_collab_invite', str(cur['id']),
+                       f'看板「{_bname}」的跨组协同邀请已双方同意，{_invitee_nm} 已加入协同',
+                       popup=True)
     elif 'rejected' in (cur['status_invitee'], cur['status_leader']):
         _wk_notify(cur['inviter'], username, 'board_collab_invite',
-                   str(cur['id']), f'{_account_member_name(cur["invitee"])} 的跨组协同邀请被拒绝')
+                   str(cur['id']), f'{_invitee_nm} 的跨组协同邀请被拒绝',
+                   popup=True)
+        # T-267i244：另一方也收到「已终止」结果
+        for _who in {cur['invitee'], cur['leader']} - {username, cur['inviter'], ''}:
+            _wk_notify(_who, username, 'board_collab_invite', str(cur['id']),
+                       f'看板「{_bname}」的跨组协同邀请已被拒绝，邀请终止',
+                       popup=True)
     audit_log(username, client_ip(request), 'board_collab_decide', f'看板 {bid}',
               f'审批协同邀请 #{inv["id"]}（{acted}）：{action}' + ('；已加入协同' if added else ''), 'success')
     return {'ok': True, 'invite': cur, 'added': added}
@@ -13836,10 +13933,13 @@ def _wk_replace_items(rid, content):
              (it.get('src_grp') or it.get('_grp') or '')[:8]))        # T-250z：行来源组标记
 
 
-def _wk_notify(receiver, sender, kind, week, content):
-    """站内通知；week 存入 card_id 字段（消息点击按 kind 跳转周报对应界面）"""
-    dbe('INSERT INTO messages (receiver, sender, card_id, kind, content) VALUES (?,?,?,?,?)',
-        (receiver, sender, week or '', kind, content))
+def _wk_notify(receiver, sender, kind, week, content, popup=False):
+    """站内通知；week 存入 card_id 字段（消息点击按 kind 跳转周报对应界面）
+
+    T-267i244：popup=True → 登录后除进消息列表外还要**弹窗同步**（need_popup=1，弹过即置 popup_at）。
+    """
+    dbe('INSERT INTO messages (receiver, sender, card_id, kind, content, need_popup) VALUES (?,?,?,?,?,?)',
+        (receiver, sender, week or '', kind, content, 1 if popup else 0))
 
 
 @app.get('/api/weekly/info')

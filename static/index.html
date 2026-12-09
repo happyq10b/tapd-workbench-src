@@ -1365,6 +1365,21 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .modal-footer{cursor:move}
 .modal-dragging{cursor:grabbing;-webkit-user-select:none;user-select:none}
 .modal-body{display:flex;flex-direction:column;gap:12px}
+/* T-267i244（用户 2026-12-09）：登录后重要通知弹窗（协同邀请审批 / 邀请结果 / 上级@） */
+.pop-mask{position:fixed;inset:0;background:rgba(16,24,40,.45);backdrop-filter:blur(2px);z-index:300;display:flex;align-items:center;justify-content:center;animation:overlayIn .16s ease}
+.pop-card{width:min(470px,92vw);background:#fff;border-radius:14px;box-shadow:0 18px 48px rgba(16,24,40,.28);overflow:hidden;animation:modalIn .22s ease both}
+.pop-hd{display:flex;align-items:center;gap:8px;padding:15px 18px 8px;font-size:14px;font-weight:700;color:var(--text)}
+.pop-hd .ic{font-size:16px;line-height:1}
+.pop-bd{padding:4px 18px 2px;font-size:13px;line-height:1.75;color:var(--text2);max-height:46vh;overflow:auto;white-space:pre-wrap;word-break:break-word}
+.pop-sub{margin:10px 18px 0;font-size:11.5px;color:var(--text3)}
+.pop-ft{display:flex;justify-content:flex-end;gap:8px;padding:14px 18px 16px;flex-wrap:wrap}
+.pop-btn{height:30px;padding:0 14px;border-radius:8px;border:1px solid var(--border);background:#fff;color:var(--text2);font-size:12.5px;cursor:pointer}
+.pop-btn:hover{border-color:#c3cedd;color:var(--text)}
+.pop-btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600}
+.pop-btn.primary:hover{opacity:.9;color:#fff}
+.pop-btn.danger{color:#b42318;border-color:#fecdca;background:#fff5f4}
+.pop-btn.danger:hover{background:#fee4e2;color:#912018}
+.pop-btn:disabled{opacity:.55;cursor:not-allowed}
 /* 导出字段选择（2026-11-06 #79）：字段行 + 勾选顺序序号徽标 */
 .exp-field{display:flex;align-items:center;gap:6px;padding:5px 8px;border-radius:var(--radius-sm);cursor:pointer;font-size:13px}
 .exp-field:hover{background:rgba(47,128,237,.08)}
@@ -4412,7 +4427,9 @@ function goLogin(){
 </style>
 
 <div class="modal-overlay" id="boardConfigModal" style="display:none">
-  <div class="modal" style="width:min(1060px,96vw);max-height:min(90vh,860px);overflow:hidden;display:flex;flex-direction:column">
+  <!-- T-267i244（用户 2026-12-09）：弹窗高度**固定**（height 而非 max-height）——未选中看板、
+       看板数量少、切换筛选都不再压缩；列表与右栏在固定高度内各自滚动 -->
+  <div class="modal" style="width:min(1060px,96vw);height:min(90vh,860px);overflow:hidden;display:flex;flex-direction:column">
     <div class="modal-header"><h2>📊 看板管理</h2><button class="modal-close" onclick="closeModal('boardConfigModal')">✕</button></div>
     <div class="modal-body" style="flex:1;min-height:0;display:flex;flex-direction:column;gap:0;overflow:hidden">
       <div class="bc-wrap">
@@ -4734,9 +4751,97 @@ async function refreshMessages(){
     return d;
   }catch(e){return {messages:[],unread:0}}
 }
+/* ── T-267i244（用户 2026-12-09）：重要通知**弹窗同步** ────────────────
+   登录后（含在线期间每 30s）拉取需要弹窗的通知，逐条弹出，不再只躺在消息中心：
+     ① 待我审批的跨组协同邀请（每次登录都弹，直到处理；本次会话内不重复弹）
+     ② 跨组协同结果（已加入 / 被拒绝）—— 后端 need_popup，弹一次即 ack
+     ③ 总经理 / 中心负责人的 @ 提及 —— 同上
+   注意：一次性的（②③）在**展示时**立即 ack，避免关页丢失后永远不再弹。 */
+var POPUP_QUEUE=[], POPUP_OPEN=false, POPUP_SEEN={};
+async function pollMessagePopups(){
+  if(!ME||!TOKEN)return;
+  try{
+    const r=await api('/api/messages/popups');
+    (r&&r.popups||[]).forEach(enqueuePopup);
+  }catch(e){/* 静默：通知拉取失败不打断主流程 */}
+}
+function enqueuePopup(p){
+  if(!p)return;
+  const key=(p.type==='invite')?('inv:'+p.invite_id+':'+p.side):('msg:'+p.message_id);
+  if(POPUP_SEEN[key])return;
+  POPUP_SEEN[key]=1;
+  if(p.message_id){   // ②③ 一次性：展示即 ack
+    api('/api/messages/'+p.message_id+'/popup-ack',{method:'POST'}).catch(function(){});
+  }
+  POPUP_QUEUE.push(p);
+  showNextPopup();
+}
+function _popEsc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){
+  return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function showNextPopup(){
+  if(POPUP_OPEN)return;
+  const p=POPUP_QUEUE.shift();
+  if(!p)return;
+  POPUP_OPEN=true;
+  const isInvite=p.type==='invite';
+  const isResult=p.type==='invite_result';
+  const title=isInvite?'跨组协同邀请':(isResult?(p.ok?'协同邀请已通过':'协同邀请被拒绝'):'上级提及');
+  const icon=isInvite?'📩':(isResult?(p.ok?'✅':'⚠️'):'🔔');
+  let sub='';
+  if(isInvite)sub=p.side==='invitee'?'你是被邀请人 · 需你与组长都同意':'你是该组员的组长 · 需你与本人同意';
+  else if(isResult)sub='来自看板协同通知';
+  else sub=(p.sender_name?('来自 '+p.sender_name):'')+(p.card_name?(' · 事项「'+p.card_name+'」'):'');
+  const mask=document.createElement('div');
+  mask.className='pop-mask';mask.id='popMask';
+  mask.innerHTML='<div class="pop-card" role="dialog" aria-modal="true">'
+    +'<div class="pop-hd"><span class="ic">'+icon+'</span>'+_popEsc(title)+'</div>'
+    +'<div class="pop-bd">'+_popEsc(p.text||'')+'</div>'
+    +(sub?'<div class="pop-sub">'+_popEsc(sub)+'</div>':'')
+    +'<div class="pop-ft" id="popFt"></div></div>';
+  document.body.appendChild(mask);
+  const ft=mask.querySelector('#popFt');
+  const mk=function(label,cls,fn){
+    const b=document.createElement('button');
+    b.type='button';b.className='pop-btn'+(cls?(' '+cls):'');b.textContent=label;
+    b.onclick=function(){fn(b);};
+    ft.appendChild(b);return b;
+  };
+  if(isInvite){
+    mk('稍后处理','',function(){closePopup();});
+    mk('拒绝','danger',function(b){popupDecide(p,'reject',b);});
+    mk('同意','primary',function(b){popupDecide(p,'approve',b);});
+  }else if(!isResult&&p.card_id){
+    mk('知道了','',function(){closePopup();});
+    mk('查看事项','primary',function(){
+      closePopup();
+      if(p.message_id)api('/api/messages/'+p.message_id+'/read',{method:'POST'}).catch(function(){});
+      jumpToCard(p.card_id);
+    });
+  }else{
+    mk('知道了','primary',function(){closePopup();});
+  }
+}
+function closePopup(){
+  const m=document.getElementById('popMask');
+  if(m)m.remove();
+  POPUP_OPEN=false;
+  if(POPUP_QUEUE.length)setTimeout(showNextPopup,120);
+}
+async function popupDecide(p,action,btn){
+  if(btn)btn.disabled=true;
+  try{
+    const r=await api('/api/boards/'+encodeURIComponent(p.board_id)+'/collab/decide',
+      {method:'POST',body:JSON.stringify({invite_id:p.invite_id,action:action})});
+    toast(action==='approve'?((r&&r.added)?'已加入跨组协同':'已同意，等待对方确认'):'已拒绝该邀请');
+    closePopup();
+    refreshMessages();
+  }catch(e){
+    toast(e.message||'操作失败');
+    if(btn)btn.disabled=false;
+  }
+}
 // 打开消息栏
-async function openMsgPanel(){
-  document.getElementById('msgMask').classList.add('show');
+async function openMsgPanel(){  document.getElementById('msgMask').classList.add('show');
   document.getElementById('msgPanel').classList.add('open');
   const d=await refreshMessages();
   MSG_LOADED=true;
@@ -6065,6 +6170,13 @@ async function init(){
     TEAM_MEMBERS=(team.members||[]).map(m=>m.name);
     // 消息中心未读数（异步，不阻塞首屏）
     refreshMessages();
+    // T-267i244：登录后立即弹窗同步重要通知（协同邀请待审批 / 邀请结果 / 上级@），并在在线期间轮询
+    pollMessagePopups();
+    if(!window._popTimer){
+      window._popTimer=setInterval(function(){
+        if(!document.hidden)pollMessagePopups();
+      },30000);
+    }
     renderTabs();renderProgress();reload(1);connectWS();setupDraggableModals();
   }catch(e){toast(e.message)}
 }
@@ -17801,10 +17913,9 @@ async function openBoardConfigModal(){
             owner:'',participants:[],collab_depts:[]};
   // 默认不选中：进入看板管理时所有**看板**均未勾选（需用户主动勾选）
   BC_SEL=new Set();
-  // ⚠️ 先显示弹窗再渲染（2026-11-05 修首开尺寸异常）：
-  //    renderBoardList → setBcListScroll 用 offsetHeight 量行高算 maxHeight，
-  //    弹窗 display:none 时量到 0 → maxHeight 被设成 20px → 首开整个弹窗被压扁
-  //    （二次打开时值已被上次可见渲染纠正，所以「首开异常、二开正常」）。
+  // 先显示弹窗再渲染（2026-11-05 修首开尺寸异常）。
+  // T-267i244 起弹窗高度固定（height:min(90vh,860px)），列表不再量高，顺序已不影响尺寸，
+  // 但保持「先显示后渲染」以免滚动定位量到 0。
   openModal('boardConfigModal');
   renderBoardList();
   renderEditArea();
@@ -18075,8 +18186,6 @@ function renderBoardList(){
     return true;
   });
   const cnt=document.getElementById('bcLeftCount'); if(cnt)cnt.textContent=list.length;
-  // T-267i243：弹窗高度基准 = **权限范围内全部看板数**（不含筛选条件）→ 筛选不改变弹窗大小
-  const totalScope=BC_BOARDS.filter(function(b){return !onlyMine||b.can_edit||b.can_archive;}).length;
   // T-267i242：绑定情况筛选按钮的选中态（筛选本身在过滤条件里生效）
   bcPaintBindFilter();
   const box=document.getElementById('bcList');
@@ -18131,7 +18240,7 @@ function renderBoardList(){
       +'</div>';
   }).join('');
   bcWireDrag();
-  setBcListScroll(list.length,totalScope);
+  setBcListScroll();   // T-267i244：弹窗固定高度，列表只做滚动定位
   bcPaintPick();
 }
 // 拖拽排序（2026-11-09 #101）：个人级看板布局。
@@ -18223,48 +18332,15 @@ async function bcApplyDrag(bid,targetBid){
     await loadBoardConfig();
   }catch(e){toast(e.message)}
 }
-// T-267i243（用户 2026-12-09）：筛选不得改变弹窗尺寸。
-//   列表高度 = f(**未筛选**的看板总数)：≤7 个按实际行数给固定高，>7 个封顶 7 行；
-//   用 min/max 双向锁定（flex 子项上 height 无效，只有 min-height 能顶住），
-//   筛选后行数变少也保持同一高度 → 弹窗不缩放。
-// BC_ROW_H 缓存实测行高（含 margin）：筛选结果为空时没有行可量，用缓存值保持同一高度。
-var BC_ROW_H=0;
-function setBcListScroll(n,total){  const box=document.getElementById('bcList');
+// T-267i244（用户 2026-12-09）：看板管理弹窗改为**固定高度**（height:min(90vh,860px)），
+//   列表与右栏在固定高度内 flex 分配 + 各自滚动 —— 未选中看板、看板数量少、切换筛选都不再缩放。
+//   故这里不再计算/锁定列表高度（此前 i243 的 min/max 锁定已下线），只保留「选中项滚到可见」。
+function setBcListScroll(){
+  const box=document.getElementById('bcList');
   if(!box)return;
-  // ⚠️ 弹窗隐藏时 offsetHeight=0，量出来的行高是假的 → 算出的高度会把列表压扁
-  //    （首开尺寸异常的根因之一）。隐藏态直接跳过，等可见时的下一次渲染再适配。
-  if(!box.offsetParent)return;
-  const t=(total==null?n:total);          // 高度基准 = 未筛选总数（含权限过滤）
-  if(t<=0){                               // 一个看板都没有 → 空态，高度随内容
-    box.style.minHeight='';
-    box.style.maxHeight='none';
-    box.style.overflow='auto';
-  }else{
-    const first=box.querySelector('.bc-item');
-    if(first){
-      const style=window.getComputedStyle(first);
-      const mb=parseInt(style.marginBottom||0,10);
-      BC_ROW_H=first.offsetHeight+mb;
-    }
-    const h=BC_ROW_H||56;
-    const rows=Math.min(t,7);
-    const want=h*rows+20;                 // 20 = bc-list 上下 padding 10+10
-    // T-267i243-bis（用户 2026-12-09）：固定留白（如 90vh-250）在矮窗/窄窗下会算多 → 列表撑破左栏被
-    //   .bc-wrap 裁掉（「内容被遮挡、滚轮打架」）。改为**先按目标高度落位，再按实际溢出量回缩**：
-    //   左栏 scrollHeight - clientHeight 就是被裁掉的高度，一次修正即精确贴合，无魔法数字。
-    box.style.minHeight=want+'px';
-    box.style.maxHeight=want+'px';
-    box.style.overflow='auto';
-    const left=box.closest('.bc-left');
-    if(left){
-      const over=left.scrollHeight-left.clientHeight;
-      if(over>0){
-        const h2=Math.max(120,want-over);  // 下限 120：极端小窗也保证能看到 1~2 行
-        box.style.minHeight=h2+'px';
-        box.style.maxHeight=h2+'px';
-      }
-    }
-  }
+  box.style.minHeight='';
+  box.style.maxHeight='';
+  box.style.overflow='auto';
   // 选中项可能排在列表末尾（新建看板即如此），滚动到可见位置，
   // 否则管理员看不到自己刚建的看板
   const act=box.querySelector('.bc-item.active');

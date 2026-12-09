@@ -1131,6 +1131,19 @@ def init_db(force_import=False):
     # T-250z：补 src_grp 列（行来源组标记：p1=拉取事项 / p2=追加拉取 / a1=集成下级 / a2=追加集成；幂等）
     if wcols and 'src_grp' not in wcols:
         conn.execute("ALTER TABLE weekly_report_items ADD COLUMN src_grp TEXT NOT NULL DEFAULT ''")
+    # ── T-267i244（2026-12-09）：消息弹窗 —— 重要通知登录后要**弹窗同步**，不能只躺在通知里 ──
+    #   need_popup=1：需要弹窗（协同邀请结果 / 总经理·中心负责人的 @）；popup_at：已弹时间（只弹一次）
+    mcols = [r[1] for r in conn.execute('PRAGMA table_info(messages)').fetchall()]
+    if mcols and 'need_popup' not in mcols:
+        conn.execute('ALTER TABLE messages ADD COLUMN need_popup INTEGER NOT NULL DEFAULT 0')
+    if mcols and 'popup_at' not in mcols:
+        conn.execute("ALTER TABLE messages ADD COLUMN popup_at TEXT NOT NULL DEFAULT ''")
+    # 存量补齐：未读的「总经理 / 中心负责人 @」补弹窗标记（首次登录即弹，弹过即不再弹）
+    conn.execute("""UPDATE messages SET need_popup=1
+                    WHERE kind='mention' AND read_at='' AND IFNULL(popup_at,'')=''
+                      AND sender IN (SELECT m.account FROM org_appointments a
+                                     JOIN team_members m ON m.id=a.member_id
+                                     WHERE a.role_key IN ('gm','center_head'))""")
     # ── T-267i238（2026-12-08）：看板跨组协同人员 + 邀请审批（幂等）──
     bcols = [r[1] for r in conn.execute('PRAGMA table_info(boards)').fetchall()]
     if bcols and 'collab_accounts' not in bcols:
