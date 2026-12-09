@@ -13430,6 +13430,34 @@ def _wk_find_reviewer(start_node_id, prefer):
     return None
 
 
+def _wk_split_names(v):
+    return {x.strip() for x in re.split('[,;，；/]', v or '') if x.strip()}
+
+
+def _wk_member_belongs_node(account, node_id):
+    """T-267i259（用户 2026-12-09「不能只靠名称，要依据完整的架构链条」）：
+    成员是否确实属于这个小组节点 —— 组名命中**且**所属部门名与该组父部门一致。
+
+    背景：架构里存在同名小组（管理部/税务组、核算部/税务组），只按组名绑定会把
+    核算部税务组的人串到管理部税务组长的集成列表里。
+    """
+    node = dbq('SELECT name, parent_id FROM org_nodes WHERE id=?', (int(node_id or 0),))
+    if not node:
+        return False
+    row = dbq('SELECT departments, workgroups FROM team_members WHERE account=?', (account,))
+    if not row:
+        return False
+    deps = _wk_split_names(row[0]['departments'])
+    grps = _wk_split_names(row[0]['workgroups'])
+    if node[0]['name'] not in grps:
+        return False
+    if deps:
+        par = dbq('SELECT name FROM org_nodes WHERE id=?', (node[0]['parent_id'] or 0,))
+        if par and par[0]['name'] not in deps:
+            return False                      # 同名组但部门不符 → 不是本组的人
+    return True
+
+
 def _wk_bound_accounts(node_names):
     """部门/组名绑定成员（有账号、在职）—— 周报链组员来源之二（任命之外）。
     team_members.departments / workgroups 含节点名即视为该架构下的组员。"""
@@ -13503,12 +13531,27 @@ def _weekly_context(username, role_pick=''):
                      if x.strip()}
             if names:
                 marks = ','.join('?' * len(names))
-                node = dbq(f"""SELECT id, name FROM org_nodes WHERE name IN ({marks})
-                               ORDER BY CASE node_type WHEN 'group' THEN 0 WHEN 'dept' THEN 1 ELSE 2 END, sort LIMIT 1""",
-                           list(names))
+                _rows = [dict(r) for r in dbq(f"""SELECT id, name, node_type, parent_id FROM org_nodes WHERE name IN ({marks})
+                               ORDER BY CASE node_type WHEN 'group' THEN 0 WHEN 'dept' THEN 1 ELSE 2 END, sort""",
+                           list(names))]
+                # T-267i259：同名组（管理部/税务组 vs 核算部/税务组）→ 优先父部门命中本人部门的那个
+                _deps = {x.strip() for x in re.split('[,;，；/]', (mrow[0]['departments'] or '')) if x.strip()}
+                node = None
+                if _deps:
+                    for _r in _rows:
+                        if _r['node_type'] in ('group', 'special'):
+                            _p = dbq('SELECT name FROM org_nodes WHERE id=?', (_r['parent_id'] or 0,))
+                            if _p and _p[0]['name'] in _deps:
+                                node = _r
+                                break
+                        elif _r['node_type'] == 'dept' and _r['name'] in _deps:
+                            node = _r
+                            break
+                if node is None and _rows:
+                    node = _rows[0]
                 if node:
-                    best = {'node_id': node[0]['id'], 'role_key': 'member', 'level': 1,
-                            'node_name': node[0]['name'], 'pick': 'member'}
+                    best = {'node_id': node['id'], 'role_key': 'member', 'level': 1,
+                            'node_name': node['name'], 'pick': 'member'}
     if not best:
         return None
     nid, lv = best['node_id'], best['level']
@@ -13953,8 +13996,12 @@ def _wk_children(username, ctx, week):
                     '''SELECT DISTINCT m.account AS account FROM org_appointments a
                        JOIN team_members m ON m.id=a.member_id WHERE a.node_id=?''', (_lnid,))}
                 for r in _wk_bound_accounts([gn[0]['name']]):
-                    if r['account'] not in _appointed:
-                        cands.append(r['account'])
+                    if r['account'] in _appointed:
+                        continue
+                    # T-267i259：同名组跨部门串人 —— 必须同时命中「部门 + 组」才算本组成员
+                    if not _wk_member_belongs_node(r['account'], _lnid):
+                        continue
+                    cands.append(r['account'])
             for acc in cands:
                 if acc in _added_members:
                     continue
