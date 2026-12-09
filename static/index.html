@@ -1659,7 +1659,11 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-mg-row:hover{background:#fafcff}
 .wk-mg-row input{cursor:pointer;flex:none}
 .wk-mg-nm{font-weight:600;min-width:90px}
-.wk-mg-cnt{margin-left:auto;font-size:11.5px;color:var(--text3)}
+.wk-mg-cnt{margin-left:10px;font-size:11.5px;color:var(--text3)}
+.wk-mg-noitem{margin-left:10px;font-size:12px;color:var(--text3)}   /* T-267i268：无事项提示紧跟组名 */
+.wk-mg-row.wk-mg-off{cursor:default;color:var(--text3)}
+.wk-mg-row.wk-mg-off:hover{background:none}
+.wk-mg-row input:disabled{cursor:not-allowed}
 .wk-collab-tag{margin-left:4px;padding:0 6px;border:1px solid #cdebd6;background:#f0f9f2;color:#1f7a3d;border-radius:8px;font-size:10px;line-height:15px;font-weight:600;vertical-align:1px}   /* T-267i250：跨组协同标记（配色同看板管理 .bc-tag.ok） */
 .wk-normal-tag{margin-left:4px;padding:0 6px;border:1px solid #c9dbf5;background:#eef3fb;color:#2563eb;border-radius:8px;font-size:10px;line-height:15px;font-weight:600;vertical-align:1px}   /* T-267i250-bis：本组成员标记（配色同看板管理 .bc-attr-pill.normal） */
 .wk-hrow .hk-c[style]{white-space:nowrap}   /* T-267i249-bis：当前节点列「节点（负责人）」不换行 */
@@ -20985,7 +20989,7 @@ function _wkMgSelected(){
   /* 返回勾选的小组 node_id 列表；没有「我的小组」数据时返回空数组（按原逻辑拉全部） */
   var gs=WK.mygroups||[];
   if(!gs.length)return [];
-  return gs.filter(function(g){return WK.mgSel[g.node_id]===true;}).map(function(g){return g.node_id;});
+  return gs.filter(function(g){return (parseInt(g.count||0,10)||0)>0&&WK.mgSel[g.node_id]===true;}).map(function(g){return g.node_id;});
 }
 function wkPull(scope){
   var grp=scope==='board'?'p2':'p1';
@@ -21080,12 +21084,14 @@ function wkChildrenBrief(info){
     _mgHtml='<div class="wk-mygroups">'
       +WK.mygroups.map(function(g){
         var _cnt=parseInt(g.count||0,10)||0;
-        return '<label class="wk-mg-row"><input type="checkbox" '+(WK.mgSel[g.node_id]===true?'checked':'')
+        /* T-267i268（用户 2026-12-09）：无汇报事项 → 勾选框不可选；提示紧跟组名（不再甩到最右） */
+        return '<label class="wk-mg-row'+(_cnt?'':' wk-mg-off')+'"><input type="checkbox" '+(_cnt?'':'disabled ')
+          +(WK.mgSel[g.node_id]===true&&_cnt?'checked':'')
           +' onchange="wkMgSel('+g.node_id+',this.checked)">'
           +'<span class="wk-mg-nm">'+wkEsc(g.name)+'</span>'
           +(g.kind==='collab'?'<span class="wk-collab-tag">协同</span>':'<span class="wk-normal-tag">常规</span>')
           +(_cnt?'<span class="wk-mg-cnt">'+_cnt+' 条</span>'
-                :'<span class="wk-mg-cnt wk-noitem">该组当周无汇报事项</span>')
+                :'<span class="wk-mg-noitem">该组当周无汇报事项</span>')
           +'</label>';
       }).join('')+'</div>';
   }
