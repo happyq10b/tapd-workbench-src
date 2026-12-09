@@ -43,6 +43,7 @@ STATIC_DIR = os.path.join(BASE_DIR, '..', 'static')
 SECRET = os.environ.get('APP_SECRET', 'tapd-webapp-dev-secret-change-me')
 TOKEN_TTL = 7 * 24 * 3600
 LOCK_TIMEOUT = 300
+LOCK_TAKEOVER_IDLE = 90   # T-267i244-quater：心跳停止超过该秒数视为僵尸锁，允许接管（前端 30s 心跳）
 LOCK_HEARTBEAT = 60
 WS_IDLE_TIMEOUT = 70   # WS 空闲判定（#113）：前端 25s 心跳，2.8 倍容差
 
@@ -2351,16 +2352,22 @@ class LockManager:
         self.locks = {}
         self.lock = threading.Lock()
 
-    def acquire(self, key, username):
+    def acquire(self, key, username, force=False):
         """认领编辑锁。返回 (ok, holder, fresh)：
-        · ok=False          → 他人持有未过期，holder=持有者账号
-        · ok=True, fresh=True  → 本次**新认领**（原无主/已过期），写完一次性操作要释放
-        · ok=True, fresh=False → 调用方本来就持有（本次仅刷新心跳），保持不释放"""
+        · ok=False          → 他人**活跃**持有，holder=持有者账号
+        · ok=True, fresh=True  → 本次**新认领**（原无主/已过期/僵尸），写完一次性操作要释放
+        · ok=True, fresh=False → 调用方本来就持有（本次仅刷新心跳），保持不释放
+
+        T-267i244-quater（用户 2026-12-09）：他人心跳停止超过 LOCK_TAKEOVER_IDLE（90s）
+        视为僵尸锁（关页/断网/进程被杀留下的），允许自动接管 —— 否则看板保存会长时间
+        「失效」，只能等 5 分钟超时或重启服务。force=True 为显式接管（前端二次确认后调用）。"""
         with self.lock:
             cur = self.locks.get(key)
             now = time.time()
-            if cur and cur['user'] != username and now - cur['ts'] < LOCK_TIMEOUT:
-                return False, cur['user'], False
+            if cur and cur['user'] != username and not force:
+                idle = now - cur['ts']
+                if idle < LOCK_TAKEOVER_IDLE:
+                    return False, cur['user'], False
             fresh = not (cur and cur['user'] == username)
             self.locks[key] = {'user': username, 'ts': now}
             return True, username, fresh
@@ -2397,14 +2404,11 @@ lock_mgr = LockManager()
 
 
 def _lock_holder_name(account: str) -> str:
-    """锁持有者的显示名：优先成员姓名（team_members.name），姓名为空回退账号本身。
-    （2026-11-12 用户需求：编辑锁提示统一显示姓名；账号仅作兜底）"""
+    """锁持有者的显示名：优先成员姓名；管理员账号显示「管理员」（T-267i244-quater，与通知署名同口径）。"""
     if not account:
         return ''
     try:
-        row = dbq('SELECT name FROM team_members WHERE account=? LIMIT 1', (account,))
-        nm = (row[0]['name'] or '').strip() if row else ''
-        return nm or account
+        return _account_member_name(account)
     except Exception:
         return account
 
@@ -6002,6 +6006,31 @@ def lock_beat(req: LockKeyReq, username: str = Depends(require_writer)):
     lock_mgr.heartbeat(key, username)
     return {'ok': True}
 
+
+@app.post('/api/locks/takeover')
+async def takeover_lock(req: LockKeyReq, username: str = Depends(require_writer), request: Request = None):
+    """显式接管编辑锁（T-267i244-quater，用户 2026-12-09）。
+
+    场景：看板保存时提示「已被 X 编辑中」——对方可能只是开着弹窗没在改，或是上次会话
+    留下的僵尸锁。前端二次确认后调用本接口强制接管，再继续保存。
+    仅支持 `board:<board_id>`，且必须有该看板的编辑权（管理员 / 看板负责人及以上）。
+    """
+    key = (req.key or '').strip()
+    _check_lock_key(key)
+    if not key.startswith('board:'):
+        raise HTTPException(400, '该资源不支持接管')
+    bid = key.split(':', 1)[1]
+    if not dbq('SELECT 1 FROM boards WHERE board_id=? LIMIT 1', (bid,)):
+        raise HTTPException(404, '看板不存在')
+    perm_check(username, perm_chain(board_id=bid), OP_UPDATE, LV_BOARD_OWNER, key)
+    prev = lock_mgr.who(key)
+    lock_mgr.acquire(key, username, force=True)
+    audit_log(username, client_ip(request), 'lock_takeover', key,
+              f'接管编辑锁（原持有者：{_lock_holder_name(prev) if prev else "无"}）', 'success')
+    await ws_mgr.broadcast({'type': 'edit_lock', 'key': key, 'by': username})
+    return {'ok': True, 'locked_by': username, 'prev': prev,
+            'prev_name': _lock_holder_name(prev) if prev else ''}
+
 @app.post('/api/locks/release')
 async def release_lock(req: LockKeyReq, username: str = Depends(require_writer), request: Request = None):
     """编辑弹窗关闭/保存后释放编辑锁（仅持有者本人可释放）。"""
@@ -6295,9 +6324,9 @@ def message_popups(username: str = Depends(require_auth)):
         side = 'invitee' if i['invitee'] in names else 'leader'
         inviter = _account_member_name(i['inviter'])
         invitee = _account_member_name(i['invitee'])
-        text = (f'{inviter} 邀请你参与看板「{i["board_name"]}」的跨组协同，需你同意（你的组长也需同意）'
+        text = (f'{inviter} 邀请你参与看板「{i["board_name"]}」的跨组协同，需你同意'
                 if side == 'invitee' else
-                f'{inviter} 邀请你的组员 {invitee} 参与看板「{i["board_name"]}」的跨组协同，需你同意（本人也需同意）')
+                f'{inviter} 邀请你的组员 {invitee} 参与看板「{i["board_name"]}」的跨组协同，需你同意')
         out.append({'type': 'invite', 'invite_id': i['id'], 'board_id': i['board_id'],
                     'board_name': i['board_name'], 'side': side, 'inviter': inviter,
                     'invitee': invitee, 'text': text})
@@ -10560,9 +10589,9 @@ async def board_collab_invite(board_id: str, req: CollabInviteReq,
         bname = (dbq('SELECT board_name FROM boards WHERE board_id=?', (bid,))[0]['board_name']
                  if dbq('SELECT board_name FROM boards WHERE board_id=?', (bid,)) else bid)
         _wk_notify(acc, username, 'board_collab_invite', str(iid),
-                   f'{_account_member_name(username)} 邀请你参与看板「{bname}」的跨组协同（需你与你的组长都同意）')
+                   f'{_account_member_name(username)} 邀请你参与看板「{bname}」的跨组协同，需你同意')
         _wk_notify(leader['account'], username, 'board_collab_invite', str(iid),
-                   f'{_account_member_name(username)} 邀请你的组员 {_account_member_name(acc)} 参与看板「{bname}」的跨组协同（需你与本人同意）')
+                   f'{_account_member_name(username)} 邀请你的组员 {_account_member_name(acc)} 参与看板「{bname}」的跨组协同，需你同意')
         created.append(acc)
     audit_log(username, client_ip(request), 'board_collab_invite', f'看板 {bid}',
               f'发起跨组协同邀请：{",".join(created) or "(无)"}' + (f'；跳过 {len(skipped)} 人' if skipped else ''),

@@ -4788,7 +4788,7 @@ function showNextPopup(){
   const title=isInvite?'跨组协同邀请':(isResult?(p.ok?'协同邀请已通过':'协同邀请被拒绝'):'上级提及');
   const icon=isInvite?'📩':(isResult?(p.ok?'✅':'⚠️'):'🔔');
   let sub='';
-  if(isInvite)sub=p.side==='invitee'?'你是被邀请人 · 需你与组长都同意':'你是该组员的组长 · 需你与本人同意';
+  if(isInvite)sub=p.side==='invitee'?'你是被邀请人':'你是该组员的组长';
   else if(isResult)sub=(p.sender_name?('来自 '+p.sender_name+' · '):'')+'看板协同结果';
   else sub=(p.sender_name?('来自 '+p.sender_name):'')+(p.card_name?(' · 事项「'+p.card_name+'」'):'');
   const mask=document.createElement('div');
@@ -18849,6 +18849,19 @@ async function saveBoardAll(){
   if(!canEdit&&!canAssign){toast('你没有修改该看板的权限');return;}
   // 看板名称（2026-11-10 #124）：非空校验 —— 输入框就在表单顶部，清空多半是误操作
   if(canEdit&&!(BC_FORM.board_name||'').trim()){toast('看板名称不能为空');return;}
+  // T-267i244-quater（用户 2026-12-09）：保存前先看编辑锁 —— 他人持有（或上次会话留下的锁）
+  //   会让保存被 409 拒绝，表现为「保存看板按钮失效」。这里二次确认后接管再保存。
+  try{
+    const _lkKey='board:'+bid;
+    const _h=await api('/api/locks/holder?key='+encodeURIComponent(_lkKey));
+    if(_h&&_h.locked_by&&_h.locked_by!==ME.username){
+      const _who=_h.locked_by_name||_h.locked_by;
+      if(!bcConfirm('该看板正被 '+_who+' 编辑中。是否接管编辑并继续保存？')){toast('已取消保存');return;}
+      await api('/api/locks/takeover',{method:'POST',body:JSON.stringify({key:_lkKey})});
+      BC_LOCK_KEY=_lkKey;      // 接管后由本弹窗持有，关闭弹窗时释放
+      toast('已接管编辑，继续保存…');
+    }
+  }catch(e){/* 锁查询/接管失败不阻塞保存（真失败会由保存接口给出原因） */}
   const saved=[];
   try{
     // ① 负责人：T-267i238 起 = 绑定小组组长（架构管理绑定时自动同步）——

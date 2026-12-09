@@ -1153,6 +1153,10 @@ def init_db(force_import=False):
         conn.execute("""UPDATE messages SET content=REPLACE(content, ?, '管理员 邀请')
                         WHERE sender=? AND kind='board_collab_invite'""",
                      (_acc + ' 邀请', _acc))
+    # T-267i244-quater（用户 2026-12-09）：邀请文案精简 —— 去掉「（你的组长也需同意）」「（本人也需同意）」
+    for _old, in [('（需你与你的组长都同意）',), ('（需你与本人同意）',)]:
+        conn.execute("""UPDATE messages SET content=REPLACE(content, ?, '，需你同意')
+                        WHERE kind='board_collab_invite'""", (_old,))
     # ── T-267i238（2026-12-08）：看板跨组协同人员 + 邀请审批（幂等）──
     bcols = [r[1] for r in conn.execute('PRAGMA table_info(boards)').fetchall()]
     if bcols and 'collab_accounts' not in bcols:
