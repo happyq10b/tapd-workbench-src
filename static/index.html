@@ -18248,12 +18248,22 @@ function setBcListScroll(n,total){  const box=document.getElementById('bcList');
     }
     const h=BC_ROW_H||56;
     const rows=Math.min(t,7);
-    // 视口较矮时按可用高度封顶（约 250px = 弹窗标题 + 左侧标题/筛选区），避免列表把弹窗撑出屏
-    const cap=Math.max(180,Math.round(window.innerHeight*0.9)-250);
-    const hpx=Math.min(h*rows+20,cap)+'px';   // 20 = bc-list 上下 padding 10+10
-    box.style.minHeight=hpx;              // 固定高度（行数不足也留白）→ 筛选前后一致
-    box.style.maxHeight=hpx;
+    const want=h*rows+20;                 // 20 = bc-list 上下 padding 10+10
+    // T-267i243-bis（用户 2026-12-09）：固定留白（如 90vh-250）在矮窗/窄窗下会算多 → 列表撑破左栏被
+    //   .bc-wrap 裁掉（「内容被遮挡、滚轮打架」）。改为**先按目标高度落位，再按实际溢出量回缩**：
+    //   左栏 scrollHeight - clientHeight 就是被裁掉的高度，一次修正即精确贴合，无魔法数字。
+    box.style.minHeight=want+'px';
+    box.style.maxHeight=want+'px';
     box.style.overflow='auto';
+    const left=box.closest('.bc-left');
+    if(left){
+      const over=left.scrollHeight-left.clientHeight;
+      if(over>0){
+        const h2=Math.max(120,want-over);  // 下限 120：极端小窗也保证能看到 1~2 行
+        box.style.minHeight=h2+'px';
+        box.style.maxHeight=h2+'px';
+      }
+    }
   }
   // 选中项可能排在列表末尾（新建看板即如此），滚动到可见位置，
   // 否则管理员看不到自己刚建的看板
