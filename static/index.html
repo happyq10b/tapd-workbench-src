@@ -21076,6 +21076,7 @@ function wkChildrenBrief(info){
           :'<span class="wk-normal-tag" title="本组成员">常规</span>')+'</span>'
       +'<span class="wk-badge">'+wkEsc(c.role_name)+'</span><span class="hk-c">'+wkStBadge(c.status)
       +((c.submitted_at&&_isSub(c))?('<span class="wk-subtime" title="提交时间 '+wkEsc(c.submitted_at)+'">'+wkEsc(_wkSubTime(c.submitted_at))+'</span>'):'')
+      +((c.status==='rejected'&&c.rejected_at)?('<span class="wk-subtime" title="打回时间 '+wkEsc(c.rejected_at)+'">'+wkEsc(_wkSubTime(c.rejected_at))+'</span>'):'')   /* T-267i253：打回时间 */
       +'</span>'   /* T-267i73：状态与【我】行同构（hk-c包装）——未提交左边缘跨行严格对齐 */
       +(c.extras?'<span class="wk-remark-inline" onclick="this.classList.toggle(\'open\')" title="点击展开 / 收起备注">'+wkEsc(c.extras)+'</span>'
                 :(c.no_items?'<span class="wk-noitem">该成员当周无汇报事项</span>':'<span></span>'))

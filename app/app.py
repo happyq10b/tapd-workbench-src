@@ -13909,6 +13909,12 @@ def _wk_children(username, ctx, week):
         if collab:
             # 跨组协同人：不在本组拉取范围内，`no_items` 只按「是否已有分片」判断
             no_items = rep is None
+        # T-267i253（用户 2026-12-09）：打回时间 = 最新 reject / 反审核（unreview）留痕时间
+        _rej_at = ''
+        if rep and rep['status'] == 'rejected':
+            _rj = dbq("SELECT created_at FROM weekly_report_flows WHERE report_id=? "
+                      "AND action IN ('reject','unreview') ORDER BY id DESC LIMIT 1", (rep['id'],))
+            _rej_at = (_rj[0]['created_at'] or '') if _rj else ''
         out.append({'account': acc, 'name': _wk_member_name(acc), 'role_key': rk,
                     'role_name': _WEEKLY_ROLE_NAME.get(rk, ''),
                     'level': lv_c, 'is_chain': 1,
@@ -13916,6 +13922,7 @@ def _wk_children(username, ctx, week):
                     'node_name': node_name or '',          # 所属架构节点（看板分组）
                     'status': rep['status'] if rep else '',
                     'submitted_at': (rep['submitted_at'] or '') if rep else '',   # T-267i251：提交时间（组长页排序/展示）
+                    'rejected_at': _rej_at,                    # T-267i253：打回时间（reject / 反审核）
                     'no_items': bool(no_items),
                     'is_collab': bool(collab),                 # T-267i250：跨组协同人（其他组组员）
                     'extras': (rep['extras'] or '') if rep else ''})
