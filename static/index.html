@@ -500,10 +500,10 @@ button{font-family:inherit}
 .tab-btn .tab-col-count{background:var(--border);color:#444b54;font-size:11px;padding:0 7px;border-radius:10px;font-weight:500;flex-shrink:0;font-variant-numeric:tabular-nums}
 .tab-btn.active .tab-col-count{background:var(--primary);color:#fff}
 .tab-btn:hover .tab-col-count{background:#e6eef8;color:var(--primary)}
-/* #205r（2026-11-18 用户需求6）：「＋ 新建看板」按钮去除阴影效果（含 hover 抬升） */
+/* #205r（2026-11-18 用户需求6）：看板带入口按钮去除阴影效果（含 hover 抬升）
+   T-267i240：该按钮已由【＋ 新建看板】改为【看板管理】，id 保留不变 */
 #bandNewBoardBtn{box-shadow:none!important;transform:none!important}
 #bandNewBoardBtn:hover{box-shadow:none!important;transform:none!important}
-/* 「＋ 新建看板」按钮：虚线描边、强调色，与管理员操作呼应 */
 .wrap{max-width:1440px;margin:0 auto;padding:12px 24px 60px}
 /* T-267i193（用户 2026-12-07）：筛选栏拆两段 —— 左段（标题+搜索+筛选控件）与
    「架构/看板」左列等宽；右段（启用勾选/到期筛选/排序设定/清空筛选）与右列等宽。
@@ -2912,12 +2912,11 @@ function goLogin(){
           <!-- 已选看板明细（2026-11-10 #126）：标题后一行小字，列示当前选中的看板；
                样式与筛选明细行（.filter-hint）同款。内容由 renderTabs() 按 curBoards 更新。 -->
           <span class="band-sel-hint" id="boardSelHint"></span>
-          <!-- ＋ 新建看板（2026-11-18 #205e）：看板带标题行右端。
-               点击 → 打开看板管理弹窗并自动叠加「新建看板」弹窗。
-               显隐 = renderPermissionEntries() 按新建看板权限控制
-               （管理员/超管 或 架构负责人及以上，与后端 POST /api/boards
-               的 perm_check_arch_scope 同口径）；无权限用户不渲染。 -->
-          <!-- T-211 综合看板（2026-11-24 用户需求）：位于【＋ 新建看板】左侧，样式一致。
+          <!-- 看板管理（T-267i240，用户 2026-12-09）：原【＋ 新建看板】改为【看板管理】，
+               点击直接进入看板管理列表（新建看板在弹窗内左上角【+ 新建看板】）。
+               显隐 = renderPermissionEntries() 按看板管理准入控制（管理员/看板负责人/
+               架构负责人，与弹窗准入 bcCanOpenBoardConfig 同口径）。 -->
+          <!-- T-211 综合看板（2026-11-24 用户需求）：位于【看板管理】左侧，样式一致。
                按钮恒为【综合看板】（点击进入/重开方案选择弹窗：展示本架构下全部看板的
                全部板块）；退出综合面板只走弹窗内的【普通看板】（T-241，不再外部切换）。
                左侧追加【综合配置】（仅默认可见人员可见，追加人员不可见）。 -->
@@ -2930,9 +2929,9 @@ function goLogin(){
             <button id="bandSynBtn" class="syn-band-btn"
               onclick="toggleSynMode()" title="切换至综合看板模式：展示所选部门架构下全部看板中的全部板块">综合看板</button>
           </span>
-          <span class="tb-band-head-entry" id="boardNewEntry">
+          <span class="tb-band-head-entry" id="boardNewEntry" style="display:none">
             <button id="bandNewBoardBtn" class="syn-band-btn"
-              onclick="bandNewBoard()" title="打开看板管理并新建看板">新建看板</button>
+              onclick="bandBoardManage()" title="进入看板管理：查看/配置看板、负责人与参与人、结存与封存，并可新建看板">看板管理</button>
           </span>
           <!-- 归属年份筛选已移入下方筛选工具栏（2026-11-06 #81 用户需求）：
                改为与周数同款的 combo 多选下拉，与本栏解耦。 -->
@@ -4397,6 +4396,9 @@ function goLogin(){
 .bc-arch-btn.on{background:var(--primary);color:#fff;border-color:var(--primary)}
 .bc-arch-btn.on:hover{opacity:.88;color:#fff}
 .badge-muted{display:inline-block;padding:1px 9px;border-radius:10px;font-size:11px;background:var(--bg);color:var(--text3);border:1px solid var(--border)}
+/* T-267i240（用户 2026-12-09）：未绑定小组的看板 → 状态【闲置】（琥珀色，与「常规/专项」属性徽标同形） */
+.bc-item .nm>.bc-idle-pill{flex-shrink:0;white-space:nowrap}
+.bc-idle-pill{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:10px;font-size:11px;font-weight:600;letter-spacing:.5px;background:#fff7ed;color:#b45309;border:1px solid #fed7aa}
 </style>
 
 <div class="modal-overlay" id="boardConfigModal" style="display:none">
@@ -5055,16 +5057,12 @@ function renderPermissionEntries(){
   // ── 架构管理入口（顶部【更多】菜单内）──
   const wgBtn=document.getElementById('wgBtn');
   if(wgBtn)wgBtn.style.display=p.canManageArch?'':'none';
-  // ── ＋ 新建看板（看板带标题行右端，#205e 2026-11-18）──
-  // 口径与看板管理弹窗内 bcNewBoardBtn 完全一致：管理员/超管 或 任一架构节点
-  // 负责人（arch_scope 非空）——对应后端 POST /api/boards 的
-  // perm_check_arch_scope（管理员豁免 + 任一架构负责人放行，fail-closed）。
-  // 无权限用户整个入口槽 display:none（按钮不渲染可见形态）。
-  // #205ad-cis（2026-11-19 用户确认）：新建看板口径收窄为**部门负责人及以上** ——
-  // 小组组长（如成本组组长）不算架构负责人，不显示入口；
-  // ME.can_create_board 由 /api/me 下发，与 POST /api/boards 的 _arch_head_nodes 同口径
+  // ── 看板管理（看板带标题行右端，T-267i240）──
+  // 原【＋ 新建看板】入口改为【看板管理】，准入=看板管理弹窗口径（bcCanOpenBoardConfig）：
+  // 管理员 / 看板负责人 / 有可编辑看板 / 架构负责人 —— 不再只按「新建看板」权限，
+  // 否则有看板但非架构负责人的组长看不到入口。无权限 → 整个入口槽 display:none。
   const bnEntry=document.getElementById('boardNewEntry');
-  if(bnEntry)bnEntry.style.display=(ME.is_admin||ME.can_create_board)?'':'none';
+  if(bnEntry)bnEntry.style.display=bcCanOpenBoardConfig()?'':'none';
   // ── 综合看板（T-211）：syn_depts 非空即显示入口（默认可见 ∪ 追加人员）；
   //    按钮文案/综合配置显隐由 applySynBtn() 按 SYN_MODE 与 syn_edit_depts 控制
   const synE=document.getElementById('synEntry');
@@ -17712,13 +17710,10 @@ async function bcPrepModal(){
   // 准入（2026-11-03）：管理员，或**任一看板可配置**。
   // ⚠️ 口径来自后端 /api/me 的 editable_boards（权威）——
   //    不用前端缓存的列表，避免与后端漂移。
-  const isAdmin=!!(ME&&ME.is_admin);
-  const canAny=!!(ME&&(ME.editable_boards||[]).length);
-  const isOwner=!!(ME&&(ME.managed_boards||[]).length);
   // 2026-11-05：架构负责人（部门长/中心负责人/总经理）可新建看板、管理其架构下
   // 全部看板的绑定 —— 即使当前没有被任命为任何看板的负责人/参与人，也应放行进入
-  const isArchOwner=!!(ME&&(ME.is_arch_owner||(ME.arch_scope||[]).length));
-  if(!ME||(!isAdmin&&!isOwner&&!canAny&&!isArchOwner)){toast('你没有可配置的看板');return false;}
+  // T-267i240：准入判断收敛到 bcCanOpenBoardConfig()，与看板带【看板管理】入口同源
+  if(!bcCanOpenBoardConfig()){toast('你没有可配置的看板');return false;}
   await loadBoardConfig();
   await bcLoadAclMembers();          // 负责人回显用的账号 → 姓名映射
   renderOwnerFilterBtn();           // 映射到手后，控件可能从「降级下拉」切回「树弹窗按钮」
@@ -17778,12 +17773,17 @@ async function openBoardConfigModal(){
   renderEditArea();
   return true;
 }
-// ＋ 新建看板（#205e）：看板带标题行按钮 → 打开看板管理弹窗（跳转语义），
-// 成功进入后**自动叠加「新建看板」弹窗**（openBoardModal 自带 z-index 抬升，
-// 盖在看板管理之上；关闭新建后回到看板管理列表）。准入失败则不叠加。
-async function bandNewBoard(){
-  const okOpen=await openBoardConfigModal();
-  if(okOpen)openBoardModal();
+// 看板管理（T-267i240，用户 2026-12-09）：看板带标题行按钮 → 直接进入看板管理列表。
+// 原【＋ 新建看板】入口改为【看板管理】；新建看板走弹窗内左上角【+ 新建看板】。
+async function bandBoardManage(){
+  await openBoardConfigModal();
+}
+// 看板管理准入（T-267i240）：管理员 / 任一看板负责人 / 任一可编辑看板 / 架构负责人 ——
+// 与 bcPrepModal 完全同口径（原先只看新建权限，会把有看板但非架构负责人的组长挡在外面）。
+function bcCanOpenBoardConfig(){
+  if(!ME)return false;
+  return !!(ME.is_admin || (ME.managed_boards||[]).length || (ME.editable_boards||[]).length ||
+            ME.is_arch_owner || (ME.arch_scope||[]).length);
 }
 async function loadBoardConfig(){
   // #205ad：看板管理带 include_archived=1 —— 封存看板只在这里可见（普通视图 tabs 由 /api/me 自动过滤）
@@ -18043,6 +18043,10 @@ function renderBoardList(){
     // 它与封存操作按钮并排被误读为「两个按钮」。列表只保留：未登记配置 →「未配置」徽标。
     // T-213（2026-11-24 用户需求）：「已封存」标识取消（封存态由【启用】按钮形态自明）。
     const st = b.status ? '' : '<span class="badge-muted">未配置</span>';
+    // T-267i240（用户 2026-12-09）：未绑定小组 → 状态【闲置】（attr 由后端按绑定小组类型下发，
+    //   空即未绑定）。位置与「常规/专项」属性徽标同一槽位（名称右侧）。
+    const idle = b.attr ? ''
+      : '<span class="bc-idle-pill" title="闲置：该看板未绑定小组（无负责人/参与人），请在【架构管理】绑定小组">闲置</span>';
     // #205ad/#205ad-bis 封存/启用：看板级能力位 can_archive（后端下发，口径=该看板
     // 归属部门的架构负责人；管理员恒 True）—— 看板负责人/范围外架构负责人不渲染按钮；
     // 后端 archive 端点仍兜底 403 拦截
@@ -18077,7 +18081,7 @@ function renderBoardList(){
       +'<div class="nm"><label class="bc-pick-wrap" title="勾选以批量设置"><input type="checkbox" class="bc-pick" data-bid="'+esc(b.board_id)+'" '+(BC_SEL.has(b.board_id)?'checked':'')+'></label>'
       +'<span class="bc-name" title="'+esc(b.board_name||b.board_id)+'">'+esc(b.board_name||b.board_id)+'</span>'
       +(b.attr?'<span class="bc-attr-pill '+(b.attr==='专项'?'special':'normal')+'" title="跟随绑定小组类型">'+esc(b.attr)+'</span>':'')
-      +st+sealBtn+archBtn+'</div>'
+      +idle+st+sealBtn+archBtn+'</div>'
       +'<div class="meta"><span class="cnt">'+colTxt+'</span>'
       +(deptTip?'<span>'+deptTip+'</span>':'')
       +'<span title="看板创建人">'+creatorTip+'</span></div>'
