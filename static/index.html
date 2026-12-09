@@ -10727,6 +10727,8 @@ async function cardPickPool(boardId,columnName){
       (b.participants||'').split(',').forEach(a=>{if(a)accs.push(a);});
     }
   }
+  // T-267i245（用户 2026-12-09）：看板「跨组协同人员」允许担任事项负责人/参与人 —— 并入选人池
+  if(b)(b.collab_accounts||'').split(',').forEach(function(a){if(a)accs.push(a);});
   /* T-267i187（用户 2026-12-07：「参与人仅限于**本架构**的部门长」）：
      事项的负责人/参与人**允许指派本架构内的部门长**（特殊放行；部门长不能当看板/板块负责人，B16）。
      判定用部门长的「管辖节点范围」（/api/team 下发的 dept_head_scope，含后代）
@@ -11252,6 +11254,8 @@ function colPickPool(boardId,sameGroupOnly){
   // 名称数组，成员经 team_members.departments 匹配）——不再与架构部门池做交集
   // （旧口径把板块可配置人员错误限制在架构范围内）。
   const accs=[b.owner].concat((b.participants||'').split(',')).filter(Boolean);
+  // T-267i245（用户 2026-12-09）：看板「跨组协同人员」允许担任板块负责人/参与人 —— 并入选人池
+  (b.collab_accounts||'').split(',').forEach(function(a){if(a)accs.push(a);});
   const collab=(b.collab_depts||[]);
   if(collab.length){
     const cs=new Set(collab);
@@ -11264,7 +11268,7 @@ function colPickPool(boardId,sameGroupOnly){
   const departedAcc=new Set(BC_ACL_MEMBERS.filter(function(x){return x.status==='departed'}).map(function(x){return x.account}));
   let pairs=accs.filter(Boolean).filter(function(a){return !departedAcc.has(a);}).map(function(a){
     const m=BC_ACL_MEMBERS.filter(function(x){return x.account===a})[0];
-    return {label:(m?m.label:a),ids:(m&&m.groupIds)||[],deptHead:!!(m&&m.isDeptHead),scope:(m&&m.deptHeadScope)||[]};
+    return {account:a,label:(m?m.label:a),ids:(m&&m.groupIds)||[],deptHead:!!(m&&m.isDeptHead),scope:(m&&m.deptHeadScope)||[]};
   }).filter(function(x){return !!x.label});
   /* T-267i154：板块负责人须与看板负责人**同一小组**（与后端 _column_owner_group_error 同口径：
      任一方无小组归属 → 放行；仅双方可判定且无交集才从候选剔除）。
@@ -11282,8 +11286,11 @@ function colPickPool(boardId,sameGroupOnly){
     });
     const bm=BC_ACL_MEMBERS.filter(function(x){return x.account===(b.owner||'')})[0];
     const bg=(bm&&bm.groupIds)||[];
+    // T-267i245（用户 2026-12-09）：跨组协同人员本就是「跨组」身份，不受「板块负责人须与看板负责人同组」限制
+    const _collabAccs=new Set((b.collab_accounts||'').split(',').filter(Boolean));
     if(bg.length){
       pairs=pairs.filter(function(x){
+        if(_collabAccs.has(x.account))return true;
         return !x.ids.length||x.ids.some(function(id){return bg.indexOf(id)>=0});
       });
     }

@@ -775,6 +775,8 @@ def _card_allowed_accounts(bid: str, column_id: str = '', actor: str = None,
         if (src[0]['owner'] or '').strip():
             acl.add(src[0]['owner'].strip())
         acl |= {x.strip() for x in (src[0]['participants'] or '').split(',') if x.strip()}
+    # T-267i245：看板「跨组协同人员」允许担任事项负责人/参与人（与看板参与人同等）
+    acl |= set(_board_collab_accounts(bid))
     if is_admin(actor or ''):
         return None          # 管理员指派不受池限
     # T-267i188：本架构部门长特殊放行（否则保存时会被“范围剔除”静默丢掉）
@@ -1034,6 +1036,9 @@ def _column_owner_group_error(board_id: str, col_owner: str, _cache: dict = None
         return ''
     bo = (row[0]['owner'] or '').strip()
     if not bo:
+        return ''
+    # T-267i245：跨组协同人员本就是「跨组」身份 —— 不参与「板块负责人须与看板负责人同组」校验
+    if co in _board_collab_accounts(board_id):
         return ''
     gc = _member_group_ids(co, _cache)
     gb = _member_group_ids(bo, _cache)
@@ -3217,8 +3222,12 @@ def me(username: str = Depends(require_auth)):
                    for r in dbq('SELECT board_id, COUNT(*) AS n FROM board_columns '
                                 'WHERE IFNULL(sealed,0)=0 GROUP BY board_id')}
     boards_out = []
+    # T-267i245（用户 2026-12-09）：协同人员账号下发 —— 板块/事项的负责人与参与人允许选到协同人
+    _collab_map = {r['board_id']: (r['collab_accounts'] or '')
+                   for r in dbq('SELECT board_id, collab_accounts FROM boards')}
     for b in allb:
         item = dict(b)
+        item['collab_accounts'] = _collab_map.get(b['board_id'], '')
         item['col_count'] = _col_counts.get(b['board_id'], 0)   # #205r 板块数量徽标
         dn, dnode = dept_map.get(b['board_id'], ('', 0))
         item['dept'] = dn
