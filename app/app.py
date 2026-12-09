@@ -13829,6 +13829,27 @@ def _wk_reviewer_edge(rk, node_id):
     return None   # center_clerk 链末（中心文书=最后处理人）
 
 
+def _wk_collab_members_on(node_id):
+    """T-267i250（用户 2026-12-09）：该小组节点下看板的**跨组协同人**账号。
+
+    跨组协同（boards.collab_accounts）的人可能是**其他组的组员**，
+    他们的周报分片会送到本组组长审核 —— 组长列表必须能看到他们，否则永远审不到。
+    """
+    nid = int(node_id or 0)
+    if not nid:
+        return []
+    out = []
+    for b in dbq("SELECT board_id, collab_accounts FROM boards "
+                 "WHERE IFNULL(collab_accounts,'')<>'' AND IFNULL(archived,0)=0"):
+        if _wk_board_group_node(b['board_id']) != nid:
+            continue
+        for acc in (b['collab_accounts'] or '').replace('；', ',').replace(';', ',').split(','):
+            acc = acc.strip()
+            if acc and acc not in out:
+                out.append(acc)
+    return out
+
+
 def _wk_children(username, ctx, week):
     """下一级填报人清单。T-261 角色隔离：仅返回「链上审核人 = 我本人 × 当前所选角色」的直连下级，
     全部 is_chain=1——多角色用户（如 部门文书 兼任 组长）切换视角时各角色下辖人员互不混入：
@@ -13837,7 +13858,7 @@ def _wk_children(username, ctx, week):
     out, seen = [], set()
     _sp_nodes = _wk_special_node_ids()      # T-267i210：专项小组节点（去重键/取行按节点细分）
 
-    def _add(acc, rk, cand_nid, node_name=''):
+    def _add(acc, rk, cand_nid, node_name='', collab=False):
         # T-267i41 角色隔离：移除 acc==username 排除——本人兼任的**其他角色**（如文书视角下的自己-组长、
         # 部门长视角下的自己-文书）只要审核边=「我×当前角色」即作为第三人出现在下级列表，其提交视同其他下级；
         # T-267i41c：唯一例外=**自己×当前视角同岗位**（acc==username 且 rk==rk_me）——那是自己的 my 行，不是下级；
@@ -13864,6 +13885,9 @@ def _wk_children(username, ctx, week):
                 no_items = not _ok_pull
             except Exception:
                 no_items = False
+        if collab:
+            # 跨组协同人：不在本组拉取范围内，`no_items` 只按「是否已有分片」判断
+            no_items = rep is None
         out.append({'account': acc, 'name': _wk_member_name(acc), 'role_key': rk,
                     'role_name': _WEEKLY_ROLE_NAME.get(rk, ''),
                     'level': lv_c, 'is_chain': 1,
@@ -13871,6 +13895,7 @@ def _wk_children(username, ctx, week):
                     'node_name': node_name or '',          # 所属架构节点（看板分组）
                     'status': rep['status'] if rep else '',
                     'no_items': bool(no_items),
+                    'is_collab': bool(collab),                 # T-267i250：跨组协同人（其他组组员）
                     'extras': (rep['extras'] or '') if rep else ''})
 
     if lv == 2:                     # 组长 → 本组成员（任命 ∪ 组名绑定）
@@ -13906,6 +13931,13 @@ def _wk_children(username, ctx, week):
                     continue
                 _added_members.add(acc)
                 _add(acc, 'member', _lnid, gn[0]['name'] if gn else '')
+            # T-267i250（用户 2026-12-09「组员也要体现跨组协同」）：本组看板的**跨组协同人**
+            #   也要出现在组长列表（他们可能是别的组的组员，分片送到本组审核）
+            for acc in _wk_collab_members_on(_lnid):
+                if acc in _added_members:
+                    continue
+                _added_members.add(acc)
+                _add(acc, 'member', _lnid, gn[0]['name'] if gn else '', collab=True)
     elif lv in (3, 4):              # 部门文书/部门长 → 部门子树内「审核边=我×当前角色」的直连下级
         sub = _org_node_descendants(nid) | {nid}
         marks = ','.join('?' * len(sub))

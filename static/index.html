@@ -1652,6 +1652,7 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-hrow .hk-t{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wk-hrow .hk-c{display:inline-flex;justify-content:center}
 .wk-hrow .wk-badge{white-space:nowrap}
+.wk-collab-tag{margin-left:4px;padding:0 5px;border:1px solid #91caff;background:#e6f4ff;color:#0958d9;border-radius:8px;font-size:10px;line-height:15px;font-weight:500;vertical-align:1px}   /* T-267i250：跨组协同标记 */
 .wk-hrow .hk-c[style]{white-space:nowrap}   /* T-267i249-bis：当前节点列「节点（负责人）」不换行 */
 .wk-hrow .hk-acts{display:flex;gap:8px;justify-content:flex-end}
 .wk-hrow .wk-remark-inline,.wk-hrow .wk-reject-inline{margin-right:14px}
@@ -21056,7 +21057,7 @@ function wkChildrenBrief(info){
     return '<div class="wk-child wk-grid">'
       +'<input type="checkbox" style="cursor:pointer" '+(can?'':'disabled')+' '+(WK.asmSel[c.account]?'checked':'')+' onchange="wkAsmSel(\''+wkEsc(c.account)+'\',this.checked)" title="'+(can?'已审核：勾选后点【集成】或【追加】获取该下级的周报':'未审核，不可勾选集成')+'">'
       +'<b class="wk-name'+(_wkSrcHas(c.name)?' on':'')+nc+'" onclick="wkSrcToggleName(\''+wkEsc(c.name)+'\')" title="点击按来源人筛选下方表格行">'+wkEsc(c.name)+'</b>'
-      +'<span class="wk-grp" title="所属小组">'+wkEsc(c.node_name||'')+'</span>'
+      +'<span class="wk-grp" title="所属小组">'+wkEsc(c.node_name||'')+(c.is_collab?'<span class="wk-collab-tag" title="跨组协同人员（其他组组员，分片送到本组审核）">协同</span>':'')+'</span>'
       +'<span class="wk-badge">'+wkEsc(c.role_name)+'</span><span class="hk-c">'+wkStBadge(c.status)+'</span>'   /* T-267i73：状态与【我】行同构（hk-c包装）——未提交左边缘跨行严格对齐 */
       +(c.extras?'<span class="wk-remark-inline" onclick="this.classList.toggle(\'open\')" title="点击展开 / 收起备注">'+wkEsc(c.extras)+'</span>'
                 :(c.no_items?'<span class="wk-noitem">该成员当周无汇报事项</span>':'<span></span>'))
@@ -21527,7 +21528,7 @@ function wkHistRender(){
       var t=_hkRowTitle(x,rejN2[x.id]);
       inner+='<div class="wk-child wk-hrow wk-hrow-sub">'
         +'<b class="hk-t" title="'+wkEsc(x.name||x.username)+'">'+wkEsc(x.name||x.username)+'</b>'
-        +'<span class="wk-node-tag">'+((x.level===1&&x.node_name)?wkEsc(x.node_name):'')+'</span>'
+        +'<span class="wk-node-tag">'+((x.level===1&&x.node_name)?wkEsc(x.node_name):'')+(x.is_collab?'<span class="wk-collab-tag" title="跨组协同人员">协同</span>':'')+'</span>'
         +'<span class="hk-c"><span class="wk-badge">'+wkEsc(WK_ROLES[x.role_key]||'')+'</span></span>'
         +'<span class="hk-c">'+wkStBadge(x.status)+'</span>'
         +'<span class="hk-c" style="font-size:12px;color:var(--text2)">'+wkEsc(_wkNodeTxt(x))+'</span>'   /* T-267i249-bis：本行当前节点（节点+负责人） */
@@ -21547,7 +21548,7 @@ function wkHistRender(){
       var t=_hkOwnTitle(x,rejN[x.id]);   // T-267i232：本人行主体=我的周报（草稿/打回保留编号）
       inner+='<div class="wk-child wk-hrow">'
         +'<b class="hk-t" title="'+wkEsc(t)+'">'+wkEsc(t)+'</b>'
-        +'<span class="wk-node-tag">'+((x.level===1&&x.node_name)?wkEsc(x.node_name):'')+'</span>'
+        +'<span class="wk-node-tag">'+((x.level===1&&x.node_name)?wkEsc(x.node_name):'')+(x.is_collab?'<span class="wk-collab-tag" title="跨组协同人员">协同</span>':'')+'</span>'
         +'<span></span>'   /* T-267i59：角色列占位——与下级提交行同列对齐 */
         +'<span class="hk-c">'+wkStBadge(x.status)+'</span>'
         +'<span class="hk-c" style="font-size:12px;color:var(--text2)">'+wkEsc(_wkNodeTxt(x))+'</span>'   /* T-267i249-bis：本行当前节点（节点+负责人） */
