@@ -1654,6 +1654,12 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-hrow .hk-c{display:inline-flex;justify-content:center}
 .wk-hrow .wk-badge{white-space:nowrap}
 .wk-subtime{margin-left:6px;font-size:11px;color:var(--text3);font-weight:400}   /* T-267i251：提交时间 */
+.wk-mygroups{display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:8px 12px 10px;border-bottom:1px dashed var(--border);margin-bottom:6px}   /* T-267i261：组员「我的小组」勾选条 */
+.wk-grp-lab{font-size:12px;color:var(--text3)}
+.wk-mg-item{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--text);cursor:pointer}
+.wk-mg-item input{cursor:pointer}
+.wk-mg-nm{font-weight:600}
+.wk-mg-cnt{font-size:11px;color:var(--text3)}
 .wk-collab-tag{margin-left:4px;padding:0 6px;border:1px solid #cdebd6;background:#f0f9f2;color:#1f7a3d;border-radius:8px;font-size:10px;line-height:15px;font-weight:600;vertical-align:1px}   /* T-267i250：跨组协同标记（配色同看板管理 .bc-tag.ok） */
 .wk-normal-tag{margin-left:4px;padding:0 6px;border:1px solid #c9dbf5;background:#eef3fb;color:#2563eb;border-radius:8px;font-size:10px;line-height:15px;font-weight:600;vertical-align:1px}   /* T-267i250-bis：本组成员标记（配色同看板管理 .bc-attr-pill.normal） */
 .wk-hrow .hk-c[style]{white-space:nowrap}   /* T-267i249-bis：当前节点列「节点（负责人）」不换行 */
@@ -19152,7 +19158,8 @@ function clampAllPersonBoxes(root){
 // ==================== 周报集成（T-250） ====================
 // 全屏独立视图，与事项工作台零耦合：WK* 命名空间，不触碰看板/事项任何渲染逻辑。
 var WK={week:'',info:null,tab:'fill',rows:[],extras:'',viewAcc:'',seq:0,asmSel:{},fold:{},role:'',srcFilter:[],pickCat:'',pickSel:[],pickAll:0,   /* T-267i93：数组保序；T-267i94：全局勾选态 */
-        editRid:0,editTitle:'',editStatus:'',baseline:null,pendingBackfill:null};   // T-263：editRid=历史回填的草稿行 id；editStatus=该行状态(draft/rejected)；baseline=未保存脏检查基线；pendingBackfill=历史页回填暂存
+        editRid:0,editTitle:'',editStatus:'',baseline:null,pendingBackfill:null,
+        mygroups:[],mgSel:{}};   /* T-267i261：组员涉及的小组 + 勾选态 */   // T-263：editRid=历史回填的草稿行 id；editStatus=该行状态(draft/rejected)；baseline=未保存脏检查基线；pendingBackfill=历史页回填暂存
 /* T-267i89：工作台输入框字数上限（描述/板块说明/每周进展）——与后端截断口径一致 */
 var WKLEN={desc:8000,colDesc:4000,wp:2000, name:0, colName:0, boardName:0};   /* T-267i102：名称类（默认 0=无限制，配了才提示） */
 /* T-267i91：工作台字数上限改为**读配置**（超管在【字数限制】页可改）。
@@ -19318,7 +19325,7 @@ function wkReload(){
     },{danger:true,okText:'丢弃并切换'});
     return;
   }
-  if(w!==WK.week){WK.rows=[];WK.editRid=0;}
+  if(w!==WK.week){WK.rows=[];WK.editRid=0;WK.mygroups=[];WK.mgSel={};}
   WK.week=w;wkLoadPage();
 }   // 换周清空行集（防跨周串行）
 function _wkSnap(){var ex=document.getElementById('wkExtras');return JSON.stringify(WK.rows)+'|'+(ex?ex.value:'');}   // T-263 脏检查快照（行集+附加说明）
@@ -19383,6 +19390,13 @@ function wkLoadPage(){
     }
     _wkMergeCardNames(info.items);                 // T-250u：链接名称兜底
     body.innerHTML=wkFillHtml(info);   // T-265：删除【我的周报待办】板块
+    /* T-267i261（用户 2026-12-09）：组员页列出「我的小组」（任命组 / 协同组），勾选后按组拉取 */
+    if(info.ctx&&info.ctx.role_key==='member'){
+      api('/api/weekly/my_groups?week='+encodeURIComponent(WK.week)+'&role='+encodeURIComponent(WK.role||'')).then(function(g){
+        WK.mygroups=(g&&g.groups)||[];
+        try{ wkChildrenBrief(WK.info); }catch(e){}
+      }).catch(function(){});
+    }
     /* T-267i46：年份/周数与流程条移入页面顶栏（截图标注位） */
     var ts=document.getElementById('wkTopSel');
     if(ts)ts.innerHTML='<select id="wkYearSel" class="wk-week" onchange="wkYearChange()" title="年份筛选（切换年份，周数选项随年份变化）"></select>'
@@ -20977,15 +20991,28 @@ document.addEventListener('keydown',function(e){
 /* T-250z：拉取组——【拉取事项】(scope=owner，组 p1) 与【追加拉取】(scope=board，组 p2)。
    两者事件与结果相互独立：各只替换本组行，不触碰彼此及集成/本级行；
    页面已有数据时先确认「即将覆盖当前数据」，确认才覆盖，取消不变更；无数据直接填充。 */
+function wkMgSel(nid,on){WK.mgSel[nid]=!!on}
+function _wkMgSelected(){
+  /* 返回勾选的小组 node_id 列表；没有「我的小组」数据时返回空数组（按原逻辑拉全部） */
+  var gs=WK.mygroups||[];
+  if(!gs.length)return [];
+  return gs.filter(function(g){return WK.mgSel[g.node_id]!==false;}).map(function(g){return g.node_id;});
+}
 function wkPull(scope){
   var grp=scope==='board'?'p2':'p1';
   var label=scope==='board'?'追加拉取':'拉取事项';
   var _verb=scope==='board'?'追加':'拉取';   /* T-267i257：提示用动词（用户可读） */
-  api('/api/weekly/pull?week='+encodeURIComponent(WK.week)+'&scope='+scope+'&role='+encodeURIComponent(WK.role||'')).then(function(r){
+  var _gids=_wkMgSelected();
+  if((WK.mygroups||[]).length&&!_gids.length){toast('请先勾选要拉取的小组');return}
+  var _gq=_gids.length?('&groups='+_gids.join(',')):'';
+  api('/api/weekly/pull?week='+encodeURIComponent(WK.week)+'&scope='+scope+'&role='+encodeURIComponent(WK.role||'')+_gq).then(function(r){
+    /* T-267i261（用户 2026-12-09）：勾选的小组当周没有事项 → 明确提示是哪个组 */
+    var _empt=(r.empty_groups||[]);
+    var _emptTip=_empt.length?('【'+_empt.join('、')+'】当周无汇报事项'):'';
     if(!r.rows.length){
       /* T-267i154：拉取口径 = 板块负责人（非板块负责人结果必为空，单独说明原因） */
       /* T-267i214：空结果说明按角色区分（组员/组长拉取范围不同），后端 note 优先 */
-      toast(r.is_column_owner===false&&r.note?r.note:('所选周没有可以'+_verb+'的事项'));
+      toast(_emptTip||(r.is_column_owner===false&&r.note?r.note:('所选周没有可以'+_verb+'的事项')));
       return;
     }
     var doApply=function(){
@@ -21005,12 +21032,13 @@ function wkPull(scope){
         x._grp=grp;fresh.push(x);
       });
       if(!fresh.length){toast('没有新事项可以'+_verb+(skip?('——'+skip+' 项已在当前周报中'):''));return}
+      var _tail=(skip?('，跳过 '+skip+' 项（已在周报中）'):'')+(_emptTip?('；'+_emptTip):'');
       if(grp==='p2'){
         WK.rows=WK.rows.concat(fresh);                     // T-267i39：真·追加——已有 p2 行保留
-        toast('已追加 '+fresh.length+' 条事项'+(skip?('，跳过 '+skip+' 项（已在周报中）'):''));
+        toast('已追加 '+fresh.length+' 条事项'+_tail);
       }else{
         WK.rows=WK.rows.filter(function(x){return x._grp!==grp}).concat(fresh);   // 拉取事项保持覆盖本组语义
-        toast('已'+_verb+' '+fresh.length+' 条事项'+(skip?('，跳过 '+skip+' 项（已在周报中）'):''));
+        toast('已'+_verb+' '+fresh.length+' 条事项'+_tail);
       }
       _wkMergeCardNames(fresh);                      // T-250u：链接名称兜底（含不可见卡）
       wkRefreshRows();_wkAsmScroll();
@@ -21055,7 +21083,19 @@ function wkChildrenBrief(info){
   /* T-267i214（用户 2026-12-08）：**文书角色不出现【我】勾选项**，防止与拉取/集成重复。 */
   var _rk=info.ctx?info.ctx.role_key:'';
   var _isClerk=(_rk==='dept_clerk'||_rk==='center_clerk');
-  var meRow=_isClerk?'':('<div class="wk-child wk-grid">'
+  /* T-267i261：组员「我的小组」勾选条（常规=任命组，协同=跨组协同组；显示当周可拉条数） */
+  var _mgHtml='';
+  if(_rk==='member'&&(WK.mygroups||[]).length){
+    _mgHtml='<div class="wk-mygroups"><span class="wk-grp-lab">我的小组</span>'
+      +WK.mygroups.map(function(g){
+        return '<label class="wk-mg-item"><input type="checkbox" '+(WK.mgSel[g.node_id]===false?'':'checked')
+          +' onchange="wkMgSel('+g.node_id+',this.checked)">'
+          +'<span class="wk-mg-nm">'+wkEsc(g.name)+'</span>'
+          +(g.kind==='collab'?'<span class="wk-collab-tag">协同</span>':'<span class="wk-normal-tag">常规</span>')
+          +'<span class="wk-mg-cnt">'+(g.count||0)+' 条</span></label>';
+      }).join('')+'</div>';
+  }
+  var meRow=_isClerk?'':(_mgHtml+'<div class="wk-child wk-grid">'
     +'<input type="checkbox" style="cursor:pointer" '+(WK.asmSel['__me__']?'checked':'')+' onchange="wkAsmSel(\'__me__\',this.checked)" title="勾选「我」：对自己的板块执行拉取">'
     +'<b class="wk-name'+(_wkSrcHas(myNm)?' on':'')+nc+'" onclick="wkSrcToggleName(\''+wkEsc(myNm)+'\')" title="点击按来源人筛选下方表格行">我</b>'
     +'<span class="wk-grp"></span>'

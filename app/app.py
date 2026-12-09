@@ -13385,6 +13385,40 @@ def _wk_pull_card_rows(username, week, role_key=''):
     return cols, list(out.values())
 
 
+def _wk_member_group_options(username, week):
+    """T-267i261（用户 2026-12-09）：组员**涉及的小组**清单 —— 供组员页勾选后按组拉取。
+
+    来源：① 组员岗位任命所在组；② 跨组协同看板所属组；③ 拉取范围（板块负责人 / 本人负责事项）涉及的组。
+    附当周可拉事项条数（count=0 的小组前端提示「该组当周无汇报事项」）。
+    """
+    out = {}
+    for r in dbq("""SELECT a.node_id AS node_id FROM org_appointments a
+                   JOIN team_members m ON m.id=a.member_id
+                   WHERE m.account=? AND a.role_key='member'""", (username,)):
+        out[int(r['node_id'])] = 'own'
+    for b in dbq("SELECT board_id, collab_accounts FROM boards WHERE IFNULL(collab_accounts,'')<>''"):
+        accs = [x.strip() for x in (b['collab_accounts'] or '').replace('；', ',').replace(';', ',').split(',') if x.strip()]
+        if username in accs:
+            nid = _wk_board_group_node(b['board_id'])
+            if nid:
+                out.setdefault(int(nid), 'collab')
+    cols, rows = _wk_pull_card_rows(username, week, 'member')
+    cnt = {}
+    for r in rows:
+        nid = _wk_row_target_node(r, username, 0)
+        if nid:
+            cnt[nid] = cnt.get(nid, 0) + 1
+            out.setdefault(int(nid), 'own')
+    for c in cols:
+        nid = _wk_board_group_node(c['board_id'], username)
+        if nid:
+            out.setdefault(int(nid), 'own')
+    res = [{'node_id': nid, 'name': _wk_node_name(nid), 'kind': kind, 'count': cnt.get(nid, 0)}
+           for nid, kind in out.items()]
+    res.sort(key=lambda x: (0 if x['kind'] == 'own' else 1, x['name']))
+    return res
+
+
 def _wk_pull_state(username, week, role_key=''):
     """当前用户在当前周是否有可拉取事项 → (pullable, reason)。
 
@@ -14189,8 +14223,18 @@ def weekly_info(week: str = '', role: str = '', username: str = Depends(require_
             'today': _date.today().isoformat()}
 
 
+@app.get('/api/weekly/my_groups')
+def weekly_my_groups(week: str = '', role: str = '', username: str = Depends(require_auth)):
+    """T-267i261：组员页「我的小组」清单（勾选后按组拉取）。"""
+    week = _wk_norm_week(week or _wk_default_week())
+    ctx = _weekly_context(username, role)
+    if not ctx:
+        return {'week': week, 'groups': []}
+    return {'week': week, 'groups': _wk_member_group_options(username, week)}
+
+
 @app.get('/api/weekly/pull')
-def weekly_pull(week: str = '', scope: str = '', role: str = '',
+def weekly_pull(week: str = '', scope: str = '', role: str = '', groups: str = '',
                 username: str = Depends(require_auth)):
     """组员按周拉取**本人负责的板块**下全部事项 ∪ **本人负责的事项** → **快照副本**
     （与 cards 零关联，不回写）。
@@ -14226,7 +14270,7 @@ def weekly_pull(week: str = '', scope: str = '', role: str = '',
         else:
             _note = ('您不是任何板块的负责人（或板块负责人与看板负责人不属于同一小组），'
                      '没有可拉取的事项')
-        return {'week': week, 'rows': [], 'snapshot': True, 'is_column_owner': False,
+        return {'week': week, 'rows': [], 'snapshot': True, 'is_column_owner': False, 'empty_groups': [],
                 'reason': 'leader_no_board' if _rk == 'group_leader' else 'no_column',
                 'note': _note}
     # ② 事项行已由 _wk_pull_card_rows 取回（板块全部事项 + 本人负责的事项）
@@ -14261,6 +14305,20 @@ def weekly_pull(week: str = '', scope: str = '', role: str = '',
                     'src_card': r['card_id'],          # T-250d：来源 id 仅作跳转导航（快照仍零回写）
                     'dest': _dest_map.get(r['board_id'], '') or _dest_fb,   # T-267i228：去向（绑定小组组长）
                     'src_name': nm})                   # T-250t：拉取行来源=本人姓名
+    # T-267i261（用户 2026-12-09）：组员按勾选小组拉取 —— 只保留事项归属在该组的分片；
+    #   勾选但当周无事项的小组 → empty_groups（前端提示「该组当周无汇报事项」）。
+    _empty_groups = []
+    if (groups or '').strip() and _rk == 'member':
+        _gids = {int(x) for x in groups.split(',') if x.strip().isdigit()}
+        if _gids:
+            _kept, _hit = [], set()
+            for _r in out:
+                _nid = _wk_row_target_node(_r, username, int((_ctx or {}).get('node_id') or 0))
+                if _nid in _gids:
+                    _kept.append(_r)
+                    _hit.add(_nid)
+            _empty_groups = [_wk_node_name(g) for g in sorted(_gids - _hit)]
+            out = _kept
     # T-267i104：**追加拉取（scope=board）按已保存的事项 ID 过滤**
     #   合并行会把被合并的多个事项 ID 存在同一行 src_card（';' 分隔）→ 必须拆开比对，
     #   否则同一事项会被再次追加（用户 2026-12-03 需求）。
@@ -14281,8 +14339,8 @@ def weekly_pull(week: str = '', scope: str = '', role: str = '',
             _skipped = _before - len(out)
     out.sort(key=lambda x: (x['category'], x['board'], x['item']))
     return {'week': week, 'rows': out, 'snapshot': True, 'is_column_owner': True,
-            'note': '按您负责的板块拉取板块下全部事项，并并入您负责的事项（含他人板块下的）；'
-                    '快照副本的修改不会同步回事项工作台'}
+            'empty_groups': _empty_groups,
+            'note': '按您负责的板块拉取当周事项'}
 
 
 @app.get('/api/weekly/assemble')
