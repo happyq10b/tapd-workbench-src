@@ -1690,10 +1690,19 @@ def _sync_board_owner(bid: str):
 
 
 def _clear_board_people(bid: str):
-    """解绑小组 → 清空负责人 / 参与人 / 跨组协同，取消未决邀请（历史日志与事项人员不动）。"""
+    """解绑小组 → 清空负责人 / 参与人 / 跨组协同，邀请全部失效（历史日志与事项人员不动）。
+
+    T-267i244-ter（用户 2026-12-09）：解绑后**已通过**的协同也要失效（revoked）——
+    否则重新绑定后，邀请接口会把「历史已通过」当成「已加入协同」直接跳过，人既不在协同名单里、
+    也邀请不进来（表现为「已加入协同却没显示」）。重新绑定后必须重新邀请。
+    """
     dbe("UPDATE boards SET owner='', participants='', collab_accounts='' WHERE board_id=?", (bid,))
-    dbe("""UPDATE board_collab_invites SET status_invitee='cancelled', status_leader='cancelled',
-                  updated_at=? WHERE board_id=? AND (status_invitee='pending' OR status_leader='pending')""",
+    dbe("""UPDATE board_collab_invites SET
+                  status_invitee=CASE WHEN status_invitee='approved' THEN 'revoked' ELSE 'cancelled' END,
+                  status_leader=CASE WHEN status_leader='approved' THEN 'revoked' ELSE 'cancelled' END,
+                  updated_at=?
+            WHERE board_id=?
+              AND (status_invitee IN ('pending','approved') OR status_leader IN ('pending','approved'))""",
         (_wk_now(), bid))
 
 
@@ -10544,10 +10553,6 @@ async def board_collab_invite(board_id: str, req: CollabInviteReq,
                      AND (status_invitee='pending' OR status_leader='pending')""", (bid, acc))
         if dup:
             skipped.append(acc); detail.append({'account': acc, 'name': _nm, 'reason': '已有待审批邀请'}); continue
-        cur = dbq('SELECT id FROM board_collab_invites WHERE board_id=? AND invitee=? AND '
-                  "status_invitee='approved' AND status_leader='approved'", (bid, acc))
-        if cur:
-            skipped.append(acc); detail.append({'account': acc, 'name': _nm, 'reason': '已加入协同'}); continue
         dbe("""INSERT INTO board_collab_invites (board_id, invitee, leader, inviter, status_invitee,
                   status_leader, created_at, updated_at) VALUES (?,?,?,?, 'pending','pending',?,?)""",
             (bid, acc, leader['account'], username, _wk_now(), _wk_now()))

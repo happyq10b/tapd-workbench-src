@@ -1163,11 +1163,22 @@ def init_db(force_import=False):
         invitee        TEXT NOT NULL,                 -- 被邀请人账号
         leader         TEXT NOT NULL DEFAULT '',      -- 被邀请人所在组组长账号（第二审批人）
         inviter        TEXT NOT NULL DEFAULT '',      -- 邀请人账号（看板负责人/部门长）
-        status_invitee TEXT NOT NULL DEFAULT 'pending',  -- pending/approved/rejected/cancelled
+        status_invitee TEXT NOT NULL DEFAULT 'pending',  -- pending/approved/rejected/cancelled/revoked
         status_leader  TEXT NOT NULL DEFAULT 'pending',
         created_at     TEXT NOT NULL DEFAULT '',
         updated_at     TEXT NOT NULL DEFAULT ''
     )''')
+    # T-267i244-ter：修复历史不一致 —— 看板解绑时协同名单已清空，但邀请记录仍停在 approved，
+    #   重新绑定后会被当成「已加入协同」而无法再邀请（表现为「已加入协同却没显示」）→ 统一置 revoked（行保留可追溯）
+    for _iid, _bid, _invitee, _collab in conn.execute(
+            """SELECT i.id, i.board_id, i.invitee, IFNULL(b.collab_accounts,'')
+               FROM board_collab_invites i LEFT JOIN boards b ON b.board_id=i.board_id
+               WHERE i.status_invitee='approved' AND i.status_leader='approved'""").fetchall():
+        _accs = [x.strip() for x in (_collab or '').split(',') if x.strip()]
+        if _invitee not in _accs:
+            conn.execute("""UPDATE board_collab_invites
+                            SET status_invitee='revoked', status_leader='revoked',
+                                updated_at=datetime('now','localtime') WHERE id=?""", (_iid,))
     # ── T-263 历史周报调整：weekly_archive 周归档标记表（幂等）──
     conn.execute('''CREATE TABLE IF NOT EXISTS weekly_archive (
         week        TEXT PRIMARY KEY,                -- 归档周「2026年第48周」
