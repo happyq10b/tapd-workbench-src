@@ -20744,17 +20744,6 @@ function wkAsmClearPull(){
     toast('已移除 '+n+' 条拉取事项（可撤回）');
   },{danger:true,okText:'剔除'});
 }
-/* 剔除集成：从当前表格移除该人员的全部集成行（可撤回） */
-function wkAsmRemove(acc){
-  var ch=(WK.info&&WK.info.children||[]).find(function(c){return c.account===acc});
-  var nm=ch?ch.name:acc;
-  var n=WK.rows.filter(function(x){return x.src_name===nm}).length;
-  if(!n){toast('当前表格中没有「'+nm+'」的集成行');return}
-  wkPushHist();
-  WK.rows=WK.rows.filter(function(x){return x.src_name!==nm});
-  wkRefreshRows();
-  toast('已移除「'+nm+'」的 '+n+' 条事项（可撤回）');
-}
 function wkOpenCard(id){
   if(!id)return;
   if(typeof wkStashEdit==='function')wkStashEdit();   // T-267i8：跳转前暂存编辑会话（返回撰写页自动恢复，不弹确认）
@@ -21122,9 +21111,8 @@ function wkChildrenBrief(info){
     if(!arch&&c.status==='submitted')btns+='<button class="wk-btn p" onclick="wkViewChild(\''+wkEsc(c.account)+'\')" title="查看内容并审核（通过 / 打回）">审核</button>';
     else if(c.status==='submitted'||c.status==='reviewed'||c.status==='archived')btns+='<button class="wx-ghost" onclick="wkViewChild(\''+wkEsc(c.account)+'\')">查看内容</button>';
     if(!arch&&c.status==='reviewed')menu+='<button class="wx-ghost" onclick="wkUnreview(\''+wkEsc(c.account)+'\')" title="反审核打回，对方可重新提交">反审核</button>';   // T-267i11：风格统一(原 dg 红色与行内按钮不一致)
-    if(WK.rows.some(function(x){return x.src_name&&String(x.src_name).split(';').indexOf(c.name)>=0;}))
-      menu+='<button class="wx-ghost" onclick="wkAsmRemove(\''+wkEsc(c.account)+'\')" title="移除该人员的内容（可撤回）">剔除集成</button>';
-    if(menu)btns+=menu;   // T-267i30：全部平铺不再折叠——反审核/剔除集成样式与查看内容一致(wx-ghost)
+    /* T-267i265（用户 2026-12-09）：行内「剔除集成」按钮去掉 —— 已有勾选 + 卡片右上角【剔除】，重复入口 */
+    if(menu)btns+=menu;   // T-267i30：全部平铺不再折叠——反审核样式与查看内容一致(wx-ghost)
     return '<div class="wk-child wk-grid">'
       +'<input type="checkbox" style="cursor:pointer" '+(can?'':'disabled')+' '+(WK.asmSel[c.account]?'checked':'')+' onchange="wkAsmSel(\''+wkEsc(c.account)+'\',this.checked)" title="'+(can?'已审核：勾选后可集成到我的周报':'未审核，不可勾选集成')+'">'
       +'<b class="wk-name'+(_wkSrcHas(c.name)?' on':'')+nc+'" onclick="wkSrcToggleName(\''+wkEsc(c.name)+'\')" title="点击按来源人筛选下方表格行">'+wkEsc(c.name)+'</b>'
