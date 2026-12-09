@@ -19743,7 +19743,9 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
     /* T-267i264（用户 2026-12-09）：这句改到「我的小组」每一行分别显示（无事项的组显示「该组当周无汇报事项」） */
     var _asmTip='';
     h+='<div class="wk-sec" id="wkAsmSec"><div style="display:flex;align-items:center;gap:10px"><h4 style="margin:0">周报集成</h4>'+_asmTip+'<span style="flex:1"></span>'
-      +'<span style="display:flex;gap:8px;flex:none">'+_asmBtns+'</span></div>';
+      +'<span style="display:flex;gap:8px;flex:none">'
+      +'<button class="wk-btn" id="wkSelAllBtn" onclick="wkSelAll()" title="全选 / 取消全选本卡中所有可勾选对象">全选</button>'
+      +_asmBtns+'</span></div>';
     h+='<div id="wkChildrenBrief"></div>';
     h+=wkFlowNote(info);           // T-250z3：上推解锁提示挪到卡片最底部
     h+='</div>';
@@ -19875,7 +19877,11 @@ function wkRowsHtml(){
    类别标题只保留【合并】。 */
 function wkPickBarHtml(){
   if(WK.pickAll){
-    return '<button class="wk-btn" onclick="wkPickCancel()" title="退出勾选状态">取消</button>'
+    /* T-267i275：勾选态补【全选 / 取消全选】（所有类别中已填好的行） */
+    var _all=_wkPickAllOn();
+    return '<button class="wk-btn" onclick="wkPickToggleAll()" title="全选 / 取消全选所有类别中已填好的事项">'
+      +(_all?'取消全选':'全选')+'</button>'
+      +'<button class="wk-btn" onclick="wkPickCancel()" title="退出勾选状态">取消</button>'
       +'<button class="wk-btn d" onclick="wkDelPicked()" title="删除所有类别中已勾选的事项">删除</button>';
   }
   return '<button class="wk-btn" onclick="wkPickEnter()" title="进入勾选状态：所有类别自动展开，可勾选各类别中已填好的事项">勾选</button>';
@@ -19949,6 +19955,27 @@ function _wkPickOrder(r){
 }
 /* T-267i94：进入勾选态——**所有类别自动展开并全部进入勾选态**（勾选组件已收束为编辑头唯一入口）。
    pickAll=1 表示全局勾选态（跨类别勾选）；合并时仍按类别过滤 → 禁止跨类别合并。 */
+/* T-267i275：行勾选态的「全选」——把每个类别里已填好的行全部勾上/取消 */
+function _wkPickableIdx(){
+  var out=[];
+  (WK.rows||[]).forEach(function(r,i){
+    if(String(r.board||'').trim()||String(r.progress||'').trim())out.push(i);
+  });
+  return out;
+}
+function _wkPickAllOn(){
+  var idx=_wkPickableIdx();
+  if(!idx.length)return false;
+  return idx.every(function(i){return _wkPickHas(i);});
+}
+function wkPickToggleAll(){
+  var idx=_wkPickableIdx();
+  if(!idx.length){toast('没有可勾选的事项');return}
+  var on=!_wkPickAllOn();
+  WK.pickSel=on?idx.slice():[];
+  wkRefreshRows();
+  wkPickBarRefresh();
+}
 function wkPickEnter(cat){
   WK.pickCat=cat||'';WK.pickSel=[];   /* T-267i93：数组保序 */
   WK.pickAll=1;                        /* T-267i94：全局勾选态 */
@@ -21171,10 +21198,46 @@ function wkChildrenBrief(info){
       +'<span style="display:flex;gap:8px;flex:none;justify-content:flex-end">'+btns+'</span></div>'
       +'<div id="wkv_'+wkEsc(c.account)+'"></div>';
   }).join(''):'');
+  /* T-267i275：全选按钮文案随勾选状态切换 */
+  var _sb=document.getElementById('wkSelAllBtn');
+  if(_sb){
+    var _on=false;
+    if(_rk==='member'){
+      var _gs=(WK.mygroups||[]).filter(function(g){return (parseInt(g.count||0,10)||0)>0;});
+      _on=_gs.length>0&&_gs.every(function(g){return WK.mgSel[g.node_id]===true;});
+    }else{
+      var _keys=(info.children||[]).filter(function(c){return c.is_chain&&!arch&&(c.status==='reviewed'||c.status==='archived');}).map(function(c){return c.account;});
+      var _clerk=(_rk==='dept_clerk'||_rk==='center_clerk');
+      _on=_keys.length>0&&_keys.every(function(k){return !!WK.asmSel[k];})&&(_clerk||arch||!!WK.asmSel['__me__']);
+    }
+    _sb.textContent=_on?'取消全选':'全选';
+  }
 }
 function _wkSubTime(s){
   /* T-267i252（用户 2026-12-09）：提交时间要带年份 → 原样展示 'YYYY-MM-DD HH:MM' */
   return String(s||'').slice(0,16);
+}
+/* T-267i275（用户 2026-12-09）：周报界面所有勾选类清单加【全选】——
+   组长/文书：勾选「我」+ 所有可集成（已审核）下级；组员：勾选所有当周有事项的小组。 */
+function wkSelAll(){
+  var info=WK.info||{}; var rk=info.ctx?info.ctx.role_key:'';
+  if(rk==='member'){
+    var gs=(WK.mygroups||[]).filter(function(g){return (parseInt(g.count||0,10)||0)>0;});
+    if(!gs.length){toast('没有可勾选的小组');return}
+    var allOn=gs.every(function(g){return WK.mgSel[g.node_id]===true;});
+    gs.forEach(function(g){WK.mgSel[g.node_id]=!allOn;});
+  }else{
+    var arch=!!info.week_archived;
+    var subs=(info.children||[]).filter(function(c){return c.is_chain&&!arch&&(c.status==='reviewed'||c.status==='archived');});
+    var clerk=(rk==='dept_clerk'||rk==='center_clerk');
+    var keys=subs.map(function(c){return c.account;});
+    if(!keys.length&&(arch||clerk)){toast('没有可勾选的对象');return}
+    var allOn2=keys.length>0&&keys.every(function(k){return !!WK.asmSel[k];});
+    if(!clerk&&!arch)allOn2=allOn2&&!!WK.asmSel['__me__'];
+    keys.forEach(function(k){WK.asmSel[k]=!allOn2;});
+    if(!clerk&&!arch)WK.asmSel['__me__']=!allOn2;
+  }
+  wkChildrenBrief(WK.info);
 }
 function wkViewChild(acc){
   var el=document.getElementById('wkv_'+acc);
