@@ -1647,11 +1647,12 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 /* T-267i17：历史列表行栅格对齐——固定列轨（标题/状态/时间/备注/操作），徽标列定宽居中，
    备注与右侧操作按钮之间留距；本人行与下级行各一套列轨 */
 /* T-267i59：两组行统一栅格模板——下级提交与我的提交同列对齐（own 行角色列放占位 span） */
-.wk-child.wk-hrow{display:grid;grid-template-columns:112px 64px 112px 78px 90px 142px minmax(0,1fr) minmax(0,max-content);gap:12px;align-items:center}   /* T-267i233：修正 T-267i227 插入小组标签后整行**列宽错位**（角色/状态/节点/时间依次右移一列 → 中间空档过大）；现按原设计补回：标题112 标签64 角色78(容五字徽标) 状态78 节点90 时间142 备注1fr 操作max */   /* T-267i82：备注/意见列为弹性区（时间列右侧→按钮左侧整块，默认占满，余量全部给备注/驳回意见）；按钮区可收缩并折行 */   /* T-267i18/i67/i70：标题列缩到贴合最长标题，余量归备注列 */
+.wk-child.wk-hrow{display:grid;grid-template-columns:112px 64px 78px 78px 132px 142px minmax(0,1fr) minmax(0,max-content);gap:12px;align-items:center}   /* T-267i233：修正 T-267i227 插入小组标签后整行**列宽错位**（角色/状态/节点/时间依次右移一列 → 中间空档过大）；现按原设计补回：标题112 标签64 角色78(容五字徽标) 状态78 节点90 时间142 备注1fr 操作max */   /* T-267i82：备注/意见列为弹性区（时间列右侧→按钮左侧整块，默认占满，余量全部给备注/驳回意见）；按钮区可收缩并折行 */   /* T-267i18/i67/i70：标题列缩到贴合最长标题，余量归备注列 */
 .wk-child.wk-hrow>.hk-c{margin-left:12px}   /* T-267i70：下级行职位与状态徽标间距同步放宽 */
 .wk-hrow .hk-t{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wk-hrow .hk-c{display:inline-flex;justify-content:center}
-.wk-hrow .wk-badge{white-space:nowrap}   /* T-267i249：角色列显示「角色（姓名）」不换行 */
+.wk-hrow .wk-badge{white-space:nowrap}
+.wk-hrow .hk-c[style]{white-space:nowrap}   /* T-267i249-bis：当前节点列「节点（负责人）」不换行 */
 .wk-hrow .hk-acts{display:flex;gap:8px;justify-content:flex-end}
 .wk-hrow .wk-remark-inline,.wk-hrow .wk-reject-inline{margin-right:14px}
 /* T-267i81/82：操作按钮可换行——按钮增多时先让按钮折行，仍不够则弹性备注区自动收窄 */
@@ -21467,17 +21468,19 @@ function _hkPass(x){
    周报还没提交，链其实停在组长。改为按**本周全部可见周报**取已到达的最高层级，
    下一个层级才是当前节点：组员已审 → 组长；组长已提交 → 部门文书 … */
 function _wkWeekNode(rows){
+  /* T-267i249-bis（用户 2026-12-09）：「当前节点」列要带**节点负责人姓名** ——
+     如 组长（贺凡成）。负责人 = 该行 (role_key,node_id) 的审核边（后端 node_person 下发）。 */
   var LV={member:1,group_leader:2,dept_clerk:3,dept_head:4,center_clerk:5,gm:6};
   var NM=['组员','组长','部门文书','部门长','中心文书','总经理','中心负责人'];
-  var mx=0;
+  var mx=0,maxRow=null;
   (rows||[]).forEach(function(x){
     if(!x||x.status==='draft'||x.status==='rejected'||!x.status)return;   // 草稿/打回不推进
     var L=LV[x.role_key]||0;
-    if(L>mx)mx=L;
+    if(L>mx){mx=L;maxRow=x;}
   });
-  if(!mx)return '撰写中';
-  if(mx>=NM.length-1)return '归档前';
-  return NM[mx];       // NM 为 0 基：mx=1（组员）→ 组长
+  if(!mx)return {label:'撰写中',person:''};
+  if(mx>=NM.length-1)return {label:'归档前',person:''};
+  return {label:NM[mx],person:(maxRow&&maxRow.node_person)||''};   // NM 为 0 基：mx=1（组员）→ 组长
 }
 function wkHistRender(){
   var body=document.getElementById('histBody');if(!body)return;
@@ -21500,7 +21503,8 @@ function wkHistRender(){
     }
     var rejN=_rejSeq(mine),rejN2=_rejSeq(subs);
     /* T-267i226：本周当前节点按**全部可见行**计算（状态/来源筛选不影响链状态） */
-    var wkNode=_wkWeekNode(WK_H.own.concat(WK_H.children).filter(function(x){return x.week===w;}));
+    var _wn=_wkWeekNode(WK_H.own.concat(WK_H.children).filter(function(x){return x.week===w;}));
+    var wkNode=_wn.label+(_wn.person?('（'+_wn.person+'）'):'');
     var fold=!!WK_H.foldWeeks[w];
     inner+='<div class="wk-cat" style="cursor:pointer;display:flex;align-items:center" onclick="wkFoldWeek(\''+w+'\')" title="点击折叠 / 展开该周记录">'
       +'<span class="wk-foldico">'+(fold?'▸':'▾')+'</span>'+wkEsc(_wkShortWeek(w))
@@ -21537,10 +21541,7 @@ function wkHistRender(){
       inner+='<div class="wk-child wk-hrow">'
         +'<b class="hk-t" title="'+wkEsc(t)+'">'+wkEsc(t)+'</b>'
         +'<span class="wk-node-tag">'+((x.level===1&&x.node_name)?wkEsc(x.node_name):'')+'</span>'
-        /* T-267i249（用户 2026-12-09）：角色列体现节点对应的人名 —— 如「组长（贺凡成）」 */
-        +'<span class="hk-c"><span class="wk-badge">'+wkEsc(WK_ROLES[x.role_key]||'')
-          +((x.name||x.username||(ME&&(ME.display_name||ME.username)))?('（'+wkEsc(x.name||x.username||ME.display_name||ME.username)+'）'):'')
-          +'</span></span>'
+        +'<span></span>'   /* T-267i59：角色列占位——与下级提交行同列对齐 */
         +'<span class="hk-c">'+wkStBadge(x.status)+'</span>'
         +'<span class="hk-c" style="font-size:12px;color:var(--text2)">'+wkEsc(wkNode)+'</span>'   /* T-267i67/i226：当前节点（本周链状态） */
         +'<span class="wk-hint">更新：'+wkEsc((x.updated_at||'—').slice(0,16))+'</span>'
