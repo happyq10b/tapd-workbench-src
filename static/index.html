@@ -20985,7 +20985,7 @@ function _wkMgSelected(){
   /* 返回勾选的小组 node_id 列表；没有「我的小组」数据时返回空数组（按原逻辑拉全部） */
   var gs=WK.mygroups||[];
   if(!gs.length)return [];
-  return gs.filter(function(g){return WK.mgSel[g.node_id]!==false;}).map(function(g){return g.node_id;});
+  return gs.filter(function(g){return WK.mgSel[g.node_id]===true;}).map(function(g){return g.node_id;});
 }
 function wkPull(scope){
   var grp=scope==='board'?'p2':'p1';
@@ -21080,7 +21080,7 @@ function wkChildrenBrief(info){
     _mgHtml='<div class="wk-mygroups">'
       +WK.mygroups.map(function(g){
         var _cnt=parseInt(g.count||0,10)||0;
-        return '<label class="wk-mg-row"><input type="checkbox" '+(WK.mgSel[g.node_id]===false?'':'checked')
+        return '<label class="wk-mg-row"><input type="checkbox" '+(WK.mgSel[g.node_id]===true?'checked':'')
           +' onchange="wkMgSel('+g.node_id+',this.checked)">'
           +'<span class="wk-mg-nm">'+wkEsc(g.name)+'</span>'
           +(g.kind==='collab'?'<span class="wk-collab-tag">协同</span>':'<span class="wk-normal-tag">常规</span>')

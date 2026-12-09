@@ -14556,8 +14556,13 @@ def _wk_save_member_split(week, username, ctx, req, request):
             keep.append(rid)
             out_parts.append({'id': rid, 'node_id': nid, 'status': 'draft'})
     # 本次未出现的可编辑分片 → 删除（用户已清空该部分）；锁定分片保留
+    # T-267i266（用户 2026-12-09「预算组的打回不能跟着一起消失」）：
+    #   只清理**本次内容涉及的小组**里的旧草稿/打回行 —— 编辑某个小组的分片时，
+    #   其他小组的打回件不能因为"本次没出现"被删掉。
+    _content_nodes = set(parts.keys())
     for r in exist:
-        if r['status'] in ('draft', 'rejected') and r['id'] not in keep:
+        if (r['status'] in ('draft', 'rejected') and r['id'] not in keep
+                and int(r['node_id'] or 0) in _content_nodes):
             dbe('DELETE FROM weekly_report_items WHERE report_id=?', (r['id'],))
             dbe('DELETE FROM weekly_reports WHERE id=?', (r['id'],))
     audit_log(username, client_ip(request), 'weekly_save', week,
