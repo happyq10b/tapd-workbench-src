@@ -21204,10 +21204,21 @@ function _wkSubmitDo(onlyUnsub){
           return;
         }
         /* T-267i254（用户 2026-12-09）：失败提示只留一句，草稿说明仅在确实生成了草稿时补一个短尾巴 */
-        toast((e.message||'提交失败')+(draftTitle?('（已存草稿「'+_wkShortWeek(draftTitle)+'」）'):''));
+        var _msg=e.message||'提交失败';
+        toast(_msg+(draftTitle?('（已存草稿「'+_wkShortWeek(draftTitle)+'」）'):''));
         WK.baseline=_wkSnap();
         WK.pendingBackfill=null;wkTmpClear();        // T-267i8：内容已存为草稿 → 暂存清除
-        try{ wkReload(); } finally { sgFinish(); }   // T-267i254：重载异常也要释放遮罩，避免「正在保存」卡住
+        /* T-267i255（用户 2026-12-09「为何可以不断重复提交」）：后端判定「已提交」时，
+           前端必须同步进只读态（隐藏保存/提交），否则按钮还在、点一次报一次。
+           组员的 ctx 节点可能没有自己的分片（内容拆到别的组），info.my 为空 → wkReload 也救不回来。 */
+        var _locked=/已提交，不能修改/.test(_msg);
+        try{ wkReload(); } finally {
+          sgFinish();                                // T-267i254：重载异常也要释放遮罩
+          if(_locked){
+            WK.editStatus='submitted';
+            try{ wkBarBtnsRender(WK.info); }catch(_e){}
+          }
+        }
       });
   };
   api('/api/weekly/save?role='+encodeURIComponent(WK.role||''),{method:'POST',body:JSON.stringify({week:WK.week,content:_wkSendRows(),extras:extras,report_id:WK.editRid||0})})
