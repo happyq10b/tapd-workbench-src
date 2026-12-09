@@ -21176,7 +21176,7 @@ function _wkSubmitDo(onlyUnsub){
         if(!onlyUnsub&&/重复提交：/.test(e.message||'')){
           sgFinish();
           wxConfirm('部分小组已提交', e.message,
-            function(){ _wkSubmitDo(true); }, {okText:'仅提交未提交'});
+            function(){ _wkSubmitDo(true); }, {okText:'剔除重复部分提交'});
           return;
         }
         toast((e.message||'提交失败')+'（内容已自动保存为草稿「'+_wkShortWeek(draftTitle||'')+'」，可从周报历史继续编辑）');
