@@ -19372,6 +19372,19 @@ function wkLoadPage(){
     WK.srcFilter=[];
     if(pb&&pb.week&&pb.week!==WK.week){WK.pendingBackfill=null;pb=null;}
     if(pb){WK.rows=pb.rows;WK.editRid=pb.rid;WK.editTitle=pb.title;}
+    /* T-267i258（用户 2026-12-09「为何还能重复提交」）：进入页面时按**本周本岗位的实际状态**初始化只读态。
+       原来只在「历史回填 / 提交成功」时才设 WK.editStatus，刷新或重新进入页面后又变成可编辑 →
+       已提交的周报还能再点提交。已提交/已审核/归档 → 只读（保存/提交不渲染）。 */
+    if(!pb&&info.my){
+      WK.editRid=info.my.id||0;
+      WK.editTitle=info.my.title||'';
+      WK.editStatus=info.my.status||'';
+      /* 只读态（已提交/已审核/归档）把已交内容回显到表格——否则页面一片空白，看不出交了什么 */
+      if(['submitted','reviewed','archived'].indexOf(WK.editStatus)>=0&&!WK.rows.length){
+        WK.rows=(info.items||[]).map(function(it){return _wkItemRow(it);});
+        WK.baseline=_wkSnap();
+      }
+    }
     _wkMergeCardNames(info.items);                 // T-250u：链接名称兜底
     body.innerHTML=wkFillHtml(info);   // T-265：删除【我的周报待办】板块
     /* T-267i46：年份/周数与流程条移入页面顶栏（截图标注位） */
@@ -21212,14 +21225,11 @@ function _wkSubmitDo(onlyUnsub){
         /* T-267i255（用户 2026-12-09「为何可以不断重复提交」）：后端判定「已提交」时，
            前端必须同步进只读态（隐藏保存/提交），否则按钮还在、点一次报一次。
            组员的 ctx 节点可能没有自己的分片（内容拆到别的组），info.my 为空 → wkReload 也救不回来。 */
-        var _locked=/^已提交/.test(_msg);   /* T-267i256：成员路径=「已提交：预算组（…）」，组长路径=「已提交，不能修改（…）」 */
-        try{ wkReload(); } finally {
-          sgFinish();                                // T-267i254：重载异常也要释放遮罩
-          if(_locked){
-            WK.editStatus='submitted';
-            try{ wkBarBtnsRender(WK.info); }catch(_e){}
-          }
-        }
+        var _locked=/^已提交/.test(_msg);   /* T-267i256：成员路径=「已提交：X（…）」，组长路径=「已提交，不能修改（…）」 */
+        /* T-267i258（用户 2026-12-09「怎么还是可以提交」）：必须在 **wkReload 之前** 置只读——
+           保存/提交按钮是在 wkFillHtml 渲染的，wkReload 之后再改状态，DOM 里的按钮不会消失。 */
+        if(_locked){ WK.editStatus='submitted'; }
+        try{ wkReload(); } finally { sgFinish(); }
       });
   };
   api('/api/weekly/save?role='+encodeURIComponent(WK.role||''),{method:'POST',body:JSON.stringify({week:WK.week,content:_wkSendRows(),extras:extras,report_id:WK.editRid||0})})
