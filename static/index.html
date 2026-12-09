@@ -21250,7 +21250,13 @@ function _wkSubmitDo(onlyUnsub){
         }
         /* T-267i254（用户 2026-12-09）：失败提示只留一句，草稿说明仅在确实生成了草稿时补一个短尾巴 */
         var _msg=e.message||'提交失败';
-        toast(_msg+(draftTitle?('（已存草稿「'+_wkShortWeek(draftTitle)+'」）'):''));
+        /* T-267i267（用户 2026-12-09「连提示也没有」）：重复提交必须**弹窗**，不能只用一闪而过的 toast */
+        if(/^已提交/.test(_msg)){
+          wxAlert('不能重复提交', _msg.replace(/^已提交：/, '').replace(/（[^）]*）\s*$/, '').trim()
+            +' 本周已提交，如需修改请让组长打回或反审核后再提交。');
+        }else{
+          toast(_msg+(draftTitle?('（已存草稿「'+_wkShortWeek(draftTitle)+'」）'):''));
+        }
         WK.baseline=_wkSnap();
         WK.pendingBackfill=null;wkTmpClear();        // T-267i8：内容已存为草稿 → 暂存清除
         /* T-267i255（用户 2026-12-09「为何可以不断重复提交」）：后端判定「已提交」时，
