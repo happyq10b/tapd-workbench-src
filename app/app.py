@@ -14824,12 +14824,16 @@ def weekly_history(role: str = '', username: str = Depends(require_auth)):
                                                   title, submitted_at, updated_at
                                            FROM weekly_reports WHERE username=? ORDER BY id DESC''', (username,))]
         if ctx:
-            accs = [c['account'] for c in _wk_children(username, ctx, _wk_default_week())]
+            _kids = _wk_children(username, ctx, _wk_default_week())
+            _kid_map = {c['account']: c for c in _kids}      # T-267i250：保留 is_collab 标记
+            accs = [c['account'] for c in _kids]
             if accs:
                 marks = ','.join('?' * len(accs))
                 children = [dict(r) for r in dbq(f'''SELECT id, week, username, name, level, role_key, node_id, status, extras, title, submitted_at, updated_at
                                                      FROM weekly_reports WHERE username IN ({marks})
                                                      AND status IN ('submitted','reviewed','archived','rejected') ORDER BY id DESC''', accs)]
+                for _r in children:
+                    _r['is_collab'] = bool((_kid_map.get(_r['username']) or {}).get('is_collab'))
     # T-267i227：只保留「审核边=我×当前角色」的分片 —— 拆分后同一成员有多份，
     #   其他组的分片不归我审，不能出现在我的历史列表里（否则会显示可审核但实际 403）
     if ctx and not super_view:
