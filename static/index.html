@@ -4229,14 +4229,17 @@ function goLogin(){
 .bc-empty-edit{display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;color:var(--text2);font-size:13px;gap:10px;padding:50px;text-align:center}
 .bc-opbar{display:flex;flex-direction:row;align-items:center;gap:8px;flex-wrap:nowrap;min-width:0}
 .bc-opbar-btns{display:flex;align-items:center;gap:8px;flex-shrink:0}
-/* T-267i241：绑定情况汇总（替代原「已选 N 个」计数）——常规蓝 / 专项紫 / 闲置琥珀，与列表徽标同色 */
-.bc-bind-stat{display:flex;align-items:center;gap:9px;margin-left:auto;font-size:11.5px;color:var(--text2);white-space:nowrap;min-width:0;overflow:hidden}
-.bc-bind-stat .bs{display:inline-flex;align-items:center;gap:3px}
-.bc-bind-stat .bs i{width:6px;height:6px;border-radius:50%;flex-shrink:0}
-.bc-bind-stat .bs.n i{background:#2563eb}
-.bc-bind-stat .bs.s i{background:#7c3aed}
-.bc-bind-stat .bs.i i{background:#f59e0b}
-.bc-bind-stat b{font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
+/* T-267i242：绑定情况**筛选**（常规 / 专项 / 闲置，可多选）—— 未选中为灰底，选中取对应徽标同色 */
+.bc-bind-filter{display:flex;align-items:center;gap:6px;margin-left:auto;flex-shrink:0}
+.bc-bf{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 9px;border-radius:11px;border:1px solid var(--border);background:var(--bg);color:var(--text2);font-size:11.5px;line-height:1;cursor:pointer;white-space:nowrap;transition:background .12s,border-color .12s,color .12s}
+.bc-bf i{width:6px;height:6px;border-radius:50%;flex-shrink:0}
+.bc-bf.normal i{background:#2563eb}
+.bc-bf.special i{background:#7c3aed}
+.bc-bf.idle i{background:#f59e0b}
+.bc-bf:hover{border-color:#c3cedd;color:var(--text)}
+.bc-bf.on.normal{background:#eef3fb;border-color:#c9dbf5;color:#2563eb;font-weight:600}
+.bc-bf.on.special{background:#f6f0ff;border-color:#dcc8ff;color:#7c3aed;font-weight:600}
+.bc-bf.on.idle{background:#fff7ed;border-color:#fed7aa;color:#b45309;font-weight:600}
 .bc-del-btn{border:1px solid var(--border);background:#fff;color:var(--text2);padding:4px 10px;font-size:12px;border-radius:var(--radius-sm);cursor:pointer;transition:all .15s;white-space:nowrap}
 .bc-del-btn:hover:not(:disabled){border-color:var(--danger);color:var(--danger);background:#fff1f0}
 .bc-del-btn:disabled{opacity:.45;cursor:not-allowed}
@@ -4430,9 +4433,13 @@ function goLogin(){
                 <button class="btn-default" id="bcCopyBtn" style="padding:4px 10px;font-size:12px" onclick="bcCopySelected()" title="整套复制已勾选的看板（连同板块与事项），归属部门等配置沿用各自原值" disabled>复制</button>
                 <button class="bc-del-btn" id="bcDelBtn" onclick="bcDeleteSelected()" title="删除已勾选的看板（连同其下的板块与事项，需两次确认）" disabled>删除所选</button>
               </div>
-              <!-- T-267i241（用户 2026-12-09）：原「已选 N 个」计数改为**绑定情况**汇总
-                   （常规 / 专项 / 闲置，按当前筛选结果统计；点色与列表徽标同色） -->
-              <span class="bc-bind-stat" id="bcBindStat" title="当前筛选结果的绑定情况：常规/专项=已绑定小组；闲置=未绑定小组"></span>
+              <!-- T-267i242（用户 2026-12-09）：绑定情况改为**筛选**（常规 / 专项 / 闲置，可多选，
+                   不选=全部）；原「已选 N 个」计数与上一版计数式汇总均已取消 -->
+              <span class="bc-bind-filter" id="bcBindFilter" title="按绑定情况筛选（可多选；都不选=全部）">
+                <button type="button" class="bc-bf normal" data-bind="常规" onclick="bcToggleBindFilter(this.dataset.bind)"><i></i>常规</button>
+                <button type="button" class="bc-bf special" data-bind="专项" onclick="bcToggleBindFilter(this.dataset.bind)"><i></i>专项</button>
+                <button type="button" class="bc-bf idle" data-bind="闲置" onclick="bcToggleBindFilter(this.dataset.bind)"><i></i>闲置</button>
+              </span>
             </div>
           </div>
           <div class="bc-list" id="bcList"></div>
@@ -17530,7 +17537,7 @@ var BC_SELECTED=null;
 var BC_SEL=new Set();     // 批量选中的**看板**（进入看板管理时默认【不选中】，由用户自行勾选）
 var BC_FORM={board_name:'',dept:'',dept_node_id:0,status:'启用',remark:'',
           owner:'',participants:[],collab_depts:[]};   // owner=负责人（账号）；participants=参与人；collab_depts=T-013d 协作部门（org_nodes.id 数组）
-var BC_FILTER={dept:'',status:'',owner:'',part:''};   // owner: 负责人筛选（存**账号**；'__no_owner__' = 无负责人）；part: 参与人筛选（存账号）
+var BC_FILTER={dept:'',status:'',owner:'',part:'',bind:[]};   // owner: 负责人筛选（存**账号**；'__no_owner__' = 无负责人）；part: 参与人筛选（存账号）；bind: 绑定情况筛选（'常规'/'专项'/'闲置' 多选，空=全部）
 var BC_DEPTS=[];          // 归属部门选项：来自【架构管理】的部门层级（中心 + 部门）
 var BC_DEPTS_LOADED=false;
 // 归属部门下拉：中心级部门（财务中心）视为「全部看板」，对全员展示
@@ -17667,6 +17674,26 @@ function bcTogglePickAll(){
 }
 // 确认对话框（抽出便于测试注入）
 function bcConfirm(msg){ return window.confirm(msg); }
+// T-267i242：看板绑定情况 —— 常规/专项（按绑定小组类型；attr 由后端下发）/ 闲置（未绑定小组）
+function bcBindOf(b){ return !b.attr ? '闲置' : (b.attr==='专项' ? '专项' : '常规'); }
+// 绑定情况筛选：多选（OR）；都不选 = 全部
+function bcToggleBindFilter(v){
+  const arr=BC_FILTER.bind||(BC_FILTER.bind=[]);
+  const i=arr.indexOf(v);
+  if(i>=0)arr.splice(i,1); else arr.push(v);
+  BC_SEL=new Set();          // 与其它筛选一致：可见集合变化 → 清空勾选
+  renderBoardList();
+}
+function bcPaintBindFilter(){
+  const box=document.getElementById('bcBindFilter');
+  if(!box)return;
+  const sel=BC_FILTER.bind||[];
+  Array.prototype.forEach.call(box.querySelectorAll('.bc-bf'),function(el){
+    const on=sel.indexOf(el.getAttribute('data-bind'))>=0;
+    el.classList.toggle('on',on);
+    el.setAttribute('aria-pressed',on?'true':'false');
+  });
+}
 function bcVisibleBoards(){
   return BC_BOARDS.filter(function(b){
     if(BC_FILTER.dept && b.dept!==BC_FILTER.dept)return false;
@@ -17674,6 +17701,8 @@ function bcVisibleBoards(){
       if(BC_FILTER.status==='未配置'){if(b.status)return false;}
       else if(b.status!==BC_FILTER.status)return false;
     }
+    // 绑定情况筛选（T-267i242）
+    if((BC_FILTER.bind||[]).length && (BC_FILTER.bind||[]).indexOf(bcBindOf(b))<0)return false;
     // 负责人筛选（2026-11-03）：BC_FILTER.owner 存账号，b.owner 也是账号 → 直接比对
     if(BC_FILTER.owner){
       if(BC_FILTER.owner===OWNER_NONE){if(b.owner)return false;}
@@ -18041,17 +18070,13 @@ function renderBoardList(){
       const _ps=(b.participants||'').split(',').map(function(x){return x.trim();}).filter(Boolean);
       if(_ps.indexOf(BC_FILTER.part)<0)return false;
     }
+    // 绑定情况筛选（T-267i242）：常规/专项/闲置，多选 OR
+    if((BC_FILTER.bind||[]).length && (BC_FILTER.bind||[]).indexOf(bcBindOf(b))<0)return false;
     return true;
   });
   const cnt=document.getElementById('bcLeftCount'); if(cnt)cnt.textContent=list.length;
-  // T-267i241（用户 2026-12-09）：绑定情况汇总 —— 常规/专项=已绑定小组（按小组类型），闲置=未绑定；
-  // 统计口径 = **当前筛选结果**（与列表同源），筛选变化时随之刷新。
-  const bs={n:0,s:0,i:0};
-  list.forEach(function(b){ if(!b.attr)bs.i++; else if(b.attr==='专项')bs.s++; else bs.n++; });
-  const bsv=document.getElementById('bcBindStat');
-  if(bsv)bsv.innerHTML='<span class="bs n"><i></i>常规 <b>'+bs.n+'</b></span>'
-    +'<span class="bs s"><i></i>专项 <b>'+bs.s+'</b></span>'
-    +'<span class="bs i"><i></i>闲置 <b>'+bs.i+'</b></span>';
+  // T-267i242：绑定情况筛选按钮的选中态（筛选本身在过滤条件里生效）
+  bcPaintBindFilter();
   const box=document.getElementById('bcList');
   if(!list.length){box.innerHTML='<div class="empty">没有匹配的看板。</div>';bcPaintPick();return}
   box.innerHTML=list.map(function(b){
