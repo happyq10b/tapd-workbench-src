@@ -14415,8 +14415,7 @@ def _wk_submit_member_split(week, username, ctx, req, request):
         #   先让用户选择：返回修改，或确认「只提交未提交的小组」。
         _lk = '、'.join(_wk_node_name(n) for n in sorted(locked))
         _pd = '、'.join(_wk_node_name(n) for n in sorted(_pending))
-        raise HTTPException(409, '以下小组的周报已提交，不能重复提交：%s；未提交：%s。'
-                                 '请返回修改，或确认仅提交未提交的小组' % (_lk, _pd))
+        raise HTTPException(409, ('可提交：%s' % _pd) + chr(10) + ('重复提交：%s' % _lk))
     parts = {n: rows for n, rows in parts.items() if n in _pending}
     results = []
     for nid, rows in parts.items():

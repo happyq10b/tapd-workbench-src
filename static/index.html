@@ -21173,10 +21173,10 @@ function _wkSubmitDo(onlyUnsub){
       .catch(function(e){
         /* T-267i248-bis（用户 2026-12-09）：内容里混有已提交小组 → 让用户选择：
            返回修改（取消） 或 仅提交未提交的小组（确定）。 */
-        if(!onlyUnsub&&/不能重复提交/.test(e.message||'')){
+        if(!onlyUnsub&&/重复提交：/.test(e.message||'')){
           sgFinish();
-          wxConfirm('部分小组已提交', e.message+'。点「确定」= 仅提交未提交的小组；点「取消」= 返回修改。',
-            function(){ _wkSubmitDo(true); });
+          wxConfirm('部分小组已提交', e.message,
+            function(){ _wkSubmitDo(true); }, {okText:'仅提交未提交'});
           return;
         }
         toast((e.message||'提交失败')+'（内容已自动保存为草稿「'+_wkShortWeek(draftTitle||'')+'」，可从周报历史继续编辑）');
