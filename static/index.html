@@ -18075,6 +18075,8 @@ function renderBoardList(){
     return true;
   });
   const cnt=document.getElementById('bcLeftCount'); if(cnt)cnt.textContent=list.length;
+  // T-267i243：弹窗高度基准 = **权限范围内全部看板数**（不含筛选条件）→ 筛选不改变弹窗大小
+  const totalScope=BC_BOARDS.filter(function(b){return !onlyMine||b.can_edit||b.can_archive;}).length;
   // T-267i242：绑定情况筛选按钮的选中态（筛选本身在过滤条件里生效）
   bcPaintBindFilter();
   const box=document.getElementById('bcList');
@@ -18129,7 +18131,7 @@ function renderBoardList(){
       +'</div>';
   }).join('');
   bcWireDrag();
-  setBcListScroll(list.length);
+  setBcListScroll(list.length,totalScope);
   bcPaintPick();
 }
 // 拖拽排序（2026-11-09 #101）：个人级看板布局。
@@ -18221,27 +18223,36 @@ async function bcApplyDrag(bid,targetBid){
     await loadBoardConfig();
   }catch(e){toast(e.message)}
 }
-function setBcListScroll(n){  const box=document.getElementById('bcList');
+// T-267i243（用户 2026-12-09）：筛选不得改变弹窗尺寸。
+//   列表高度 = f(**未筛选**的看板总数)：≤7 个按实际行数给固定高，>7 个封顶 7 行；
+//   用 min/max 双向锁定（flex 子项上 height 无效，只有 min-height 能顶住），
+//   筛选后行数变少也保持同一高度 → 弹窗不缩放。
+// BC_ROW_H 缓存实测行高（含 margin）：筛选结果为空时没有行可量，用缓存值保持同一高度。
+var BC_ROW_H=0;
+function setBcListScroll(n,total){  const box=document.getElementById('bcList');
   if(!box)return;
-  // ⚠️ 弹窗隐藏时 offsetHeight=0，量出来的行高是假的 → 算出的 maxHeight 会把列表压扁
+  // ⚠️ 弹窗隐藏时 offsetHeight=0，量出来的行高是假的 → 算出的高度会把列表压扁
   //    （首开尺寸异常的根因之一）。隐藏态直接跳过，等可见时的下一次渲染再适配。
   if(!box.offsetParent)return;
-  if(n<=7){
+  const t=(total==null?n:total);          // 高度基准 = 未筛选总数（含权限过滤）
+  if(t<=0){                               // 一个看板都没有 → 空态，高度随内容
+    box.style.minHeight='';
     box.style.maxHeight='none';
-    // ⚠️ 原为 'hidden' → 看板 ≤7 个时列表超高会被裁掉且**无法滚动**
-    //    （用户反馈「看板管理，滚轮没了」；恰好 7 个时中招）。
-    //    改为 'auto'：内容装得下就不出滚动条，装不下就能滚。
     box.style.overflow='auto';
   }else{
     const first=box.querySelector('.bc-item');
     if(first){
       const style=window.getComputedStyle(first);
       const mb=parseInt(style.marginBottom||0,10);
-      const h=first.offsetHeight+mb;
-      box.style.maxHeight=(h*7+20)+'px'; // 20 = bc-list 上下 padding 10+10
-    }else{
-      box.style.maxHeight='454px';
+      BC_ROW_H=first.offsetHeight+mb;
     }
+    const h=BC_ROW_H||56;
+    const rows=Math.min(t,7);
+    // 视口较矮时按可用高度封顶（约 250px = 弹窗标题 + 左侧标题/筛选区），避免列表把弹窗撑出屏
+    const cap=Math.max(180,Math.round(window.innerHeight*0.9)-250);
+    const hpx=Math.min(h*rows+20,cap)+'px';   // 20 = bc-list 上下 padding 10+10
+    box.style.minHeight=hpx;              // 固定高度（行数不足也留白）→ 筛选前后一致
+    box.style.maxHeight=hpx;
     box.style.overflow='auto';
   }
   // 选中项可能排在列表末尾（新建看板即如此），滚动到可见位置，
