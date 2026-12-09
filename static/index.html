@@ -9248,7 +9248,7 @@ function renderBoard(cards,cols,q,colHits,allCols){
     // 标题点击 = 打开板块浏览界面（T-0183：浏览 → 编辑两级，与事项「详情 → 编辑」一致）；
     // 展开/收起只由左侧三角控制，两者互不干扰
     const titleEditable=canEditColumn(boardId);
-    const titleAttrs=`data-colkey="${esc(colKey)}" data-bid="${esc(boardId)}" data-cname="${esc(k)}" data-year="${esc(year)}" data-nature="${esc(meta?(meta.nature||'日常'):'日常')}" data-category="${esc(meta?(meta.category||'年度重点工作'):'年度重点工作')}" data-created="${esc(meta?(meta.created_at||''):'')}" data-creator="${esc(meta?(meta.creator||''):'')}" data-owner="${esc(meta?(meta.owner||''):'')}" data-parts="${esc(meta?(meta.participants||''):'')}" data-completion="${esc(meta?(meta.completion||'open'):'open')}" data-desc="${esc(meta?(meta.description||''):'')}" data-due="${esc(meta?(meta.due_date||''):'')}"`;
+    const titleAttrs=`data-colkey="${esc(colKey)}" data-bid="${esc(boardId)}" data-cname="${esc(k)}" data-year="${esc(year)}" data-nature="${esc(meta?(meta.nature||'日常'):'日常')}" data-category="${esc(meta?(meta.category||'年度重点工作'):'年度重点工作')}" data-created="${esc(meta?(meta.created_at||''):'')}" data-creator="${esc(meta?(meta.creator||''):'')}" data-owner="${esc(meta?(meta.owner||''):'')}" data-parts="${esc(meta?(meta.participants||''):'')}" data-completion="${esc(meta?(meta.completion||'open'):'open')}" data-desc="${esc(meta?(meta.description||''):'')}" data-begin="${esc(meta?(meta.begin_date||''):'')}" data-due="${esc(meta?(meta.due_date||''):'')}"`;
     // 板块描述 tooltip（2026-11-09 #93）：有描述时悬停标题展示，否则提示可查看详情
     const colDesc=(meta&&(meta.description||'').trim())||'';
     const titleTip=colDesc?('【板块描述】'+colDesc):'点击查看板块详情';
@@ -11668,7 +11668,10 @@ function renderColumnDetail(d){
     +`负责人：<b>${esc(ownerName||'—')}</b>　参与人：<span class="wxc" data-wxc-items="${esc(parts.join(WXC.SEP))}" onclick="toggleMetaNames(this)">${esc(parts.length?parts.join('、'):'—')}</span><br>`
     // #205r（2026-11-18 用户需求3）：末行统一为「创建人、创建时间、开始时间、截止时间、倒计时」；
     // 板块无独立开始时间字段 → 以创建时间作为开始时间（与板块目录「开始」列同口径）
-    +`创建人：<b>${esc(bcMemberName(d.creator)||d.creator||'—')}</b>　创建时间：<b>${esc((d.created||'').slice(0,10)||'—')}</b>　开始时间：<b>${esc((d.created||'').slice(0,10)||'—')}</b>　截止时间：<b>${esc(_due||'—')}</b>　倒计时：${_cdHtml}`;
+    // T-267i246（用户 2026-12-09）：板块已有独立开始时间（board_columns.begin_date，T-267i141 起必填）——
+    //   原实现写死「开始时间 = 创建时间」，导致 12-04 创建、09-30 截止的板块被显示成「开始晚于截止」；
+    //   现改为 begin_date，存量无值才回退创建日期（与板块目录「开始」列同口径）。
+    +`创建人：<b>${esc(bcMemberName(d.creator)||d.creator||'—')}</b>　创建时间：<b>${esc((d.created||'').slice(0,10)||'—')}</b>　开始时间：<b>${esc((d.begin||'').slice(0,10)||(d.created||'').slice(0,10)||'—')}</b>　截止时间：<b>${esc(_due||'—')}</b>　倒计时：${_cdHtml}`;
   metaClampTitles('cd_meta');
   const dd=document.getElementById('cd_desc');
   if((d.desc||'').trim()){dd.style.display='';dd.textContent=d.desc}else{dd.style.display='none'}
