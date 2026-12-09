@@ -1548,9 +1548,10 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-name.wk-nc{cursor:default}
 .wk-name.wk-nc:hover{background:none}
 /* T-267i47：周报集成卡栅格化——复选框/姓名/角色/状态/备注/操作 六列严格对齐不拥挤 */
-.wk-child.wk-grid{display:grid;grid-template-columns:22px 64px 76px 78px 78px minmax(0,1fr) auto;gap:10px;align-items:center}   /* T-267i72：职位/状态列全部定宽——未提交徽标跨行严格对齐，不随徽标字数浮动；T-267i211：姓名后加「小组」列 */
+.wk-child.wk-grid{display:grid;grid-template-columns:22px 64px 76px 78px 128px minmax(0,1fr) auto;gap:10px;align-items:center}   /* T-267i72：职位/状态列全部定宽——未提交徽标跨行严格对齐，不随徽标字数浮动；T-267i211：姓名后加「小组」列 */
 .wk-child.wk-grid>.wk-grp{font-size:11.5px;color:var(--text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .wk-child.wk-grid>.wk-badge{white-space:nowrap}
+.wk-child.wk-grid>.hk-c{white-space:nowrap}   /* T-267i251：状态列容「已提交 12-09 11:50」不折行 */
 .wk-child.wk-grid>.hk-c{margin-left:12px}   /* T-267i70：职位与状态徽标间距放宽（备注列弹性吸收） */
 /* T-267i62：姓名紧贴勾选框（左对齐），与职位徽标之间留宽松间距 */
 .wk-child.wk-grid>.wk-name{justify-self:start;text-align:left}
@@ -1652,6 +1653,7 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-hrow .hk-t{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wk-hrow .hk-c{display:inline-flex;justify-content:center}
 .wk-hrow .wk-badge{white-space:nowrap}
+.wk-subtime{margin-left:6px;font-size:11px;color:var(--text3);font-weight:400}   /* T-267i251：提交时间 */
 .wk-collab-tag{margin-left:4px;padding:0 6px;border:1px solid #cdebd6;background:#f0f9f2;color:#1f7a3d;border-radius:8px;font-size:10px;line-height:15px;font-weight:600;vertical-align:1px}   /* T-267i250：跨组协同标记（配色同看板管理 .bc-tag.ok） */
 .wk-normal-tag{margin-left:4px;padding:0 6px;border:1px solid #c9dbf5;background:#eef3fb;color:#2563eb;border-radius:8px;font-size:10px;line-height:15px;font-weight:600;vertical-align:1px}   /* T-267i250-bis：本组成员标记（配色同看板管理 .bc-attr-pill.normal） */
 .wk-hrow .hk-c[style]{white-space:nowrap}   /* T-267i249-bis：当前节点列「节点（负责人）」不换行 */
@@ -21024,8 +21026,19 @@ function wkChildrenBrief(info){
   var el=document.getElementById('wkChildrenBrief');
   var arch=!!info.week_archived;
   var subs=(info.children||[]).filter(function(c){return c.is_chain;});
-  var rank=function(c){return (c.status===''||c.status==='draft'||c.status==='rejected')?0:1;};   // 未提交/打回在前
-  subs.sort(function(a,b){return rank(a)-rank(b);});
+  /* T-267i251（用户 2026-12-09）：组长页排序 —— ① 常规在前、协同在后；② 已提交在前、未提交在后；
+     ③ 提交时间升序；④ 姓名排序。 */
+  var _isSub=function(c){return !(c.status===''||c.status==='draft'||c.status==='rejected');};
+  subs.sort(function(a,b){
+    if(!!a.is_collab!==!!b.is_collab)return a.is_collab?1:-1;
+    var sa=_isSub(a)?1:0,sb=_isSub(b)?1:0;
+    if(sa!==sb)return sb-sa;
+    if(sa===1){
+      var ta=a.submitted_at||'',tb=b.submitted_at||'';
+      if(ta!==tb)return ta<tb?-1:1;
+    }
+    return String(a.name||'').localeCompare(String(b.name||''),'zh');
+  });
   var myNm=(_wkMyNameList()[0])||'';
   var mySt=info.my?info.my.status:'';
   var nc=WK.rows.length?'':' wk-nc';   // T-267i49：无数据时姓名不可选（视觉+行为）
@@ -21037,7 +21050,8 @@ function wkChildrenBrief(info){
     +'<b class="wk-name'+(_wkSrcHas(myNm)?' on':'')+nc+'" onclick="wkSrcToggleName(\''+wkEsc(myNm)+'\')" title="点击按来源人筛选下方表格行">我</b>'
     +'<span class="wk-grp"></span>'
     +'<span class="wk-badge">'+wkEsc(info.ctx?info.ctx.role_name:'')+'</span>'
-    +'<span class="hk-c">'+wkStBadge(mySt)+'</span>'   /* T-267i60/61：【我】行与其他行同一徽标渲染 */
+    +'<span class="hk-c">'+wkStBadge(mySt)+((info.my&&info.my.submitted_at&&mySt&&mySt!=='draft'&&mySt!=='rejected')
+        ?('<span class="wk-subtime" title="提交时间 '+wkEsc(info.my.submitted_at)+'">'+wkEsc(_wkSubTime(info.my.submitted_at))+'</span>'):'')+'</span>'   /* T-267i60/61：【我】行与其他行同一徽标渲染 */
     /* T-267i182：组员当周负责的板块没有事项 → 备注列显示说明（与下级行同款） */
     +((info.ctx.role_key==='member'&&info.pullable===false)
         ?'<span class="wk-noitem">该成员当周无汇报事项</span>':'<span></span>')
@@ -21061,12 +21075,19 @@ function wkChildrenBrief(info){
       +'<span class="wk-grp" title="所属小组">'+wkEsc(c.node_name||'')+(c.is_collab
           ?'<span class="wk-collab-tag" title="跨组协同人员（其他组组员，分片送到本组审核）">协同</span>'
           :'<span class="wk-normal-tag" title="本组成员">常规</span>')+'</span>'
-      +'<span class="wk-badge">'+wkEsc(c.role_name)+'</span><span class="hk-c">'+wkStBadge(c.status)+'</span>'   /* T-267i73：状态与【我】行同构（hk-c包装）——未提交左边缘跨行严格对齐 */
+      +'<span class="wk-badge">'+wkEsc(c.role_name)+'</span><span class="hk-c">'+wkStBadge(c.status)
+      +((c.submitted_at&&_isSub(c))?('<span class="wk-subtime" title="提交时间 '+wkEsc(c.submitted_at)+'">'+wkEsc(_wkSubTime(c.submitted_at))+'</span>'):'')
+      +'</span>'   /* T-267i73：状态与【我】行同构（hk-c包装）——未提交左边缘跨行严格对齐 */
       +(c.extras?'<span class="wk-remark-inline" onclick="this.classList.toggle(\'open\')" title="点击展开 / 收起备注">'+wkEsc(c.extras)+'</span>'
                 :(c.no_items?'<span class="wk-noitem">该成员当周无汇报事项</span>':'<span></span>'))
       +'<span style="display:flex;gap:8px;flex:none;justify-content:flex-end">'+btns+'</span></div>'
       +'<div id="wkv_'+wkEsc(c.account)+'"></div>';
   }).join(''):'');
+}
+function _wkSubTime(s){
+  /* '2026-12-09 11:50' → '12-09 11:50'（组长页状态后展示，省年份） */
+  s=String(s||'');
+  return s.length>=16?s.slice(5,16):s;
 }
 function wkViewChild(acc){
   var el=document.getElementById('wkv_'+acc);

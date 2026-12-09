@@ -13894,6 +13894,7 @@ def _wk_children(username, ctx, week):
                     'node_id': int(rep['node_id']) if (rep and rep.get('node_id')) else int(cand_nid or 0),
                     'node_name': node_name or '',          # 所属架构节点（看板分组）
                     'status': rep['status'] if rep else '',
+                    'submitted_at': (rep['submitted_at'] or '') if rep else '',   # T-267i251：提交时间（组长页排序/展示）
                     'no_items': bool(no_items),
                     'is_collab': bool(collab),                 # T-267i250：跨组协同人（其他组组员）
                     'extras': (rep['extras'] or '') if rep else ''})
