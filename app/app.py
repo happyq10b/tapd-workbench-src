@@ -14472,7 +14472,7 @@ def _wk_submit_member_split(week, username, ctx, req, request):
     #   必须上级打回（rejected）或反审核后才能修改；存在未提交分片时仍允许提交剩余分片。
     _pending = [n for n in parts if n not in locked]
     if locked and not _pending:
-        raise HTTPException(409, '本周周报已提交，提交后不能修改；如需修改请联系上级打回或反审核')
+        raise HTTPException(409, '已提交，不能修改（需上级打回或反审核）')
     if locked and _pending and not int(getattr(req, 'only_unsubmitted', 0) or 0):
         # T-267i248-bis（用户 2026-12-09）：本次内容里**混有已提交小组** —— 不能静默只提一部分，
         #   先让用户选择：返回修改，或确认「只提交未提交的小组」。
@@ -14592,7 +14592,7 @@ def weekly_submit(req: WeeklySaveReq, username: str = Depends(require_auth), req
     # T-267i248（用户 2026-12-09）：提交后不再允许重复提交覆盖 ——
     #   已提交（待审核）/已审核/已归档一律拒绝；只有被打回（rejected）或反审核后才能再提交。
     if off and off['status'] in ('submitted', 'reviewed', 'archived'):
-        raise HTTPException(409, '本周周报已提交，提交后不能修改；如需修改请联系上级打回或反审核')
+        raise HTTPException(409, '已提交，不能修改（需上级打回或反审核）')
     resub = False
     if req.report_id and off:
         # 草稿内容并入正式件（保留 flows 留痕），删除草稿行

@@ -21203,11 +21203,11 @@ function _wkSubmitDo(onlyUnsub){
             function(){ _wkSubmitDo(true); }, {okText:'剔除重复部分提交'});
           return;
         }
-        toast((e.message||'提交失败')+'（内容已自动保存为草稿「'+_wkShortWeek(draftTitle||'')+'」，可从周报历史继续编辑）');
+        /* T-267i254（用户 2026-12-09）：失败提示只留一句，草稿说明仅在确实生成了草稿时补一个短尾巴 */
+        toast((e.message||'提交失败')+(draftTitle?('（已存草稿「'+_wkShortWeek(draftTitle)+'」）'):''));
         WK.baseline=_wkSnap();
         WK.pendingBackfill=null;wkTmpClear();        // T-267i8：内容已存为草稿 → 暂存清除
-        wkReload();
-        sgFinish();
+        try{ wkReload(); } finally { sgFinish(); }   // T-267i254：重载异常也要释放遮罩，避免「正在保存」卡住
       });
   };
   api('/api/weekly/save?role='+encodeURIComponent(WK.role||''),{method:'POST',body:JSON.stringify({week:WK.week,content:_wkSendRows(),extras:extras,report_id:WK.editRid||0})})
