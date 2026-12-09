@@ -17986,7 +17986,19 @@ function bcCanOpenBoardConfig(){
      can_edit / can_delete / can_assign_owner 与顶部按钮权限位逐个控制，无权限即不渲染。 */
   return !!ME;
 }
-/* T-267i271：只读用户（无任何看板/架构编辑权）——看板管理只列与其相关的看板 */
+/* T-267i272：看板是否与当前用户相关（负责人 / 参与人 / 跨组协同 / 归属节点在本人架构范围内） */
+function bcBoardRelated(b){
+  if(!ME||!b)return false;
+  var me=ME.username||'';
+  var arr=function(v){return String(v||'').split(',').map(function(x){return x.trim();}).filter(Boolean);};
+  if((b.owner||'')===me)return true;
+  if(arr(b.participants).indexOf(me)>=0)return true;
+  if(arr(b.collab_accounts).indexOf(me)>=0)return true;
+  var nid=parseInt(b.dept_node_id||0,10);
+  if(nid&&(ME.arch_scope||[]).indexOf(nid)>=0)return true;   // 部门长/中心负责人：本架构下的看板
+  return false;
+}
+/* T-267i271：只读用户（无任何看板/架构编辑权） */
 function bcIsReadOnlyUser(){
   if(!ME)return true;
   return !(ME.is_admin||(ME.managed_boards||[]).length||(ME.editable_boards||[]).length||
@@ -18220,10 +18232,11 @@ function renderBoardList(){
   /* T-267i270（用户 2026-12-09）：普通用户也能进看板管理 → 列表按**可见范围**展示；
      T-267i271（用户 2026-12-09）：**只读用户只看与自己相关的看板** ——
      仅有「同部门可见」关系（既不是负责人/参与人/协同，也不是板块或事项负责人）的看板不再列出。 */
-  const _roUser=bcIsReadOnlyUser();
-  const _myBoardIds=new Set(((ME&&ME.boards)||[]).map(function(b){return b.board_id;}));
+  /* T-267i272（用户 2026-12-09「scj 为什么能看到 T260owner校验测试板块」）：
+     非管理员一律只列**与自己相关**的看板 —— 负责人 / 参与人 / 跨组协同 / 归属节点在自己的架构范围内；
+     仅「同部门可见」的不再出现（架构负责人靠 arch_scope 命中本部门看板，不受影响）。 */
   const list=BC_BOARDS.filter(function(b){
-    if(_roUser&&!_myBoardIds.has(b.board_id))return false;
+    if(!(ME&&ME.is_admin)&&!bcBoardRelated(b))return false;
     if(BC_FILTER.dept && b.dept!==BC_FILTER.dept)return false;
     if(BC_FILTER.status){
       if(BC_FILTER.status==='未配置'){if(b.status)return false;}
