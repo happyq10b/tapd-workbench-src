@@ -11547,9 +11547,11 @@ async function openColumnEdit(d,fromDetail){
   document.getElementById('c_year').value=d.year||'';
   document.getElementById('c_created').value=(d.created||'').slice(0,10);
   // T-267i141：开始时间回显（存量回退创建日期）
+  // T-267i246-bis（用户 2026-12-09）：板块行的 dataset 字段名是 data-begin（→ d.begin），
+  //   这里原读 d.begin_date（DOMStringMap 里不存在）→ 永远回退创建日期，编辑弹窗把开始时间显示成创建日期。
   {
     const _cb=document.getElementById('c_begin');
-    if(_cb)_cb.value=(d.begin_date||d.created||'').slice(0,10);
+    if(_cb)_cb.value=(d.begin||d.begin_date||d.created||'').slice(0,10);
   }
   // 截止日期回填（T-0188 倒计时）
   document.getElementById('c_due').value=(d.due||'').slice(0,10);
