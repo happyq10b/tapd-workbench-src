@@ -13421,6 +13421,8 @@ def _wk_pull_card_rows(username, week, role_key=''):
                      ('%' + week + '%',)):
             if r['board_id'] in own_bids:
                 continue
+            if _wk_board_idle(r['board_id']):
+                continue                   # T-267i274：闲置看板的事项不进周报
             _owners = {x.strip() for x in
                        (r['owner'] or '').replace('；', ';').replace('，', ',')
                        .replace('、', ',').replace(';', ',').split(',') if x.strip()}
@@ -13748,6 +13750,13 @@ def _wk_leader_board_ids(username: str):
     return out
 
 
+def _wk_board_idle(board_id):
+    """T-267i274（用户 2026-12-09「闲置的看板，不列入周报集成或拉取的范围」）：
+    看板未绑定任何小组 = 闲置 → 其板块/事项不进周报拉取与集成（无处可送审）。
+    """
+    return not _wk_board_group_node(board_id)
+
+
 def _wk_pull_scope_columns(username: str, role_key: str = ''):
     """周报**拉取**范围（按角色区分）—— T-267i214 / T-267i221（用户 2026-12-08）：
 
@@ -13759,11 +13768,12 @@ def _wk_pull_scope_columns(username: str, role_key: str = ''):
     """
     rk = (role_key or '').strip()
     if rk not in ('member', 'group_leader'):
-        return _weekly_owned_columns(username)
+        return [c for c in _weekly_owned_columns(username) if not _wk_board_idle(c['board_id'])]
     owned = _wk_owned_board_ids(username)
     if rk == 'member':
         excl = _wk_member_excluded_boards(username)
-        return [c for c in _weekly_owned_columns(username) if c['board_id'] not in excl]
+        return [c for c in _weekly_owned_columns(username)
+                if c['board_id'] not in excl and not _wk_board_idle(c['board_id'])]
     # T-267i252（用户 2026-12-09）：组长阶段**只拉本组看板**（按绑定小组判定）——
     #   原「本人是看板负责人」口径会把挂到其他小组的看板也拉进来（其他小组的事项应切组员身份提交）。
     owned = _wk_leader_board_ids(username)
@@ -13777,6 +13787,8 @@ def _wk_pull_scope_columns(username: str, role_key: str = ''):
                     FROM board_columns bc JOIN boards b ON b.board_id=bc.board_id"""):
         if c['archived'] or c['board_id'] not in owned:
             continue
+        if _wk_board_idle(c['board_id']):
+            continue                       # 闲置看板不进周报
         out.append(c)
     return out
 
@@ -14429,14 +14441,18 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', username
                                        (rep['id'],))]
         _bn_map = _wk_board_name_map([x.get('src_card') for x in _items])
         for r in _items:
+            # T-267i274（用户 2026-12-09）：**闲置看板（未绑定小组）的事项不进集成** —— 无处送审。
+            _bids_all = set()
+            for _cid in [x.strip() for x in (r['src_card'] or '').split(';') if x.strip()]:
+                _cr = dbq('SELECT board_id FROM cards WHERE card_id=?', (_cid,))
+                if _cr:
+                    _bids_all.add(_cr[0]['board_id'])
+            if _bids_all and all(_wk_board_idle(b) for b in _bids_all):
+                continue
             if _board_scope is not None:
                 # T-267i215：合并行可能带多个事项链接（a;b）→ 逐个反查看板；
                 # 任一链接的看板不在本人负责范围 → 整行不进入（无法归属）。
-                _bids = set()
-                for _cid in [x.strip() for x in (r['src_card'] or '').split(';') if x.strip()]:
-                    _cr = dbq('SELECT board_id FROM cards WHERE card_id=?', (_cid,))
-                    if _cr:
-                        _bids.add(_cr[0]['board_id'])
+                _bids = _bids_all
                 if not _bids or not _bids.issubset(_board_scope):
                     continue          # 看板负责人不是本人（或含他人看板）→ 不进入集成范围
             rows.append({'category': r['category'] or COLUMN_CATEGORY_DEFAULT, 'board': r['board'],
