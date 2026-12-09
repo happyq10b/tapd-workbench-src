@@ -1278,6 +1278,36 @@ def _member_dept_scope(username):
     return scope
 
 
+def _board_touches_user(board_id, username):
+    """T-267i273（用户 2026-12-09「组员身份可见的看板也一并收窄」）：看板是否与本人有**具体关系**。
+
+    关系 = 看板负责人 / 参与人 / 跨组协同 / 板块负责人 / 事项负责人或参与人（账号或姓名命中）。
+    仅「同组」不再自动可见。
+    """
+    nm = ''
+    for r in dbq('SELECT name FROM team_members WHERE account=?', (username,)):
+        nm = r['name'] or ''
+        break
+    names = {x for x in (username, nm) if x}
+    b = dbq('SELECT owner, participants, collab_accounts FROM boards WHERE board_id=?', (board_id,))
+    if not b:
+        return False
+    row = b[0]
+    def _hit(v):
+        return bool(names & {x.strip() for x in (v or '').replace('；', ',').replace(';', ',').split(',') if x.strip()})
+    if (row['owner'] or '').strip() in names:
+        return True
+    if _hit(row['participants']) or _hit(row['collab_accounts']):
+        return True
+    for c in dbq('SELECT owner FROM board_columns WHERE board_id=?', (board_id,)):
+        if _hit(c['owner']):
+            return True
+    for c in dbq('SELECT owner, cc FROM cards WHERE board_id=? AND IFNULL(deleted,0)=0', (board_id,)):
+        if _hit(c['owner']) or _hit(c['cc']):
+            return True
+    return False
+
+
 def _dept_stage_boards(username):
     """第一层过滤（归属部门）：成员可见的看板集合。
 
@@ -1340,7 +1370,17 @@ def _dept_stage_boards(username):
         if node.get('node_type') == 'dept':
             # 2026-11-05：部门成员不再自动继承部门看板（规则见上）
             continue
-        visible |= _node_bound_boards(node, owned, wg_by_id)
+        _bound = _node_bound_boards(node, owned, wg_by_id)
+        # T-267i273（用户 2026-12-09）：**只是组员**（该节点上无组长任命）时，
+        #   组绑定的看板不再整体可见 —— 只保留与本人有具体关系（负责人/参与人/协同/
+        #   板块负责人/事项负责人或参与人）的看板。组长仍按负责范围看全组看板。
+        _roles = {r['role_key'] for r in dbq(
+            '''SELECT a.role_key AS role_key FROM org_appointments a
+               JOIN team_members m ON m.id=a.member_id
+               WHERE m.account=? AND a.node_id=?''', (username, nid))}
+        if _roles and 'group_leader' not in _roles:
+            _bound = {b for b in _bound if _board_touches_user(b, username)}
+        visible |= _bound
     return visible
 
 
