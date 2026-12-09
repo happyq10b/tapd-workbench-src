@@ -14226,7 +14226,7 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', username
 
 @app.get('/api/weekly/link_cards')
 def weekly_link_cards(names: str = '', role: str = '', week: str = '', mine: int = 0,
-                      username: str = Depends(require_auth)):
+                      cat: str = '', username: str = Depends(require_auth)):
     """T-250v：事项链接勾选候选——按来源人锁定范围（owner 与来源姓名有交集的事项）。
     板块树由前端分组。
 
@@ -14246,7 +14246,10 @@ def weekly_link_cards(names: str = '', role: str = '', week: str = '', mine: int
     全部事项（与拉取同源）；前端弹窗的【我负责的板块】开关默认勾选，mine_cols 回传负责板块数
     以便本无负责板块的用户自动关掉该开关。
     实现：boards=None 跳过看板/板块/身份三重可见性过滤（owner 口径与工作台可见无关），
-    仅保留封存板块剔除；组长范围只取本组节点（组无子节点）。"""
+    仅保留封存板块剔除；组长范围只取本组节点（组无子节点）。
+
+    T-267i247（2026-12-09 用户口径）：**类别限制** —— 传 cat 时只返回「板块类别 == cat」的事项
+    （周报行按类别分栏，链接候选不能跨类别串台）；未传则不限制。"""
     wk = (week or '').strip()
     ctx = _weekly_context(username, role)
     people = {username, _account_member_name(username)}
@@ -14285,8 +14288,17 @@ def weekly_link_cards(names: str = '', role: str = '', week: str = '', mine: int
     if ctx:
         _e = _wk_reviewer_edge('member', int(ctx.get('node_id') or 0))
         _dest_fb = ((_e or {}).get('name') or '').strip()
+    # T-267i247：类别限制 —— 板块类别映射（board_columns.category；未登记按默认「年度重点工作」）
+    _cat_want = (cat or '').strip()
+    _cat_map = {}
+    if _cat_want:
+        for _c in dbq('SELECT board_id, column_name, category FROM board_columns'):
+            _cat_map[(_c['board_id'], _c['column_name'])] = (_c['category'] or '年度重点工作')
     out = []
     for r in rows:
+        _category = _cat_map.get((r.get('board_id'), r.get('column_name')), '年度重点工作')
+        if _cat_want and _category != _cat_want:
+            continue                             # 类别不符 → 不进候选
         owners = {x.strip() for x in (r.get('owner') or '').replace('；', ';').replace(',', ';').split(';') if x.strip()}
         if want and not (owners & want):
             continue                             # 来源锁定（T-250v）
@@ -14298,9 +14310,10 @@ def weekly_link_cards(names: str = '', role: str = '', week: str = '', mine: int
             continue                             # T-267i10：负责人超出角色作用域（含负责人为空）→ 不可选
         out.append({'card_id': r['card_id'], 'card_name': r['card_name'],
                     'board_name': r.get('board_name') or '', 'column_name': r.get('column_name') or '',
+                    'category': _category,            # T-267i247：板块类别（前端展示/校验用）
                     'dest': _dest_map.get(r.get('board_id') or '', '') or _dest_fb,   # T-267i228：去向（绑定小组组长）
                     'owner': r.get('owner') or ''})   # T-267i4：补 column_name——选择树按 看板→板块→事项 两级折叠
-    return {'cards': out, 'scoped': bool(want), 'mine_cols': len(own_cols)}
+    return {'cards': out, 'scoped': bool(want), 'mine_cols': len(own_cols), 'cat': _cat_want}
 
 
 @app.get('/api/weekly/card_owners')
