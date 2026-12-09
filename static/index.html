@@ -4801,11 +4801,16 @@ function showNextPopup(){
   POPUP_OPEN=true;
   const isInvite=p.type==='invite';
   const isResult=p.type==='invite_result';
-  const title=isInvite?'跨组协同邀请':(isResult?(p.ok?'协同邀请已通过':'协同邀请被拒绝'):'上级提及');
-  const icon=isInvite?'📩':(isResult?(p.ok?'✅':'⚠️'):'🔔');
+  const isWeekly=p.type==='weekly';
+  const _wkTitle={'weekly_remind':'周报催办','weekly_reject':'周报被打回',
+                  'weekly_unreview':'周报被反审核','card_week_remind':'事项催办'};
+  const title=isInvite?'跨组协同邀请':(isResult?(p.ok?'协同邀请已通过':'协同邀请被拒绝')
+    :(isWeekly?(_wkTitle[p.kind]||'周报通知'):'上级提及'));
+  const icon=isInvite?'📩':(isResult?(p.ok?'✅':'⚠️'):(isWeekly?'⏰':'🔔'));
   let sub='';
   if(isInvite)sub=p.side==='invitee'?'你是被邀请人':'你是该组员的组长';
   else if(isResult)sub=(p.sender_name?('来自 '+p.sender_name+' · '):'')+'看板协同结果';
+  else if(isWeekly)sub=(p.sender_name?('来自 '+p.sender_name):'')+(p.week?(' · '+p.week):'');
   else sub=(p.sender_name?('来自 '+p.sender_name):'')+(p.card_name?(' · 事项「'+p.card_name+'」'):'');
   const mask=document.createElement('div');
   mask.className='pop-mask';mask.id='popMask';
@@ -4826,6 +4831,12 @@ function showNextPopup(){
     mk('稍后处理','',function(){closePopup();});
     mk('拒绝','danger',function(b){popupDecide(p,'reject',b);});
     mk('同意','primary',function(b){popupDecide(p,'approve',b);});
+  }else if(isWeekly){
+    mk('知道了','',function(){closePopup();});
+    mk('去周报','primary',function(){
+      closePopup();
+      try{switchPage('weekly');}catch(e){}
+    });
   }else if(!isResult&&p.card_id){
     mk('知道了','',function(){closePopup();});
     mk('查看事项','primary',function(){
@@ -6191,7 +6202,7 @@ async function init(){
     if(!window._popTimer){
       window._popTimer=setInterval(function(){
         if(!document.hidden)pollMessagePopups();
-      },30000);
+      },5000);   /* T-267i269：5 秒轮询，别人催促/打回能即时弹出来 */
     }
     renderTabs();renderProgress();reload(1);connectWS();setupDraggableModals();
   }catch(e){toast(e.message)}

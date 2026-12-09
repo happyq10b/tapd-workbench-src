@@ -6355,6 +6355,11 @@ def message_popups(username: str = Depends(require_auth)):
             out.append({'type': 'invite_result', 'message_id': d['id'],
                         'ok': ('已双方同意' in (d['content'] or '')),
                         'text': d['content'] or '', 'sender_name': d['sender_name']})
+        elif (d['kind'] or '').startswith('weekly_') or d['kind'] == 'card_week_remind':
+            # T-267i269（用户 2026-12-09）：周报相关交互（催促 / 打回 / 反审核）也要即时弹窗
+            out.append({'type': 'weekly', 'message_id': d['id'], 'kind': d['kind'],
+                        'sender_name': d['sender_name'], 'text': d['content'] or '',
+                        'week': d['card_id'] or ''})
         else:
             out.append({'type': 'mention', 'message_id': d['id'], 'sender_name': d['sender_name'],
                         'text': d['content'] or '', 'card_id': d['card_id'] or '',
@@ -14801,11 +14806,13 @@ def weekly_review(req: WeeklyReviewReq, username: str = Depends(require_auth), r
                    f'{_wk_member_name(username)} 已审核通过您的 {week} 周报')
     elif action == 'reject':
         _wk_notify(req.target, username, 'weekly_reject', week,
-                   f'{_wk_member_name(username)} 驳回了您的 {week} 周报：{req.comment or "请修改后重新提交"}')
+                   f'{_wk_member_name(username)} 驳回了您的 {week} 周报：{req.comment or "请修改后重新提交"}',
+                   popup=True)   # T-267i269：打回要即时弹窗（不能只躺消息中心）
     else:
         _wk_notify(req.target, username, 'weekly_unreview', week,
                    f'{_wk_member_name(username)} 反审核并打回了您的 {week} 周报'
-                   + (f'：{req.comment}' if req.comment else '，请修改后重新提交'))
+                   + (f'：{req.comment}' if req.comment else '，请修改后重新提交'),
+                   popup=True)
     audit_log(username, client_ip(request), 'weekly_review', week,
               f'{action} {req.target} 的周报' + (f'：{req.comment}' if req.comment else ''))
     return {'ok': True, 'status': new_status}
@@ -14849,7 +14856,8 @@ def weekly_remind(req: WeeklyRemindReq, username: str = Depends(require_auth), r
             except ValueError:
                 pass
         _wk_notify(t, username, 'weekly_remind', week,
-                   f'{_wk_member_name(username)} 催促您尽快提交 {week} 周报')
+                   f'{_wk_member_name(username)} 催促您尽快提交 {week} 周报',
+                   popup=True)   # T-267i269（用户 2026-12-09）：催促要即时弹窗
         if r:
             dbe('UPDATE weekly_report_reminds SET count=count+1, last_at=? WHERE week=? AND target=?',
                 (_wk_now(), week, t))
