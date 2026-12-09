@@ -4229,7 +4229,14 @@ function goLogin(){
 .bc-empty-edit{display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;color:var(--text2);font-size:13px;gap:10px;padding:50px;text-align:center}
 .bc-opbar{display:flex;flex-direction:row;align-items:center;gap:8px;flex-wrap:nowrap;min-width:0}
 .bc-opbar-btns{display:flex;align-items:center;gap:8px;flex-shrink:0}
-.bc-opbar-count{font-size:11.5px;color:var(--text2);margin-left:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+/* T-267i241：绑定情况汇总（替代原「已选 N 个」计数）——常规蓝 / 专项紫 / 闲置琥珀，与列表徽标同色 */
+.bc-bind-stat{display:flex;align-items:center;gap:9px;margin-left:auto;font-size:11.5px;color:var(--text2);white-space:nowrap;min-width:0;overflow:hidden}
+.bc-bind-stat .bs{display:inline-flex;align-items:center;gap:3px}
+.bc-bind-stat .bs i{width:6px;height:6px;border-radius:50%;flex-shrink:0}
+.bc-bind-stat .bs.n i{background:#2563eb}
+.bc-bind-stat .bs.s i{background:#7c3aed}
+.bc-bind-stat .bs.i i{background:#f59e0b}
+.bc-bind-stat b{font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
 .bc-del-btn{border:1px solid var(--border);background:#fff;color:var(--text2);padding:4px 10px;font-size:12px;border-radius:var(--radius-sm);cursor:pointer;transition:all .15s;white-space:nowrap}
 .bc-del-btn:hover:not(:disabled){border-color:var(--danger);color:var(--danger);background:#fff1f0}
 .bc-del-btn:disabled{opacity:.45;cursor:not-allowed}
@@ -4423,7 +4430,9 @@ function goLogin(){
                 <button class="btn-default" id="bcCopyBtn" style="padding:4px 10px;font-size:12px" onclick="bcCopySelected()" title="整套复制已勾选的看板（连同板块与事项），归属部门等配置沿用各自原值" disabled>复制</button>
                 <button class="bc-del-btn" id="bcDelBtn" onclick="bcDeleteSelected()" title="删除已勾选的看板（连同其下的板块与事项，需两次确认）" disabled>删除所选</button>
               </div>
-              <span class="bc-opbar-count">已选 <b id="bcPickCount">0</b> 个</span>
+              <!-- T-267i241（用户 2026-12-09）：原「已选 N 个」计数改为**绑定情况**汇总
+                   （常规 / 专项 / 闲置，按当前筛选结果统计；点色与列表徽标同色） -->
+              <span class="bc-bind-stat" id="bcBindStat" title="当前筛选结果的绑定情况：常规/专项=已绑定小组；闲置=未绑定小组"></span>
             </div>
           </div>
           <div class="bc-list" id="bcList"></div>
@@ -17685,15 +17694,14 @@ function bcPaintPick(){
       el.checked=BC_SEL.has(el.getAttribute('data-bid'));
     });
   }
-  const n=document.getElementById('bcPickCount');
-  if(n)n.textContent=BC_SEL.size;
+  // T-267i241：原「已选 N 个」计数已由【绑定情况】汇总替代（勾选个数不再单独展示）
   // 全选按钮文案随状态切换（同一个按钮，不再并排两个按钮）
   const vis=bcVisibleBoards();
   const allOn=vis.length>0&&vis.every(function(b){return BC_SEL.has(b.board_id);});
   const pb=document.getElementById('bcPickAllBtn');
   if(pb)pb.textContent=allOn?'取消全选':'全选';
   // 批量删除按钮：与全选按钮同排，样式统一；未勾选时禁用
-  // 文案不带个数 —— 个数由右侧「已选 N 个」统一显示，避免重复
+  // T-267i241：右侧已改为【绑定情况】汇总（不再展示已选个数），按钮文案同样不带个数
   const db=document.getElementById('bcDelBtn');
   if(db){
     db.textContent='删除所选';
@@ -18036,6 +18044,14 @@ function renderBoardList(){
     return true;
   });
   const cnt=document.getElementById('bcLeftCount'); if(cnt)cnt.textContent=list.length;
+  // T-267i241（用户 2026-12-09）：绑定情况汇总 —— 常规/专项=已绑定小组（按小组类型），闲置=未绑定；
+  // 统计口径 = **当前筛选结果**（与列表同源），筛选变化时随之刷新。
+  const bs={n:0,s:0,i:0};
+  list.forEach(function(b){ if(!b.attr)bs.i++; else if(b.attr==='专项')bs.s++; else bs.n++; });
+  const bsv=document.getElementById('bcBindStat');
+  if(bsv)bsv.innerHTML='<span class="bs n"><i></i>常规 <b>'+bs.n+'</b></span>'
+    +'<span class="bs s"><i></i>专项 <b>'+bs.s+'</b></span>'
+    +'<span class="bs i"><i></i>闲置 <b>'+bs.i+'</b></span>';
   const box=document.getElementById('bcList');
   if(!list.length){box.innerHTML='<div class="empty">没有匹配的看板。</div>';bcPaintPick();return}
   box.innerHTML=list.map(function(b){
