@@ -13192,6 +13192,7 @@ class WeeklySaveReq(BaseModel):
     content: List[dict] = []
     extras: str = ''
     report_id: int = 0            # T-263：定向草稿（从周报历史回填编辑时带上；0=新建草稿/正式件直提）
+    only_unsubmitted: int = 0     # T-267i248-bis：仅提交**未提交小组**的分片（前端二次确认后置 1）
 
 
 class WeeklyRowDeleteReq(BaseModel):
@@ -13775,6 +13776,18 @@ def _wk_official_of(week, username, level, node_id=0):
     return dict(r) if r else None
 
 
+def _wk_official_of_node(week, username, level, node_id):
+    """T-267i248-bis（用户 2026-12-09）：**严格按节点**取正式件 —— 组员跨组拆分专用。
+
+    _wk_official_of 在目标节点没有行时会回退到「本层级任意常规行」，
+    拆分场景下会把 G1 的已提交行误当成 G2 的 → G2 分片被跳过（表现为「提交成功但没提」）。
+    """
+    rows = dbq("SELECT * FROM weekly_reports WHERE week=? AND username=? AND level=? AND node_id=?"
+               " AND status IN ('submitted','reviewed','archived') ORDER BY id DESC",
+               (week, username, level, int(node_id or 0)))
+    return dict(rows[0]) if rows else None
+
+
 def _wk_new_draft(week, username, ctx):
     """T-263：新建一份草稿行，显示名 = 周-草稿N（同人同周按存量草稿数递增）"""
     r = dbq("SELECT COUNT(*) AS n FROM weekly_reports WHERE week=? AND username=? AND status IN ('draft','rejected')",
@@ -13969,10 +13982,16 @@ def _wk_admin_board(week):
     return out
 
 
-def _wk_upsert_report(week, username, ctx, status):
-    """创建/更新**正式件**行（T-263：仅匹配本人该周该层级的正式件，不误抓草稿行）"""
+def _wk_upsert_report(week, username, ctx, status, strict_node=False):
+    """创建/更新**正式件**行（T-263：仅匹配本人该周该层级的正式件，不误抓草稿行）
+
+    T-267i248-bis：strict_node=True 时**严格按节点**匹配（组员跨组拆分）——
+    否则 G2 分片会命中 G1 的正式件并把它的 node_id 改写成 G2（G1 报告被"吞掉"）。
+    """
     nm = _wk_member_name(username)
-    row = _wk_official_of(week, username, ctx['level'], ctx.get('node_id') or 0)
+    _nid = ctx.get('node_id') or 0
+    row = (_wk_official_of_node(week, username, ctx['level'], _nid) if strict_node
+           else _wk_official_of(week, username, ctx['level'], _nid))
     if row:
         dbe('UPDATE weekly_reports SET name=?, level=?, role_key=?, node_id=?, status=?, updated_at=? WHERE id=?',
             (nm, ctx['level'], ctx['role_key'], ctx['node_id'], status, _wk_now(), row['id']))
@@ -14388,12 +14407,20 @@ def _wk_submit_member_split(week, username, ctx, req, request):
               if r['status'] in ('submitted', 'reviewed', 'archived')}
     # T-267i248（用户 2026-12-09）：提交后**不再支持重复提交覆盖** ——
     #   必须上级打回（rejected）或反审核后才能修改；存在未提交分片时仍允许提交剩余分片。
-    if locked and not any(n not in locked for n in parts):
+    _pending = [n for n in parts if n not in locked]
+    if locked and not _pending:
         raise HTTPException(409, '本周周报已提交，提交后不能修改；如需修改请联系上级打回或反审核')
-    parts = {n: rows for n, rows in parts.items() if n not in locked}
+    if locked and _pending and not int(getattr(req, 'only_unsubmitted', 0) or 0):
+        # T-267i248-bis（用户 2026-12-09）：本次内容里**混有已提交小组** —— 不能静默只提一部分，
+        #   先让用户选择：返回修改，或确认「只提交未提交的小组」。
+        _lk = '、'.join(_wk_node_name(n) for n in sorted(locked))
+        _pd = '、'.join(_wk_node_name(n) for n in sorted(_pending))
+        raise HTTPException(409, '以下小组的周报已提交，不能重复提交：%s；未提交：%s。'
+                                 '请返回修改，或确认仅提交未提交的小组' % (_lk, _pd))
+    parts = {n: rows for n, rows in parts.items() if n in _pending}
     results = []
     for nid, rows in parts.items():
-        off = _wk_official_of(week, username, 1, nid)
+        off = _wk_official_of_node(week, username, 1, nid)   # T-267i248-bis：严格按节点，禁止跨组兜底
         if off and off['status'] in ('submitted', 'reviewed', 'archived'):
             continue                      # 已提交分片不可覆盖（上面已对「全部分片已提交」拦截）
         resub = False
@@ -14405,7 +14432,7 @@ def _wk_submit_member_split(week, username, ctx, req, request):
         else:
             _ctx = dict(ctx)
             _ctx['node_id'] = nid
-            rid = _wk_upsert_report(week, username, _ctx, 'submitted')
+            rid = _wk_upsert_report(week, username, _ctx, 'submitted', strict_node=True)
             _wk_replace_items(rid, rows)
             dbe('UPDATE weekly_reports SET extras=?, submitted_at=?, updated_at=? WHERE id=?',
                 (req.extras or '', _wk_now(), _wk_now(), rid))

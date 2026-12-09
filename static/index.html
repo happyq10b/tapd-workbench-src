@@ -21150,12 +21150,12 @@ function wkSubmit(){
     '提交后不能修改；如需修改，必须由上级「打回」或「反审核」后才能重新提交。确定提交吗？',
     function(){ _wkSubmitDo(); });
 }
-function _wkSubmitDo(){
+function _wkSubmitDo(onlyUnsub){
   sgBegin();                                         // T-265e：两段式全程遮罩（保存+提交完成才释放）
   var ex=document.getElementById('wkExtras');
   var extras=ex?ex.value:'';
   var doSubmit=function(rid,draftTitle){
-    api('/api/weekly/submit?role='+encodeURIComponent(WK.role||''),{method:'POST',body:JSON.stringify({week:WK.week,content:_wkSendRows(),extras:extras,report_id:rid})})
+    api('/api/weekly/submit?role='+encodeURIComponent(WK.role||''),{method:'POST',body:JSON.stringify({week:WK.week,content:_wkSendRows(),extras:extras,report_id:rid,only_unsubmitted:(onlyUnsub?1:0)})})
       .then(function(r){
         /* T-267i38：下级未提交不拦截上推——成功提示附未提交名单（仅提醒，可后续集成） */
         var pendNote=(r.pend&&r.pend.length)?('（下级尚未提交：'+r.pend.join('、')+'，可后续集成）'):'';
@@ -21171,6 +21171,14 @@ function _wkSubmitDo(){
         sgFinish();
       })
       .catch(function(e){
+        /* T-267i248-bis（用户 2026-12-09）：内容里混有已提交小组 → 让用户选择：
+           返回修改（取消） 或 仅提交未提交的小组（确定）。 */
+        if(!onlyUnsub&&/不能重复提交/.test(e.message||'')){
+          sgFinish();
+          wxConfirm('部分小组已提交', e.message+'。点「确定」= 仅提交未提交的小组；点「取消」= 返回修改。',
+            function(){ _wkSubmitDo(true); });
+          return;
+        }
         toast((e.message||'提交失败')+'（内容已自动保存为草稿「'+_wkShortWeek(draftTitle||'')+'」，可从周报历史继续编辑）');
         WK.baseline=_wkSnap();
         WK.pendingBackfill=null;wkTmpClear();        // T-267i8：内容已存为草稿 → 暂存清除
@@ -21467,20 +21475,20 @@ function _hkPass(x){
    （reviewed 就再 +1），组员报告被组长审核后直接显示「部门文书」，但组长自己的
    周报还没提交，链其实停在组长。改为按**本周全部可见周报**取已到达的最高层级，
    下一个层级才是当前节点：组员已审 → 组长；组长已提交 → 部门文书 … */
-function _wkWeekNode(rows){
-  /* T-267i249-bis（用户 2026-12-09）：「当前节点」列要带**节点负责人姓名** ——
-     如 组长（贺凡成）。负责人 = 该行 (role_key,node_id) 的审核边（后端 node_person 下发）。 */
+function _wkRowNode(x){
+  /* T-267i249-bis（用户 2026-12-09）：**按行**算当前节点 + 该节点负责人 ——
+     跨组拆分后同一周有多个小组的分片，各自的下一个节点负责人不同（预算组=贺凡成、税务组=周珊珊），
+     不能按整周取一行代表。节点名 = 本行角色的上一环（组员→组长）；负责人 = 后端 node_person。 */
   var LV={member:1,group_leader:2,dept_clerk:3,dept_head:4,center_clerk:5,gm:6};
   var NM=['组员','组长','部门文书','部门长','中心文书','总经理','中心负责人'];
-  var mx=0,maxRow=null;
-  (rows||[]).forEach(function(x){
-    if(!x||x.status==='draft'||x.status==='rejected'||!x.status)return;   // 草稿/打回不推进
-    var L=LV[x.role_key]||0;
-    if(L>mx){mx=L;maxRow=x;}
-  });
-  if(!mx)return {label:'撰写中',person:''};
-  if(mx>=NM.length-1)return {label:'归档前',person:''};
-  return {label:NM[mx],person:(maxRow&&maxRow.node_person)||''};   // NM 为 0 基：mx=1（组员）→ 组长
+  var L=LV[(x&&x.role_key)||'']||0;
+  if(!L)return {label:'撰写中',person:''};
+  if(L>=5)return {label:'归档前',person:''};        // 中心文书=链末（T-267i92 五级链）
+  return {label:NM[L],person:(x.node_person||'')};
+}
+function _wkNodeTxt(x){
+  var n=_wkRowNode(x);
+  return n.label+(n.person?('（'+n.person+'）'):'');
 }
 function wkHistRender(){
   var body=document.getElementById('histBody');if(!body)return;
@@ -21503,8 +21511,7 @@ function wkHistRender(){
     }
     var rejN=_rejSeq(mine),rejN2=_rejSeq(subs);
     /* T-267i226：本周当前节点按**全部可见行**计算（状态/来源筛选不影响链状态） */
-    var _wn=_wkWeekNode(WK_H.own.concat(WK_H.children).filter(function(x){return x.week===w;}));
-    var wkNode=_wn.label+(_wn.person?('（'+_wn.person+'）'):'');
+
     var fold=!!WK_H.foldWeeks[w];
     inner+='<div class="wk-cat" style="cursor:pointer;display:flex;align-items:center" onclick="wkFoldWeek(\''+w+'\')" title="点击折叠 / 展开该周记录">'
       +'<span class="wk-foldico">'+(fold?'▸':'▾')+'</span>'+wkEsc(_wkShortWeek(w))
@@ -21523,7 +21530,7 @@ function wkHistRender(){
         +'<span class="wk-node-tag">'+((x.level===1&&x.node_name)?wkEsc(x.node_name):'')+'</span>'
         +'<span class="hk-c"><span class="wk-badge">'+wkEsc(WK_ROLES[x.role_key]||'')+'</span></span>'
         +'<span class="hk-c">'+wkStBadge(x.status)+'</span>'
-        +'<span class="hk-c" style="font-size:12px;color:var(--text2)">'+wkEsc(wkNode)+'</span>'   /* T-267i67/i226：当前节点（本周链状态） */
+        +'<span class="hk-c" style="font-size:12px;color:var(--text2)">'+wkEsc(_wkNodeTxt(x))+'</span>'   /* T-267i249-bis：本行当前节点（节点+负责人） */
         +'<span class="wk-hint">提交：'+wkEsc((x.submitted_at||'—').slice(0,16))+'</span>'
         +_hkRemarkHtml(x)
         +'<span class="hk-acts">'
@@ -21543,7 +21550,7 @@ function wkHistRender(){
         +'<span class="wk-node-tag">'+((x.level===1&&x.node_name)?wkEsc(x.node_name):'')+'</span>'
         +'<span></span>'   /* T-267i59：角色列占位——与下级提交行同列对齐 */
         +'<span class="hk-c">'+wkStBadge(x.status)+'</span>'
-        +'<span class="hk-c" style="font-size:12px;color:var(--text2)">'+wkEsc(wkNode)+'</span>'   /* T-267i67/i226：当前节点（本周链状态） */
+        +'<span class="hk-c" style="font-size:12px;color:var(--text2)">'+wkEsc(_wkNodeTxt(x))+'</span>'   /* T-267i249-bis：本行当前节点（节点+负责人） */
         +'<span class="wk-hint">更新：'+wkEsc((x.updated_at||'—').slice(0,16))+'</span>'
         +_hkRemarkHtml(x)
         +'<span class="hk-acts">'
