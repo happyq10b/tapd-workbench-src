@@ -14470,10 +14470,15 @@ def _wk_submit_member_split(week, username, ctx, req, request):
               if r['status'] in ('submitted', 'reviewed', 'archived')}
     # T-267i248（用户 2026-12-09）：提交后**不再支持重复提交覆盖** ——
     #   必须上级打回（rejected）或反审核后才能修改；存在未提交分片时仍允许提交剩余分片。
+    # T-267i256（用户 2026-12-09「你的校对应该逐个校对本周已经提交的小组」）：
+    #   重复判定只看**本次内容涉及的小组**（parts 的 key）——别的组已提交不该拦住本组提交。
+    _content_nodes = set(parts.keys())
+    _dup = _content_nodes & locked
     _pending = [n for n in parts if n not in locked]
-    if locked and not _pending:
-        raise HTTPException(409, '已提交，不能修改（需上级打回或反审核）')
-    if locked and _pending and not int(getattr(req, 'only_unsubmitted', 0) or 0):
+    if _dup and not _pending:
+        raise HTTPException(409, '已提交：%s（需上级打回或反审核）'
+                                 % '、'.join(_wk_node_name(n) for n in sorted(_dup)))
+    if _dup and _pending and not int(getattr(req, 'only_unsubmitted', 0) or 0):
         # T-267i248-bis（用户 2026-12-09）：本次内容里**混有已提交小组** —— 不能静默只提一部分，
         #   先让用户选择：返回修改，或确认「只提交未提交的小组」。
         _lk = '、'.join(_wk_node_name(n) for n in sorted(locked))
