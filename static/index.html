@@ -17986,6 +17986,12 @@ function bcCanOpenBoardConfig(){
      can_edit / can_delete / can_assign_owner 与顶部按钮权限位逐个控制，无权限即不渲染。 */
   return !!ME;
 }
+/* T-267i271：只读用户（无任何看板/架构编辑权）——看板管理只列与其相关的看板 */
+function bcIsReadOnlyUser(){
+  if(!ME)return true;
+  return !(ME.is_admin||(ME.managed_boards||[]).length||(ME.editable_boards||[]).length||
+           ME.is_arch_owner||(ME.arch_scope||[]).length);
+}
 async function loadBoardConfig(){
   // #205ad：看板管理带 include_archived=1 —— 封存看板只在这里可见（普通视图 tabs 由 /api/me 自动过滤）
   const res=await api('/api/boards?include_archived=1');
@@ -18211,9 +18217,13 @@ function renderBoardList(){
   // 列表按**后端给的 can_edit** 过滤（2026-11-03）：
   //   管理员 → 全部；看板负责人 → 自己负责的；架构负责人 → 其管辖范围内的。
   // ⚠️ 不再在前端用 managed_boards 推断 —— 那是另一套口径，会与后端漂移。
-  /* T-267i270（用户 2026-12-09）：普通用户也能进看板管理 → 列表按**可见范围**展示（/api/boards 已按权限过滤），
-     不再用 can_edit/can_archive 二次过滤，否则只读用户会看到空列表。 */
+  /* T-267i270（用户 2026-12-09）：普通用户也能进看板管理 → 列表按**可见范围**展示；
+     T-267i271（用户 2026-12-09）：**只读用户只看与自己相关的看板** ——
+     仅有「同部门可见」关系（既不是负责人/参与人/协同，也不是板块或事项负责人）的看板不再列出。 */
+  const _roUser=bcIsReadOnlyUser();
+  const _myBoardIds=new Set(((ME&&ME.boards)||[]).map(function(b){return b.board_id;}));
   const list=BC_BOARDS.filter(function(b){
+    if(_roUser&&!_myBoardIds.has(b.board_id))return false;
     if(BC_FILTER.dept && b.dept!==BC_FILTER.dept)return false;
     if(BC_FILTER.status){
       if(BC_FILTER.status==='未配置'){if(b.status)return false;}
