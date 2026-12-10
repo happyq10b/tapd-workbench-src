@@ -1550,7 +1550,7 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-name.wk-nc{cursor:default}
 .wk-name.wk-nc:hover{background:none}
 /* T-267i47：周报集成卡栅格化——复选框/姓名/角色/状态/备注/操作 六列严格对齐不拥挤 */
-.wk-child.wk-grid{display:grid;grid-template-columns:18px 72px 108px 50px 150px minmax(0,1fr) auto;gap:8px;align-items:center}   /* T-267i290：列宽按内容收紧（勾选18 / 姓名72 / 小组92 / 岗位50 / 状态104 / 说明弹性 / 操作92），gap 统一 8px */
+.wk-child.wk-grid{display:grid;grid-template-columns:18px 84px 108px 56px 150px minmax(0,1fr) auto;gap:12px;align-items:center}   /* T-267i316：列距 8→12px、姓名/岗位略放宽，余量从备注列取 */   /* T-267i290：列宽按内容收紧（勾选18 / 姓名72 / 小组92 / 岗位50 / 状态104 / 说明弹性 / 操作92），gap 统一 8px */
 /* T-267i314：集成行小组列改用 .wk-node-tag 胶囊（与周报历史一致），旧 .wk-grp 规则保留兜底 */
 .wk-child.wk-grid>.wk-node-tag{margin-left:0;width:100%}
 .wk-child.wk-grid>.wk-badge{white-space:nowrap}
