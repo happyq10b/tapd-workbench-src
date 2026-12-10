@@ -5484,6 +5484,11 @@ async function enterSynMode(dname,nid,opts){
     /* T-267i303（用户 2026-12-10）：进入综合看板 → 架构带**跟随增补**为本轮聚合的架构并默认选中；
        之后可点架构取消，未选中的架构不进【全选】范围。 */
     names.forEach(function(n){ARCH_SEL.add(n);DEPT_OPEN[n]=true;});
+    /* T-267i305：中心文书版面会带出下属各部门 → 这些架构也要一并进入可见/已选集合，
+       否则架构带只显示一个节点、全选也覆盖不到它们。 */
+    (sb.boards||[]).forEach(function(b){
+      if(b.dept){ARCH_SEL.add(b.dept);DEPT_OPEN[b.dept]=true;}
+    });
     SYN_MODE={name:names.join(' + '),names:names.slice(),nodeIds:nids,
               nodeId:nids[0],
               boards:sb.boards||[],                  // T-229b：聚合看板清单（含归属架构）

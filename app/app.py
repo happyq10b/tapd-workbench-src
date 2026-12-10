@@ -8714,9 +8714,14 @@ def syn_boards(dept_node_id: int = None, dept_node_ids: str = '',
             use = _clerk_view_scope_boards(nid)
             use = {b for b in use if dbq('SELECT 1 FROM boards WHERE board_id=? AND IFNULL(archived,0)=0', (b,))}
             free_boards |= use
+            # T-267i305（用户 2026-12-10「中心文书的综合看板应该全部架构都有」）：
+            #   每块看板按**它自己归属的架构**打标签（board_config.dept_node_id），
+            #   否则全部挂在中心名下 → 架构带只剩一个节点。
+            _nmap_all = {r['id']: r['name'] for r in dbq('SELECT id, name FROM org_nodes')}
+            _bdept = {r['board_id']: r['dept_node_id'] for r in dbq('SELECT board_id, dept_node_id FROM board_config')}
             for b in use:
                 agg[b] = True
-                agg_dept[b] = node['name']
+                agg_dept[b] = _nmap_all.get(_bdept.get(b) or 0) or node['name']
             continue
         cfg = _syn_cfg_for(username, nid)
         owner = cfg['owner'] or username
