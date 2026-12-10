@@ -1672,6 +1672,8 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-mg-row input:disabled{cursor:not-allowed}
 .wk-collab-tag{margin-left:0;padding:0 5px;border:1px solid #cdebd6;background:#f0f9f2;color:#1f7a3d;border-radius:7px;font-size:9.5px;line-height:14px;font-weight:600;vertical-align:1px}   /* T-267i250：跨组协同标记（配色同看板管理 .bc-tag.ok） */
 .wk-normal-tag{margin-left:0;padding:0 5px;border:1px solid #c9dbf5;background:#eef3fb;color:#2563eb;border-radius:7px;font-size:9.5px;line-height:14px;font-weight:600;vertical-align:1px}   /* T-267i250-bis：本组成员标记（配色同看板管理 .bc-attr-pill.normal） */
+/* T-267i293：警示型弹窗标题（浅红底、红字、左侧色条） */
+.wx-dialog h3.wx-h3-warn{background:#fff1f0;color:#cf1322;border-left:4px solid #ff4d4f;padding:6px 10px;border-radius:6px;margin:-2px 0 10px}
 .wk-special-tag{margin-left:0;padding:0 5px;border:1px solid #dcccf8;background:#f6f1ff;color:#7c3aed;border-radius:7px;font-size:9.5px;line-height:14px;font-weight:600;vertical-align:1px}   /* T-267i282：专项小组标记（浅紫，参考看板管理 .bc-attr-pill.special） */
 .wk-hrow .hk-c[style]{white-space:nowrap}   /* T-267i249-bis：当前节点列「节点（负责人）」不换行 */
 .wk-hrow .hk-acts{display:flex;gap:8px;justify-content:flex-end}
@@ -19523,9 +19525,11 @@ function wxConfirm(title,msg,onOk,opts){
   m.querySelector('[data-act=cancel]').onclick=function(){close();if(opts&&opts.onCancel)opts.onCancel();};   // T-267i8：支持取消回调
   m.querySelector('[data-act=ok]').onclick=function(){close();if(onOk)onOk();};
 }
-function wxAlert(title,msg){
+function wxAlert(title,msg,opts){
+  opts=opts||{};
   var m=document.createElement('div');m.className='wx-dialog-mask';
-  m.innerHTML='<div class="wx-dialog"><h3>'+wkEsc(title||'提示')+'</h3><p>'+wkEsc(msg||'')+'</p>'
+  /* T-267i293（用户 2026-12-10「没有内容换个醒目的底色」）：opts.warn → 标题浅红底红字 */
+  m.innerHTML='<div class="wx-dialog"><h3'+(opts.warn?' class="wx-h3-warn"':'')+'>'+wkEsc(title||'提示')+'</h3><p>'+wkEsc(msg||'')+'</p>'
     +'<div class="wx-dialog-foot"><button class="wk-btn p" data-act="ok">知道了</button></div></div>';
   document.body.appendChild(m);
   var close=function(){m.remove();document.removeEventListener('keydown',onKey);};
@@ -21278,7 +21282,7 @@ function wkChildrenBrief(info){
       +((c.status==='rejected'&&c.rejected_at)?('<span class="wk-subtime" title="打回时间 '+wkEsc(c.rejected_at)+'">'+wkEsc(_wkSubTime(c.rejected_at))+'</span>'):'')   /* T-267i253：打回时间 */
       +'</span>'   /* T-267i73：状态与【我】行同构（hk-c包装）——未提交左边缘跨行严格对齐 */
       +(c.extras?'<span class="wk-remark-inline" onclick="this.classList.toggle(\'open\')" title="点击展开 / 收起备注">'+wkEsc(c.extras)+'</span>'
-                :(c.no_items?'<span class="wk-noitem">该成员当周无汇报事项</span>':'<span></span>'))
+                :(c.no_items?'<span class="wk-noitem">'+(c.role_key==='group_leader'?'该小组当周无汇报事项':'该成员当周无汇报事项')+'</span>':'<span></span>'))
       +'<span style="display:flex;gap:8px;flex:none;justify-content:flex-end">'+btns+'</span></div>'
       +'<div id="wkv_'+wkEsc(c.account)+'"></div>';
   }).join(''):'');
@@ -21407,7 +21411,7 @@ function wkSubmit(){
     return String(r.board||'').trim()||String(r.item||'').trim()||String(r.progress||'').trim();
   });
   if(!_eff.length){
-    wxAlert('没有内容','当前周报没有任何事项，无法提交。请先填写至少一行（主要事项 / 完成情况）后再提交。');
+    wxAlert('没有内容','当前周报没有任何事项，无法提交。请先填写至少一行（主要事项 / 完成情况）后再提交。',{warn:true});
     return;
   }
   var verr=_wkValidateRows();if(verr){wxAlert('必填项未填写',verr);return}
@@ -21426,7 +21430,7 @@ function _wkSubmitDo(onlyUnsub){
     return String(r.board||'').trim()||String(r.item||'').trim()||String(r.progress||'').trim();
   });
   if(!_eff.length){
-    wxAlert('没有内容','当前周报没有任何事项，无法提交。请先填写至少一行（主要事项 / 完成情况）后再提交。');
+    wxAlert('没有内容','当前周报没有任何事项，无法提交。请先填写至少一行（主要事项 / 完成情况）后再提交。',{warn:true});
     return;
   }
   sgBegin();                                         // T-265e：两段式全程遮罩（保存+提交完成才释放）
@@ -21467,7 +21471,7 @@ function _wkSubmitDo(onlyUnsub){
         var _msg=e.message||'提交失败';
         /* T-267i267（用户 2026-12-09「连提示也没有」）：重复提交必须**弹窗**，不能只用一闪而过的 toast */
         if(/至少填写一行|内容/.test(_msg)&&/填写|为空/.test(_msg)){
-          wxAlert('没有内容', _msg);
+          wxAlert('没有内容', _msg, {warn:true});
         }else if(/^已提交/.test(_msg)){
           wxAlert('不能重复提交', _msg.replace(/^已提交：/, '').replace(/（[^）]*）\s*$/, '').trim()
             +' 本周已提交，如需修改请让组长打回或反审核后再提交。');

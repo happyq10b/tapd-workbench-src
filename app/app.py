@@ -14090,12 +14090,24 @@ def _wk_collab_members_on(node_id):
     return out
 
 
+def _wk_nodes_with_items(week):
+    """本周有事项的小组节点集合（用于组长行 no_items 判定）。"""
+    out = set()
+    for r in dbq("SELECT board_id FROM cards WHERE IFNULL(deleted,0)=0 AND IFNULL(parent_id,'')='' "
+                 "AND week_no LIKE ?", ('%' + week + '%',)):
+        nid = _wk_board_group_node(r['board_id'])
+        if nid:
+            out.add(int(nid))
+    return out
+
+
 def _wk_children(username, ctx, week):
     """下一级填报人清单。T-261 角色隔离：仅返回「链上审核人 = 我本人 × 当前所选角色」的直连下级，
     全部 is_chain=1——多角色用户（如 部门文书 兼任 组长）切换视角时各角色下辖人员互不混入：
     部门文书视角只看各组长（及无组长的直报组员），自己兼任组长的小组组员只在组长视角出现。"""
     lv, nid, rk_me = ctx['level'], ctx['node_id'], ctx['role_key']
     out, seen = [], set()
+    _nodes_with_items = _wk_nodes_with_items(week)
     _sp_nodes = _wk_special_node_ids()      # T-267i210：专项小组节点（去重键/取行按节点细分）
 
     def _add(acc, rk, cand_nid, node_name='', collab=False):
@@ -14123,6 +14135,15 @@ def _wk_children(username, ctx, week):
             try:
                 _ok_pull, _why = _wk_pull_state(acc, week, 'member')
                 no_items = not _ok_pull
+            except Exception:
+                no_items = False
+        elif rk == 'group_leader':
+            # T-267i293（用户 2026-12-10）：该小组当周**没有任何看板有事项** → 组长无需汇报，
+            #   列表显示「该小组当周无汇报事项」并隐藏【催促】。
+            try:
+                no_items = int(cand_nid or 0) not in _nodes_with_items
+            except Exception:
+                no_items = False
             except Exception:
                 no_items = False
         if collab:
