@@ -3461,7 +3461,8 @@ def me(username: str = Depends(require_auth)):
     can_create_board = True if not PERM_ENABLED else (
         username == SUPER_ADMIN or is_admin(username) or bool(_arch_head_nodes(dbq, username)))
     # T-211 综合看板能力位：syn_edit_depts = 默认可见（=可编辑）部门；syn_depts = 可见（含追加）
-    _syn_edit = _syn_default_depts(username)
+    # T-267i296：文书对本架构同样具备【综合配置】编辑权（本部门/本中心）
+    _syn_edit = _syn_default_depts(username) | _clerk_nodes(username)
     # T-237（2026-11-26 用户需求2）：综合看板按钮显隐 —— 追加接收部分只按 **active** 方案判定：
     # 接受任一方案 → 显示；退出全部方案 → 自动隐藏。有接收行（含 exited）的架构不再回落
     # 旧归属（syn_config_member）；无接收行的存量归属照旧；默认可见人员恒显示（不受退出影响）。
@@ -3480,7 +3481,10 @@ def me(username: str = Depends(require_auth)):
                       dbq('SELECT dept_node_id FROM syn_config_member WHERE member=?', (username,))}
     except Exception:
         pass
-    syn_depts = sorted(_syn_edit | _sm_active | (_cm_legacy - _sm_any))
+    # T-267i296（用户 2026-12-10「文书没有综合看板和综合配置」）：**文书默认具备综合看板入口** ——
+    #   否则进不了方案选择弹窗，也就打不开【文书版面】。仅给入口（可见），不给编辑权。
+    _clerk_nodes_me = _clerk_nodes(username)
+    syn_depts = sorted(_syn_edit | _sm_active | (_cm_legacy - _sm_any) | _clerk_nodes_me)
     return {'username': username, 'display_name': display_name, 'boards': boards_out, 'role': user_role(username),
             'can_edit': can_edit(username), 'is_admin': is_admin(username),
             'is_super': username == SUPER_ADMIN,   # #111 在线用户管理：前端按此显隐入口
@@ -7929,7 +7933,7 @@ def get_syn_config(dept_node_id: int, username: str = Depends(require_auth)):
     node = _org_node(dept_node_id)
     if not node or node['node_type'] not in ('dept', 'center'):
         raise HTTPException(404, '部门架构不存在')
-    default_depts = _syn_default_depts(username)
+    default_depts = _syn_default_depts(username) | _clerk_nodes(username)   # T-267i296：文书可配置本架构
     extra_depts = _syn_extra_depts(username)
     if dept_node_id not in default_depts and dept_node_id not in extra_depts:
         raise HTTPException(403, '你无权查看该部门的综合看板')
