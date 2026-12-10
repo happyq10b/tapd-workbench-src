@@ -14414,14 +14414,10 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', username
         raise HTTPException(403, '您还没有被分配到部门或小组，不能集成')
     if ctx['level'] < 2:
         raise HTTPException(403, '只有组长及以上可以集成下级周报')
-    # T-267i213（用户 2026-12-08）：**组长集成锚定「看板负责人」** ——
-    #   只集成「本人是看板负责人」的看板下的行；组内他人负责的看板（例如 经营分析工作
-    #   负责人=kpl）不进入该组长的集成范围。部门长/文书及以上按部门子树范围集成，不做该过滤。
+    # T-267i278（用户 2026-12-10「只集成了 szx 的，其他的没集成；一个用户下挂两个看板时要全部集成」）：
+    #   **集成下级周报 = 整份取回**，不再按「本组看板」过滤 —— 下级周报可能跨多个看板/小组，
+    #   组长汇总时应全部拿到；原 T-267i213/i252 的看板范围过滤只适用于**拉取**，不适用于集成。
     _board_scope = None
-    if ctx['role_key'] == 'group_leader':
-        # T-267i252（用户 2026-12-09）：组长**只集成自己小组**的看板事项（按绑定小组判定）；
-        #   其他小组的事项要切换组员身份提交。原口径「本人是看板负责人」会跨组。
-        _board_scope = _wk_leader_board_ids(username)
     children = _wk_children(username, ctx, week)
     chain = [c for c in children if c['is_chain']]
     done = [c for c in chain if c['status'] in ('reviewed', 'archived')]
@@ -14452,13 +14448,7 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', username
             if _bids_all and all(_wk_board_idle(b) for b in _bids_all):
                 _skip_idle += 1
                 continue
-            if _board_scope is not None:
-                # T-267i215：合并行可能带多个事项链接（a;b）→ 逐个反查看板；
-                # 任一链接的看板不在本人负责范围 → 整行不进入（无法归属）。
-                _bids = _bids_all
-                if not _bids or not _bids.issubset(_board_scope):
-                    _skip_scope += 1
-                    continue          # 看板负责人不是本人（或含他人看板）→ 不进入集成范围
+            # T-267i278：不再按看板范围过滤（见上），保留 _skip_scope 计数为 0 兼容前端
             rows.append({'category': r['category'] or COLUMN_CATEGORY_DEFAULT, 'board': r['board'],
                          'item': r['item'], 'progress': r['progress'],
                          'src_card': r['src_card'] or '', 'src_name': r['src_name'] or c['name'],

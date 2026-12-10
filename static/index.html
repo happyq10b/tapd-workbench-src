@@ -20739,8 +20739,8 @@ function wkAssemble(){
       _wkMergeCardNames(r.rows);                     // T-250u：链接名称兜底（含不可见卡）
       _wkAsmClearSel();                              // 清空勾选框
       wkRefreshRows();_wkAsmScroll();
-      toast('已集成 '+r.sources.length+' 人的 '+r.rows.length+' 条事项'+(dup.length?'，重复的已更新':'')
-        +(r.pend.length?('；未提交：'+r.pend.join('、')):''));
+      /* T-267i278：成功提示不再附「未提交」名单（那是全组名单，容易误读成被集成的人） */
+      toast('已集成 '+r.sources.length+' 人的 '+r.rows.length+' 条事项'+(dup.length?'，重复的已更新':''));
     };
     if(dup.length){wxConfirm('覆盖集成确认','以下人员已在表格里：'+dup.join('、')+'。\n继续会用他们最新的周报更新（其他人不受影响）',doApply,{danger:true,okText:'覆盖更新'});return}
     doApply();
