@@ -15461,10 +15461,26 @@ def weekly_history(role: str = '', username: str = Depends(require_auth)):
             # T-267i310（用户 2026-12-10「已经到部门文书了，为什么还在组长」）：
             #   已审核的行要**推进一环** —— 组员件被组长审完后，当前环节就是部门文书。
             _stage = dict(_edge or {})
+            # T-267i315（用户 2026-12-10「还没提交怎么回到部门长」）：
+            #   已审核 ≠ 一定推进 —— 只有**上一环节本人已提交自己的周报**，流程才真正上移；
+            #   否则停在这一环（T-267i226 的口径）。逐级上溯，遇未提交即停。
             if (_r.get('status') == 'reviewed') and _edge:
-                _e2 = _wk_reviewer_edge(_edge.get('role_key') or '', int(_edge.get('node_id') or 0))
-                if _e2:
-                    _stage = _e2
+                _guard = 0
+                while _guard < 4:
+                    _guard += 1
+                    _nrk = _stage.get('role_key') or ''
+                    _nnid = int(_stage.get('node_id') or 0)
+                    if not _nrk or not _nnid:
+                        break
+                    _has = dbq('SELECT 1 FROM weekly_reports WHERE week=? AND role_key=? AND node_id=? '
+                               "AND status IN ('submitted','reviewed','archived') LIMIT 1",
+                               (_r.get('week'), _nrk, _nnid))
+                    if not _has:
+                        break          # 该环节尚未提交 → 流程停在这里
+                    _nx = _wk_reviewer_edge(_nrk, _nnid)
+                    if not _nx:
+                        break
+                    _stage = _nx
             _r['node_stage_role'] = _stage.get('role_key') or ''
             _r['node_stage_name'] = (_stage.get('name') or '').strip()
         except Exception:
