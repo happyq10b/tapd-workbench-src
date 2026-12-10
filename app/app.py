@@ -10540,7 +10540,13 @@ async def set_board_participants(board_id: str, req: AclReq, username: str = Dep
     _g = _board_group_node(bid)
     if _g:
         _members = set(_board_group_members(_g['id']))
-        _kept, _removed_parts = _filter_acl_accounts([x for x in parts.split(',') if x.strip()], _members)
+        # T-267i279（用户 2026-12-10「若为专项，则参与人锁定小组成员」）：
+        #   绑定**专项小组**的看板 → 参与人恒等于该组全部组员（不接受前端传值），
+        #   避免专项看板参与人被逐个删改后与小组脱节。
+        if (_g.get('node_type') or '') == 'special':
+            _kept, _removed_parts = _filter_acl_accounts(sorted(_members), _members)
+        else:
+            _kept, _removed_parts = _filter_acl_accounts([x for x in parts.split(',') if x.strip()], _members)
         parts = ','.join(_kept)
     else:
         _cur = dbq('SELECT participants FROM boards WHERE board_id=?', (bid,))

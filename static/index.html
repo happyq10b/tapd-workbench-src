@@ -18449,7 +18449,7 @@ function bcSelect(bid){
   // 部门约束（2026-11-12）：存量数据不符合归属部门约束的负责人/参与人 → 过滤+提示
   bcFilterAclByDept();
   BC_GROUP_INFO=null;   // T-267i238：绑定小组/组员池/跨组协同（异步加载后重绘）
-  bcLoadGroupInfo(b.board_id,function(){renderEditArea();});
+  bcLoadGroupInfo(b.board_id,function(){bcSyncSpecialParticipants();renderEditArea();});
   renderBoardList();
   renderEditArea();
 }
@@ -18674,6 +18674,16 @@ function bcLoadGroupInfo(bid,cb){
   });
 }
 function bcGroupInfoOf(b){return (BC_GROUP_INFO&&BC_GROUP_INFO.board_id===b.board_id)?BC_GROUP_INFO:null;}
+/* T-267i279：专项看板 → 表单参与人 = 全部组员（与后端「锁定」口径一致，保存时原样提交） */
+function bcSyncSpecialParticipants(){
+  const b=BC_SELECTED; if(!b)return;
+  const gi=bcGroupInfoOf(b); if(!gi)return;
+  const g=gi.bound_group;
+  if(!g||g.node_type!=='special')return;
+  const _ld=(gi.leader&&gi.leader.account)||'';
+  BC_FORM.participants=(gi.members||[]).map(function(m){return m.account;})
+    .filter(function(a){return a&&a!==_ld;});
+}
 function renderAclSection(b){
   const gi=bcGroupInfoOf(b);
   if(!gi)return '<div class="bc-section bc-acl-sec"><div class="bc-acl-head"><span class="lab">看板负责人与参与人</span></div><div class="bc-hint" style="padding:14px">加载中…</div></div>';
@@ -18696,17 +18706,23 @@ function renderAclSection(b){
       +'<span class="bc-bind-pill warn">未绑定小组</span></div>';
 
   /* 参与人卡片 */
-  const partChips=parts.length
-    ? parts.map(function(a){
+  /* T-267i279（用户 2026-12-10）：**专项看板参与人锁定为小组成员** —— 自动取全部组员、不可增删 */
+  /* 负责人（组长）已在「负责人」一栏，参与人不再重复列出（与后端剔除负责人口径一致） */
+  const _leaderAcc=(gi&&gi.leader&&gi.leader.account)||'';
+  const _memberAccs=((gi&&gi.members)||[]).map(function(m){return m.account;})
+    .filter(function(a){return a&&a!==_leaderAcc;});
+  const _partAccs=isSpecial?_memberAccs:parts;
+  const partChips=_partAccs.length
+    ? _partAccs.map(function(a){
         const nm=bcMemberName(a);
-        return '<span class="bc-tag" title="'+esc(nm)+'">'+esc(nm)
-          +(canSetParts?'<i class="x" data-acc="'+esc(a)+'" onclick="bcRemoveParticipant(this.dataset.acc)" title="移除">✕</i>':'')+'</span>';}).join('')
-    : '<span class="bc-acl-empty">'+(g?'尚未添加参与人':'绑定小组后可选择参与人')+'</span>';
+        return '<span class="bc-tag'+(isSpecial?' lock':'')+'" title="'+esc(nm)+(isSpecial?'（专项看板：随小组自动同步）':'')+'">'+esc(nm)
+          +((!isSpecial&&canSetParts)?'<i class="x" data-acc="'+esc(a)+'" onclick="bcRemoveParticipant(this.dataset.acc)" title="移除">✕</i>':'')+'</span>';}).join('')
+    : '<span class="bc-acl-empty">'+(g?(isSpecial?'该小组暂无组员':'尚未添加参与人'):'绑定小组后可选择参与人')+'</span>';
   const partCard='<div class="bc-acl-card">'
     +'<div class="bc-acl-hd"><span class="ttl">参与人</span>'
     +(parts.length?'<span class="cnt">'+parts.length+'</span>':'')
-    +'<span class="sub">本组组员</span><span class="sp"></span>'
-    +(canSetParts?'<button type="button" class="bc-mini primary" onclick="bcPickParticipants(this)" title="从绑定小组的组员中选择（弹窗内可清空）">＋ 选择</button>':'')
+    +'<span class="sub">'+(isSpecial?'专项看板 · 锁定为小组成员':'本组组员')+'</span><span class="sp"></span>'
+    +((canSetParts&&!isSpecial)?'<button type="button" class="bc-mini primary" onclick="bcPickParticipants(this)" title="从绑定小组的组员中选择（弹窗内可清空）">＋ 选择</button>':'')
     +'</div><div class="bc-acl-body">'+partChips+'</div></div>';
 
   /* 跨组协同卡片（专项小组不需要） */
