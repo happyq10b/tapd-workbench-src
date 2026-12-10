@@ -19915,7 +19915,12 @@ function wkFlowNote(info){
    归档周（week_archived）全链路只读，不出按钮 */
 function wkActBtns(info){
   if(info.week_archived)return '';
-  if(typeof wkReadOnly==='function'&&wkReadOnly())return '';   // T-267i179：已提交/已审核只读
+  /* T-267i322（用户 2026-12-10「所有角色已提交后不允许重复提交，但可以保存草稿」）：
+     已提交/已审核 → 【保存】仍可用（另存为新草稿，不动已提交内容），【提交】置灰不可点。 */
+  if(typeof wkReadOnly==='function'&&wkReadOnly()){
+    return '<button class="wk-btn" onclick="wkSave()" title="已提交的记录不会被改动：本次保存会另存为一份新草稿，待上级打回后可继续使用">保存草稿</button>'
+      +'<button class="wk-btn p" disabled style="opacity:.5;cursor:not-allowed" title="已提交，不能重复提交；如需修改请等上级打回或反审核">提交</button>';
+  }
   return '<button class="wk-btn" onclick="wkSave()" title="保存为草稿，之后可继续编辑">保存</button>'
     +'<button class="wk-btn p" onclick="wkSubmit()" title="提交给上级审核；提交后不能修改">提交</button>';
 }
@@ -21615,7 +21620,9 @@ function wkSave(onDone){   /* T-267i111：可选 onDone —— 保存成功后�
   var ex=document.getElementById('wkExtras');
   api('/api/weekly/save?role='+encodeURIComponent(WK.role||''),{method:'POST',body:JSON.stringify({week:WK.week,content:_wkSendRows(),extras:ex?ex.value:'',report_id:WK.editRid||0})})
     .then(function(r){
-      toast('已保存「'+_wkShortWeek(r.title||'')+'」（'+(r.status==='rejected'?'打回':'未提交')+'）');
+      toast(r.spawned_draft
+        ? ('已另存为新草稿「'+_wkShortWeek(r.title||'')+'」（原已提交记录保持不变）')
+        : ('已保存「'+_wkShortWeek(r.title||'')+'」（'+(r.status==='rejected'?'打回':'未提交')+'）'));
       WK.baseline=_wkSnap();                         // T-263：保存成功即刷新脏检查基线（行集保留在内存）
       /* T-267i22：保存后编辑会话延续——记录实际草稿 id/名称，编辑中 badge 显示真实名称 */
       WK.editRid=r.report_id||0;WK.editTitle=r.title||'';WK.editStatus=r.status||'';

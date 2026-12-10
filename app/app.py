@@ -15098,7 +15098,19 @@ def weekly_save(req: WeeklySaveReq, username: str = Depends(require_auth), reque
         if row['week'] != week:
             raise HTTPException(400, '周数不匹配（该草稿属于 %s）' % row['week'])
         if row['status'] not in ('draft', 'rejected'):
-            raise HTTPException(409, '该记录已提交/已归档，仅可查看，不能保存')
+            # T-267i322（用户 2026-12-10「已提交后不允许重复提交，但可以保存草稿」）：
+            #   目标行已提交/已审核 → **不覆盖**该记录，另存为一份新草稿（同周同名规则），
+            #   提交仍由 /api/weekly/submit 拦截（已提交不能重复提交）。
+            eff0 = _wk_validate_content(req.content)
+            _rid_new = _wk_new_draft(week, username, ctx or _weekly_context(username, role))
+            _wk_replace_items(_rid_new, eff0)
+            dbe('UPDATE weekly_reports SET extras=?, updated_at=? WHERE id=?',
+                (req.extras or '', _wk_now(), _rid_new))
+            _t_new = dbq('SELECT title FROM weekly_reports WHERE id=?', (_rid_new,))[0]['title']
+            audit_log(username, client_ip(request), 'weekly_save', week,
+                      f'已提交记录另存为新草稿「{_t_new}」（{len(req.content or [])} 行）')
+            return {'ok': True, 'report_id': _rid_new, 'status': 'draft', 'title': _t_new,
+                    'spawned_draft': True}
         eff = _wk_validate_content(req.content)   # T-265 必填校验
         dbe('UPDATE weekly_reports SET extras=?, updated_at=? WHERE id=?', (req.extras or '', _wk_now(), row['id']))
         _wk_replace_items(row['id'], eff)
