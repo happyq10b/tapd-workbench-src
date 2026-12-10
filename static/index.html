@@ -6482,6 +6482,9 @@ function renderTabs(){
   let bhtml='';
   g.depts.forEach(d=>{
     if(!DEPT_OPEN[d.name])return;
+    /* T-267i306（用户 2026-12-10「综合看板架构对看板的筛选失效了」）：
+       综合模式下架构节点即筛选器 —— 未选中的架构不渲染其看板。 */
+    if(synOn&&!ARCH_SEL.has(d.name))return;
     bhtml+=d.boards.length
       ? d.boards.map(b=>boardTabHtml(b,d.name)).join('')
       : `<span class="tree-empty-tip">「${esc(d.name)}」下暂无看板 — 可在「看板管理」中把看板挂载到该部门</span>`;
@@ -6567,7 +6570,8 @@ function toggleDept(name){
     // 但 curBoards 里残留的看板会继续参与统计与事项列表汇总（「看不见的看板仍在算数」），
     // 必须同步移除；主看板（curBoard）被移除时回落到剩余选中项或置空。
     let _removed=false;
-    (ME.boards||[]).forEach(function(b){
+    const _srcList=(typeof SYN_MODE!=='undefined'&&SYN_MODE&&SYN_MODE.boards)?SYN_MODE.boards:(ME.boards||[]);
+    _srcList.forEach(function(b){
       if((b.dept||UNASSIGNED_KEY)===name&&curBoards.delete(b.board_id))_removed=true;
     });
     if(_removed){
@@ -6578,6 +6582,14 @@ function toggleDept(name){
     ARCH_SEL.add(name);
     ARCH_LAST=name;            // T-225b：多选时综合看板按最后单击的架构进入
     DEPT_OPEN[name]=true;      // 选中即展开该架构的看板 tab（不收其他——多选并存）
+    /* T-267i306：综合模式下重新选回架构 → 其看板一并恢复选中（与进入时全选口径一致） */
+    if(typeof SYN_MODE!=='undefined'&&SYN_MODE&&SYN_MODE.boards){
+      SYN_MODE.boards.forEach(function(b){
+        if((b.dept||UNASSIGNED_KEY)===name&&b.board_id)curBoards.add(b.board_id);
+      });
+      if(!curBoard)curBoard=[...curBoards][0]||'';
+      curYears=new Set([YEAR_DEFAULT]);
+    }
   }
   saveDeptOpen();
   syncArchSelection();
