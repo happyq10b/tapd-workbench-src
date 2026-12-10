@@ -1394,7 +1394,22 @@ def _dept_stage_boards(username):
     owned = _dept_owned_boards()
     wg_by_id = {r['id']: dict(r) for r in dbq('SELECT id, boards FROM workgroups')}
     # 挂靠中心 = 管理层全范围（中心层仍然优先）
-    if any(nmap.get(nid, {}).get('node_type') == 'center' for nid in scope):
+    # ⚠️ T-267i300（用户 2026-12-10「kpl 作为中心文书不该具备这么多看板权限，可见收束到综合看板」）：
+    #   中心节点上的任命**不再一律**放大到全量 —— 只有**负责人级**岗位（中心负责人 / 总经理）
+    #   才是「管理层全范围」；中心文书、部门文书等职能岗位不因挂靠中心而获得看板可见性，
+    #   文书要看全量内容走【文书版面】（综合看板）。
+    _center_mgr = False
+    for nid in scope:
+        if nmap.get(nid, {}).get('node_type') != 'center':
+            continue
+        _rks = {r['role_key'] for r in dbq(
+            '''SELECT a.role_key AS role_key FROM org_appointments a
+               JOIN team_members m ON m.id=a.member_id
+               WHERE m.account=? AND a.node_id=?''', (username, nid))}
+        if _rks & {'center_head', 'gm'}:
+            _center_mgr = True
+            break
+    if _center_mgr:
         return set(all_ids)
     visible = set(public)
     for nid in scope:
@@ -1950,15 +1965,18 @@ def user_allowed(username: str, arch_only: bool = False, include_archived: bool 
         return boards, columns
     # T-267i295（用户 2026-12-10）：【文书版面】授予 —— 与综合看板授予同层，
     #   **并集叠加**（绝不覆盖/收窄原有权限），可见即可评论（评论走同一 user_allowed）。
+    _g_now = _SYN_CTX.get()
+    _in_syn = bool(_g_now and _g_now.get('username') == username)
     try:
-        _cv_nodes = _clerk_view_grant_nodes(username)
+        # 文书本人只有在综合看板请求上下文里才拿到全量（收束到综合看板）
+        _cv_nodes = _clerk_view_grant_nodes(username, include_self=_in_syn)
     except Exception:
         _cv_nodes = set()
     if _cv_nodes:
         _cvb = set()
         for _n in _cv_nodes:
             try:
-                _cvb |= _syn_scope_board_ids(_n)
+                _cvb |= _clerk_view_scope_boards(_n)
             except Exception:
                 pass
         if _cvb:
@@ -8411,19 +8429,38 @@ def _clerk_view_enabled_by(username, nid):
     return bool(row and (row.get('clerk') or '') == username)
 
 
-def _clerk_view_grant_nodes(username):
+def _clerk_view_scope_boards(nid):
+    """【文书版面】的看板范围 = **完整子树**（中心含其下各部门，部门含其下小组）。
+
+    与综合配置的 `_syn_scope_board_ids`（T-244：中心不含部门）不同 —— 文书版面
+    的语义是「全量查看本架构内容」，中心文书要看得到下属部门的东西。
+    """
+    node = _org_node(int(nid))
+    if not node:
+        return set()
+    out = set(_syn_scope_board_ids(int(nid)))
+    if node.get('node_type') == 'center':
+        for d in dbq("SELECT id FROM org_nodes WHERE parent_id=? AND node_type='dept' AND IFNULL(deleted,0)=0",
+                     (int(nid),)):
+            out |= set(_syn_scope_board_ids(int(d['id'])))
+    return out
+
+
+def _clerk_view_grant_nodes(username, include_self=False):
     """当前用户因【文书版面】获得的**额外可见架构**：
 
     · 部门文书启用 → 该部门长（dept_head@该部门）获得该部门全量可见；
     · 中心文书启用 → 总经理（gm）获得该中心全量可见；
-    · 启用人文书本人同样获得该架构全量可见（否则自己看不到要写的内容）。
+    · 启用人文书本人 → **仅在综合看板（文书版面）内生效**（include_self=True），
+      普通工作台不放大 —— 用户 2026-12-10：「文书对看板的可见应收束到综合看板」。
     返回节点 id 集合；**只增不减**（调用方做并集）。
     """
     out = set()
     for r in dbq('SELECT dept_node_id, clerk, role_key FROM syn_clerk_view'):
         nid = int(r['dept_node_id'])
         if (r['clerk'] or '') == username:
-            out.add(nid)
+            if include_self:
+                out.add(nid)
             continue
         if r['role_key'] == 'dept_clerk':
             if _wk_appt_on(nid, 'dept_head') and _wk_appt_on(nid, 'dept_head')['account'] == username:
@@ -8674,7 +8711,7 @@ def syn_boards(dept_node_id: int = None, dept_node_ids: str = '',
             raise HTTPException(403, '你无权查看「%s」的综合看板' % node['name'])
         names.append(node['name'])
         if _cv_mine:
-            use = _syn_scope_board_ids(nid) | {nid}
+            use = _clerk_view_scope_boards(nid)
             use = {b for b in use if dbq('SELECT 1 FROM boards WHERE board_id=? AND IFNULL(archived,0)=0', (b,))}
             free_boards |= use
             for b in use:
