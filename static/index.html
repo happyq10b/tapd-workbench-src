@@ -1548,19 +1548,21 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-name.wk-nc{cursor:default}
 .wk-name.wk-nc:hover{background:none}
 /* T-267i47：周报集成卡栅格化——复选框/姓名/角色/状态/备注/操作 六列严格对齐不拥挤 */
-.wk-child.wk-grid{display:grid;grid-template-columns:22px 132px 76px 78px 128px minmax(0,1fr) auto;gap:10px;align-items:center}   /* T-267i288：姓名列放宽到 132px 容「姓名(账号)」不折行 */   /* T-267i72：职位/状态列全部定宽——未提交徽标跨行严格对齐，不随徽标字数浮动；T-267i211：姓名后加「小组」列 */
-.wk-child.wk-grid>.wk-grp{font-size:11.5px;color:var(--text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.wk-child.wk-grid{display:grid;grid-template-columns:18px 72px 92px 50px 104px minmax(0,1fr) 92px;gap:8px;align-items:center}   /* T-267i290：列宽按内容收紧（勾选18 / 姓名72 / 小组92 / 岗位50 / 状态104 / 说明弹性 / 操作92），gap 统一 8px */
+.wk-child.wk-grid>.wk-grp{font-size:11px;color:var(--text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;display:flex;align-items:center;gap:2px}
+.wk-child.wk-grid>.wk-grp>span{margin-left:0}   /* T-267i290：小组名与「常规/专项」标签贴紧，不留额外间距 */
 .wk-child.wk-grid>.wk-badge{white-space:nowrap}
 .wk-child.wk-grid>.hk-c{white-space:nowrap}   /* T-267i251：状态列容「已提交 12-09 11:50」不折行 */
-.wk-child.wk-grid>.hk-c{margin-left:12px}   /* T-267i70：职位与状态徽标间距放宽（备注列弹性吸收） */
+/* T-267i290：网格 gap 已统一 8px，取消逐列手写 margin（否则列距忽大忽小，看着拼凑） */
+.wk-child.wk-grid>.hk-c{margin-left:0}
 /* T-267i62：姓名紧贴勾选框（左对齐），与职位徽标之间留宽松间距 */
 .wk-child.wk-grid>.wk-name{justify-self:start;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-.wk-child.wk-grid>.wk-badge{justify-self:start;margin-left:14px}
+.wk-child.wk-grid>.wk-badge{justify-self:start;margin-left:0}
 .wk-week{padding:5px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);font-size:13px;background:#fff;color:var(--text)}
 .wk-tabs{display:flex;gap:4px}
 .wk-tab{padding:6px 16px;border:1px solid var(--border);border-radius:var(--radius-sm);background:#fff;color:var(--text2);font-size:13px;cursor:pointer}
 .wk-tab.on{background:var(--primary,#2563eb);border-color:var(--primary,#2563eb);color:#fff}
-.wk-badge{display:inline-block;padding:1px 8px;border-radius:8px;font-size:11px;background:#eef3fb;color:#2563eb;border:1px solid #c9dbf5}
+.wk-badge{display:inline-block;padding:1px 7px;border-radius:7px;font-size:10.5px;background:#f4f5f7;color:#5b6570;border:1px solid #eceef1}
 /* T-267i94：【退出编辑】红色加粗高对比——醒目易辨（原为灰色 ghost 按钮，识别度低） */
 .wk-exit-edit{color:#cf1322 !important;border-color:#ffa39e !important;background:#fff1f0 !important;
   font-weight:700;font-size:12.5px;padding:3px 12px;border-radius:var(--radius-sm)}
@@ -1664,9 +1666,9 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-mg-row.wk-mg-off{cursor:default;color:var(--text3)}
 .wk-mg-row.wk-mg-off:hover{background:none}
 .wk-mg-row input:disabled{cursor:not-allowed}
-.wk-collab-tag{margin-left:4px;padding:0 6px;border:1px solid #cdebd6;background:#f0f9f2;color:#1f7a3d;border-radius:8px;font-size:10px;line-height:15px;font-weight:600;vertical-align:1px}   /* T-267i250：跨组协同标记（配色同看板管理 .bc-tag.ok） */
-.wk-normal-tag{margin-left:4px;padding:0 6px;border:1px solid #c9dbf5;background:#eef3fb;color:#2563eb;border-radius:8px;font-size:10px;line-height:15px;font-weight:600;vertical-align:1px}   /* T-267i250-bis：本组成员标记（配色同看板管理 .bc-attr-pill.normal） */
-.wk-special-tag{margin-left:4px;padding:0 6px;border:1px solid #dcccf8;background:#f6f1ff;color:#7c3aed;border-radius:8px;font-size:10px;line-height:15px;font-weight:600;vertical-align:1px}   /* T-267i282：专项小组标记（浅紫，参考看板管理 .bc-attr-pill.special） */
+.wk-collab-tag{margin-left:0;padding:0 5px;border:1px solid #cdebd6;background:#f0f9f2;color:#1f7a3d;border-radius:7px;font-size:9.5px;line-height:14px;font-weight:600;vertical-align:1px}   /* T-267i250：跨组协同标记（配色同看板管理 .bc-tag.ok） */
+.wk-normal-tag{margin-left:0;padding:0 5px;border:1px solid #c9dbf5;background:#eef3fb;color:#2563eb;border-radius:7px;font-size:9.5px;line-height:14px;font-weight:600;vertical-align:1px}   /* T-267i250-bis：本组成员标记（配色同看板管理 .bc-attr-pill.normal） */
+.wk-special-tag{margin-left:0;padding:0 5px;border:1px solid #dcccf8;background:#f6f1ff;color:#7c3aed;border-radius:7px;font-size:9.5px;line-height:14px;font-weight:600;vertical-align:1px}   /* T-267i282：专项小组标记（浅紫，参考看板管理 .bc-attr-pill.special） */
 .wk-hrow .hk-c[style]{white-space:nowrap}   /* T-267i249-bis：当前节点列「节点（负责人）」不换行 */
 .wk-hrow .hk-acts{display:flex;gap:8px;justify-content:flex-end}
 .wk-hrow .wk-remark-inline,.wk-hrow .wk-reject-inline{margin-right:14px}
