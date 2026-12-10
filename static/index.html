@@ -21010,7 +21010,10 @@ function wkOpenCard(id){
   if(_cv.length){
     /* T-267i307（用户 2026-12-10）：按当前周报视角选对应的文书版面 ——
        部门文书视角 → 部门文书综合看板；中心文书视角 → 中心文书综合看板。 */
-    var _rk=(typeof WK!=='undefined'&&WK)?(WK.role||''):'';
+    var _rk=(typeof WK_LINK_ROLE!=='undefined'&&WK_LINK_ROLE)?WK_LINK_ROLE:((typeof WK!=='undefined'&&WK)?(WK.role||''):'');
+    if(_rk!=='dept_clerk'&&_rk!=='center_clerk'){
+      _cv=[];   // 组员/组长等非文书角色 → 走【普通看板】，不跳综合看板
+    }
     if(_rk==='dept_clerk'||_rk==='center_clerk'){
       var _roles=(ME&&ME.clerk_view_roles)||{};
       var _pick=_cv.filter(function(n){return _roles[n]===_rk;});
@@ -22013,8 +22016,12 @@ function wkHistRender(){
       var t=_hkOwnTitle(x,rejN[x.id]);   // T-267i232：本人行主体=我的周报（草稿/打回保留编号）
       inner+='<div class="wk-child wk-hrow">'
         +'<b class="hk-t" title="'+wkEsc(t)+'">'+wkEsc(t)+'</b>'
-        +'<span class="wk-node-tag">'+((x.level===1&&x.node_name)?wkEsc(x.node_name):'')+'</span>'
-        +'<span></span>'   /* T-267i59：角色列占位——与下级提交行同列对齐 */
+        /* T-267i309（用户 2026-12-10）：本人行同样区分小组与角色 */
+        +'<span class="wk-node-tag">'+(x.node_name?wkEsc(x.node_name):'')
+          +(x.node_name?(x.node_type==='special'
+              ?'<span class="wk-special-tag" title="专项小组">专项</span>'
+              :'<span class="wk-normal-tag" title="常规小组">常规</span>'):'')+'</span>'
+        +'<span class="hk-c"><span class="wk-badge">'+wkEsc(WK_ROLES[x.role_key]||'')+'</span></span>'
         +'<span class="hk-c">'+wkStBadge(x.status)+'</span>'
         +'<span class="hk-c" style="font-size:12px;color:var(--text2)">'+wkEsc(_wkNodeTxt(x))+'</span>'   /* T-267i249-bis：本行当前节点（节点+负责人） */
         +'<span class="wk-hint">更新：'+wkEsc((x.updated_at||'—').slice(0,16))+'</span>'
@@ -22044,6 +22051,8 @@ function hkToggleView(gid,loader){
 /* T-263：展开本人指定行（草稿/打回/正式件均按 id 读取） */
 function hkOwnView(gid,rid){
   var el=document.getElementById(gid);if(!el)return;
+  var _r0=(WK_H.own||[]).concat(WK_H.children||[]).filter(function(c){return c.id===rid;})[0];
+  WK_LINK_ROLE=_r0?(_r0.role_key||''):'';   // T-267i309：本报告的角色（决定事项链接去向）
   el.innerHTML='<div style="padding:8px">'+wxSkel(3)+'</div>';
   api('/api/weekly/items?report_id='+rid).then(function(r){
     el.innerHTML='<div class="wk-view">'+_hkItemsTable(r.items,r.report,r.flows)+(r.report.extras?'<div style="margin-top:6px"><b>附加说明：</b>'+wkEsc(r.report.extras)+'</div>':'')+'</div>';
@@ -22054,6 +22063,7 @@ function hkChildView(gid,rid){
   var el=document.getElementById(gid);if(!el)return;
   var x=(WK_H.children||[]).find(function(c){return c.id===rid;});
   if(!x){el.innerHTML='';return}
+  WK_LINK_ROLE=x.role_key||'';   // T-267i309：下级行的角色同样决定事项链接去向
   el.innerHTML='<div style="padding:8px">'+wxSkel(3)+'</div>';
   api('/api/weekly/view?week='+encodeURIComponent(x.week)+'&target='+encodeURIComponent(x.username)+'&level='+(x.level||0)+'&node='+(x.node_id||0)).then(function(r){   // T-267i41：按层级定位；T-267i210：+节点
     var iAmRev=r.report.status==='submitted'&&!WK_H.archives[x.week];

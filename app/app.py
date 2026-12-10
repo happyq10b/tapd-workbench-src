@@ -15450,8 +15450,11 @@ def weekly_history(role: str = '', username: str = Depends(require_auth)):
     # T-267i227：历史行补小组名（同周拆分后多份，需区分是哪个组的分片）
     # T-267i249-bis（用户 2026-12-09）：「当前节点」列要显示**该节点负责人姓名**（如 组长（贺凡成））——
     #   按本行 (role_key, node_id) 的审核边取下一节点负责人（链末无上级 → 空）。
+    _ntype = {r['id']: r['node_type'] for r in dbq('SELECT id, node_type FROM org_nodes')}
     for _r in own + children:
         _r['node_name'] = _wk_node_name(_r.get('node_id') or 0)
+        # T-267i309（用户 2026-12-10）：本人行也要区分小组（常规/专项），与下级行同款展示
+        _r['node_type'] = _ntype.get(int(_r.get('node_id') or 0), '')
         try:
             _edge = _wk_reviewer_edge(_r.get('role_key') or '', int(_r.get('node_id') or 0))
             _r['node_person'] = ((_edge or {}).get('name') or '').strip()
