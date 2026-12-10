@@ -16134,7 +16134,25 @@ function orgApptFilterCfg(node,roleKey){
       renderOrgRoles();
       toast('已设为'+rname+'，点【保存修改】后生效');
     }:function(names){
-      if(!names||!names.length)return;
+      /* T-267i319（用户 2026-12-10「架构管理要允许通过取消勾选减员」）：
+         多选岗位的确定 = **以本次勾选为准**（先减后增），不再只做并集追加。 */
+      names=names||[];
+      const nameSet=new Set(names);
+      const removed=[];
+      existing.forEach(function(a){
+        if(nameSet.has(a.member_name))return;
+        const sid=String(a.id);
+        const ai=WG_APPT_DRAFT.add.findIndex(function(x){
+          return String(x._key||('draft_'+x.role_key+'_'+x.member_id))===sid;});
+        if(ai>=0){WG_APPT_DRAFT.add.splice(ai,1);removed.push(a.member_name);return;}
+        if(a.draft)return;
+        if(!WG_APPT_DRAFT.del.some(function(x){return String(x.id)===sid;}))
+          WG_APPT_DRAFT.del.push({id:a.id,member_name:a.member_name||''});
+        removed.push(a.member_name);
+      });
+      if(removed.length&&!confirm('解除以下成员的「'+rname+'」任职？\n\n'+removed.join('、')+'\n\n点【保存修改】后才会生效。')){
+        return;
+      }
       const ids=[],skip=[],clash=[];
       names.forEach(function(n){
         const m=cands.filter(function(x){return x.name===n;})[0]
@@ -16147,7 +16165,12 @@ function orgApptFilterCfg(node,roleKey){
         ids.push({id:m.id,name:n});
       });
       if(clash.length){toast('提交被拒绝：'+clash.join('、')+'。请从勾选中去掉该成员，或先解除其组长身份再追加为组员');return;}
-      if(!ids.length){toast('未选择新增成员'+(skip.length?'：'+skip.join('、'):''));return;}
+      if(!ids.length){
+        renderOrgRoles();
+        toast(removed.length?('已移除 '+removed.length+' 人：'+removed.join('、')+'（点【保存修改】后生效）')
+                            :('未选择新增成员'+(skip.length?'：'+skip.join('、'):'')));
+        return;
+      }
       const added=[];
       ids.forEach(function(it){
         const dup=WG_APPT_DRAFT.add.some(function(x){
@@ -16158,8 +16181,11 @@ function orgApptFilterCfg(node,roleKey){
         added.push(it.name);
       });
       renderOrgRoles();
-      if(!added.length){toast('未新增成员'+((skip&&skip.length)?('：'+skip.join('、')):''));return;}
-      toast('已加入待保存列表 '+added.length+' 人：'+added.join('、')+'（点【保存修改】后生效）');
+      const _msgs=[];
+      if(added.length)_msgs.push('新增 '+added.length+' 人：'+added.join('、'));
+      if(removed.length)_msgs.push('移除 '+removed.length+' 人：'+removed.join('、'));
+      if(!_msgs.length){toast('未新增成员'+((skip&&skip.length)?('：'+skip.join('、')):''));return;}
+      toast('已'+_msgs.join('；')+'（点【保存修改】后生效）');
     }
   };
 }
