@@ -15499,9 +15499,19 @@ def weekly_history(role: str = '', username: str = Depends(require_auth)):
                     _ph -= 1
         except Exception:
             pass
+    # T-267i323（用户 2026-12-10「这两行没按无事项显示」）：真实记录也标注「有没有事项」——
+    #   行内事项数为 0（空周报）→ 前端状态显示【无事项】，与提交与否无关。
+    _item_cnt = {}
+    _rids_all = [r['id'] for r in own + children if int(r.get('id') or 0) > 0]
+    if _rids_all:
+        _mk = ','.join('?' * len(_rids_all))
+        for _x in dbq('SELECT report_id, COUNT(*) c FROM weekly_report_items WHERE report_id IN (%s) GROUP BY report_id' % _mk, tuple(_rids_all)):
+            _item_cnt[_x['report_id']] = _x['c']
     _ntype = {r['id']: r['node_type'] for r in dbq('SELECT id, node_type FROM org_nodes')}
     for _r in own + children:
         _r['node_name'] = _wk_node_name(_r.get('node_id') or 0)
+        if not _r.get('placeholder'):
+            _r['no_items'] = (_item_cnt.get(_r.get('id'), 0) == 0)
         # T-267i309（用户 2026-12-10）：本人行也要区分小组（常规/专项），与下级行同款展示
         _r['node_type'] = _ntype.get(int(_r.get('node_id') or 0), '')
         try:

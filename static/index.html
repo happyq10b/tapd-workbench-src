@@ -19671,10 +19671,14 @@ function wkErrPrompt(e,fallback){
   }
 }
 function wkStBadgeC(c){
-  if(c && c.no_items && (!c.status || c.status==='draft' || c.status==='rejected')){
+  /* T-267i323：只要**没有事项**就显示【无事项】——与提交与否无关（空周报已提交也显示无事项）；
+     占位行 status='none' 同样归到这里。 */
+  if(c && c.no_items){
     return '<span class="wx-badge b0"><i></i>无事项</span>';
   }
-  return wkStBadge(c?c.status:'');
+  var st=c?c.status:'';
+  if(st==='none')st='';
+  return wkStBadge(st);
 }
 /* T-267i111：通用多按钮确认弹窗（保存/暂存/取消 这类三选一场景） */
 function wxDialogN(title,msg,buttons){
@@ -22110,7 +22114,7 @@ function wkHistRender(){
               ?'<span class="wk-special-tag" title="专项小组">专项</span>'
               :'<span class="wk-normal-tag" title="常规小组">常规</span>'):'')+'</span>'
         +'<span class="hk-c"><span class="wk-badge">'+wkEsc(WK_ROLES[x.role_key]||'')+'</span></span>'
-        +'<span class="hk-c">'+wkStBadge(x.status)+'</span>'
+        +'<span class="hk-c">'+wkStBadgeC(x)+'</span>'
         +'<span class="hk-c" style="font-size:12px;color:var(--text2)">'+wkEsc(_wkNodeTxt(x))+'</span>'   /* T-267i249-bis：本行当前节点（节点+负责人） */
         +'<span class="wk-hint">更新：'+wkEsc((x.updated_at||'—').slice(0,16))+'</span>'
         +_hkRemarkHtml(x)
