@@ -13503,6 +13503,14 @@ def _wk_pull_card_rows(username, week, role_key=''):
     return cols, list(out.values())
 
 
+def _wk_node_type(node_id):
+    """节点类型（group / special / dept / center）；查不到返回空串。"""
+    if not node_id:
+        return ''
+    r = dbq('SELECT node_type FROM org_nodes WHERE id=? LIMIT 1', (int(node_id),))
+    return (r[0]['node_type'] or '') if r else ''
+
+
 def _wk_member_group_options(username, week):
     """T-267i261（用户 2026-12-09）：组员**涉及的小组**清单 —— 供组员页勾选后按组拉取。
 
@@ -13531,7 +13539,8 @@ def _wk_member_group_options(username, week):
         nid = _wk_board_group_node(c['board_id'], username)
         if nid:
             out.setdefault(int(nid), 'own')
-    res = [{'node_id': nid, 'name': _wk_node_name(nid), 'kind': kind, 'count': cnt.get(nid, 0)}
+    res = [{'node_id': nid, 'name': _wk_node_name(nid), 'kind': kind, 'count': cnt.get(nid, 0),
+            'node_type': _wk_node_type(nid)}
            for nid, kind in out.items()]
     res.sort(key=lambda x: (0 if x['kind'] == 'own' else 1, x['name']))
     return res
@@ -14125,6 +14134,7 @@ def _wk_children(username, ctx, week):
                     'level': lv_c, 'is_chain': 1,
                     'node_id': int(rep['node_id']) if (rep and rep.get('node_id')) else int(cand_nid or 0),
                     'node_name': node_name or '',          # 所属架构节点（看板分组）
+                    'node_type': _wk_node_type(int(rep['node_id']) if (rep and rep.get('node_id')) else int(cand_nid or 0)),
                     'status': rep['status'] if rep else '',
                     'submitted_at': (rep['submitted_at'] or '') if rep else '',   # T-267i251：提交时间（组长页排序/展示）
                     'rejected_at': _rej_at,                    # T-267i253：打回时间（reject / 反审核）
