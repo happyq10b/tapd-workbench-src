@@ -729,8 +729,7 @@ def _special_board_members(bid: str):
     g = _board_group_node(bid)
     if not g or (g.get('node_type') or '') != 'special':
         return None
-    row = dbq('SELECT owner FROM boards WHERE board_id=?', (bid,))
-    owner = ((row[0]['owner'] if row else '') or '').strip()
+    owner = board_owner(bid) or ''
     return {a for a in _board_group_members(g['id']) if a and a != owner}
 
 
@@ -742,8 +741,9 @@ def _column_allowed_accounts(bid: str, actor: str = None):
     acl = set()
     row = dbq('SELECT owner, participants, collab_accounts FROM boards WHERE board_id=?', (bid,))
     if row:
-        if (row[0]['owner'] or '').strip():
-            acl.add(row[0]['owner'].strip())
+        _ow = board_owner(bid)             # 实时负责人（组长）
+        if _ow:
+            acl.add(_ow)
         _sp = _special_board_members(bid)
         if _sp is not None:
             acl |= _sp                     # 专项：参与人 = 全组组员（实时，无需同步）
@@ -789,8 +789,9 @@ def _card_allowed_accounts(bid: str, column_id: str = '', actor: str = None,
                   (bid, column_name.strip()))
     src = col if col else dbq('SELECT owner, participants FROM boards WHERE board_id=?', (bid,))
     if src:
-        if (src[0]['owner'] or '').strip():
-            acl.add(src[0]['owner'].strip())
+        _ow = board_owner(bid) if col is None else (src[0]['owner'] or '').strip()
+        if _ow:
+            acl.add(_ow)
         if col is None:
             _sp = _special_board_members(bid)
             if _sp is not None:
@@ -799,6 +800,12 @@ def _card_allowed_accounts(bid: str, column_id: str = '', actor: str = None,
                 acl |= {x.strip() for x in (src[0]['participants'] or '').split(',') if x.strip()}
         else:
             acl |= {x.strip() for x in (src[0]['participants'] or '').split(',') if x.strip()}
+    # T-267i281（用户 2026-12-10）：事项池也**实时**校验 —— 板块里挂的人若已不在看板池
+    #   （组员退出小组 / 组长换人 / 专项名单变化），立刻从可指派名单里剔除，不等同步。
+    if col is not None:
+        _parent = _column_allowed_accounts(bid, actor)
+        if _parent is not None:
+            acl &= _parent
     # T-267i245：看板「跨组协同人员」允许担任事项负责人/参与人（与看板参与人同等）
     acl |= set(_board_collab_accounts(bid))
     if is_admin(actor or ''):
@@ -1481,7 +1488,7 @@ def _owner_participant_boards(username: str) -> set:
     """
     out = set()
     for r in dbq('SELECT board_id, owner, participants, collab_accounts FROM boards'):
-        if (r['owner'] or '').strip() == username:
+        if board_owner(r['board_id']) == username:
             out.add(r['board_id'])
             continue
         _sp = _special_board_members(r['board_id'])
@@ -1531,7 +1538,19 @@ def _arch_scope_boards(username: str, dept_boards: set) -> set:
 # ⚠️ 为什么 owner 存**账号**而不是姓名：账号是登录唯一标识，
 #    姓名可能重复或被改。展示时由 _member_display_name 映射成「姓名(账号)」。
 def board_owner(board_id: str) -> str:
-    """看板负责人账号（无则空串）"""
+    """看板负责人账号（**实时**：绑定小组 → 该组组长；未绑定 → 存量 owner）。
+
+    T-267i281（用户 2026-12-10「架构-看板-板块-事项的负责人/参与人/协同人都要实时」）：
+    负责人不再是「绑定那一刻写进 boards.owner 的快照」，而是每次读都按架构算 ——
+    组长换人、小组换绑，立刻生效，无需任何同步动作。
+    """
+    try:
+        g = _board_group_node(board_id)
+    except Exception:
+        g = None
+    if g:
+        ld = _board_group_leader(g['id'])
+        return ((ld['account'] if ld else '') or '').strip()
     row = dbq('SELECT owner FROM boards WHERE board_id=? LIMIT 1', (board_id,))
     return (row[0]['owner'] or '').strip() if row else ''
 
@@ -1786,6 +1805,13 @@ def _clear_board_people(bid: str):
 
 
 def _board_collab_accounts(bid: str):
+    # T-267i281（用户 2026-12-10）：协同人**实时**——以双方都已同意的邀请记录为准，
+    #   撤销/反悔后立刻不再返回；只有历史无邀请记录时才回退 boards.collab_accounts。
+    rows = dbq('SELECT invitee, status_invitee, status_leader FROM board_collab_invites WHERE board_id=?', (bid,))
+    if rows:
+        return sorted({(r['invitee'] or '').strip() for r in rows
+                       if (r['invitee'] or '').strip()
+                       and r['status_invitee'] == 'approved' and r['status_leader'] == 'approved'})
     row = dbq('SELECT collab_accounts FROM boards WHERE board_id=?', (bid,))
     return [x.strip() for x in ((row[0]['collab_accounts'] if row else '') or '').split(',') if x.strip()]
 
@@ -2025,8 +2051,8 @@ def _user_allowed_impl(username: str, arch_only: bool = False, include_archived:
     if boards:
         # 看板级明确授权名单命中 → 该看板**全部板块**可见：仅「看板负责人」
         #（#113：看板参与人/协作部门负责人移出全量可见名单）
-        mgr = {r['board_id'] for r in dbq('SELECT board_id, owner FROM boards')
-               if (r['owner'] or '').strip() == username}
+        mgr = {r['board_id'] for r in dbq('SELECT board_id FROM boards')
+               if board_owner(r['board_id']) == username}
         mgr |= _leader_scope_boards(username)          # 架构负责人及以上（岗位任命）
         vis = {}                                       # 非管理看板：命中 ACL 的板块
         for r in dbq('SELECT board_id, column_id, owner, participants FROM board_columns'):
@@ -3306,6 +3332,7 @@ def me(username: str = Depends(require_auth)):
         item['dept'] = dn
         item['dept_node_id'] = dnode or 0
         item['owner'], item['participants'] = _acl_map.get(b['board_id'], ('', ''))
+        item['owner'] = board_owner(b['board_id'])   # 实时负责人（绑定小组的组长）
         # T-267i280（用户 2026-12-10「板块的筛选来源于看板，为何要频繁同步」）：
         #   专项看板的参与人**实时按小组成员下发**，前端板块选人池直接用，不必等谁去保存同步。
         _spm = _special_board_members(b['board_id'])
