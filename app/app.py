@@ -3917,8 +3917,15 @@ def cards(board_id: Optional[str] = None, status: Optional[str] = None,
     # 注意：父事项与子事项的负责人**各自独立存储**，不做任何关联或继承，
     # 因此这里不汇总子事项负责人（此前 sub_owners 汇总会让父事项行
     # 显示子事项的责任人，违背「父事项负责人单独设置」的语义，已移除）
-    for r in all_rows:
+    # T-267i326（用户 2026-12-10「没有子事项就不要展示三角形按钮」）：
+    #   子事项计数只算**当前用户可见**的子项 —— 原来按全量 cards 统计，
+    #   子项在不可见看板/板块/封存板块里时计数>0、展开却是「暂无子事项」，箭头成了空按钮。
+    _sealed_sub = {(r['board_id'] + '::' + r['column_name'])
+                   for r in dbq('SELECT board_id, column_name FROM board_columns WHERE IFNULL(sealed,0)=1')}
+    for r in filter_rows(all_rows, boards, columns):
         if r.get('parent_id'):
+            if (r['board_id'] + '::' + (r.get('column_name') or '')) in _sealed_sub:
+                continue
             sub_count[r['parent_id']] += 1
     # ★ 过滤逻辑抽到 _filter_cards_for_user —— /api/export/xlsx 共用同一套，
     #   保证「页面筛选条件对导出结果生效」（2026-11-04 需求5）
