@@ -1681,6 +1681,8 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-special-tag{margin-left:0;padding:0 5px;border:1px solid #dcccf8;background:#f6f1ff;color:#7c3aed;border-radius:7px;font-size:9.5px;line-height:14px;font-weight:600;vertical-align:1px}   /* T-267i282：专项小组标记（浅紫，参考看板管理 .bc-attr-pill.special） */
 .wk-hrow .hk-c[style]{white-space:nowrap}   /* T-267i249-bis：当前节点列「节点（负责人）」不换行 */
 .wk-hrow .hk-acts{display:flex;gap:8px;justify-content:flex-end}
+/* T-267i324（用户 2026-12-10）：无事项行不体现「当前节点 / 时间 / 操作」，只留人员与状态 */
+.wk-hrow.ni .hk-node,.wk-hrow.ni .hk-time,.wk-hrow.ni .hk-acts{visibility:hidden}
 .wk-hrow .wk-remark-inline,.wk-hrow .wk-reject-inline{margin-right:14px}
 /* T-267i81/82：操作按钮可换行——按钮增多时先让按钮折行，仍不够则弹性备注区自动收窄 */
 .wk-hrow .wk-acts{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;min-width:0}
@@ -22077,7 +22079,7 @@ function wkHistRender(){
     subs.forEach(function(x){
       var gid='hc_'+x.id;
       var t=_hkRowTitle(x,rejN2[x.id]);
-      inner+='<div class="wk-child wk-hrow wk-hrow-sub">'
+      inner+='<div class="wk-child wk-hrow wk-hrow-sub'+(x.no_items?' ni':'')+'">'   /* T-267i324：无事项行精简显示 */
         +'<b class="hk-t" title="'+wkEsc(x.name||x.username)+'">'+wkEsc(x.name||x.username)+'</b>'
         /* T-267i312（用户 2026-12-10「文书页面也要补齐」）：小组标签对所有层级都显示 ——
            部门文书视角下的组长行同样要看到「小组 + 常规/专项」。 */
@@ -22090,8 +22092,8 @@ function wkHistRender(){
                 :'<span class="wk-normal-tag" title="常规小组">常规</span>')):'')+'</span>'
         +'<span class="hk-c"><span class="wk-badge">'+wkEsc(WK_ROLES[x.role_key]||'')+'</span></span>'
         +'<span class="hk-c">'+wkStBadgeC(x)+'</span>'
-        +'<span class="hk-c" style="font-size:12px;color:var(--text2)">'+wkEsc(_wkNodeTxt(x))+'</span>'   /* T-267i249-bis：本行当前节点（节点+负责人） */
-        +'<span class="wk-hint">提交：'+wkEsc((x.submitted_at||'—').slice(0,16))+'</span>'
+        +'<span class="hk-c hk-node" style="font-size:12px;color:var(--text2)">'+wkEsc(_wkNodeTxt(x))+'</span>'   /* T-267i249-bis：本行当前节点（节点+负责人） */
+        +'<span class="wk-hint hk-time">提交：'+wkEsc((x.submitted_at||'—').slice(0,16))+'</span>'
         +_hkRemarkHtml(x)
         +'<span class="hk-acts">'+(x.placeholder?'':(
           (!arch&&x.status==='submitted'?'<button class="wk-btn p" onclick="hkToggleView(\''+gid+'\',function(){return hkChildView(\''+gid+'\','+x.id+')})" title="查看内容并审核（通过/打回）">审核</button>'
@@ -22105,7 +22107,7 @@ function wkHistRender(){
       var gid='ho_'+x.id;
       var canEdit=!arch&&['draft','rejected'].indexOf(x.status)>=0;
       var t=_hkOwnTitle(x,rejN[x.id]);   // T-267i232：本人行主体=我的周报（草稿/打回保留编号）
-      inner+='<div class="wk-child wk-hrow">'
+      inner+='<div class="wk-child wk-hrow'+(x.no_items?' ni':'')+'">'   /* T-267i324：无事项行精简显示 */
         +'<b class="hk-t" title="'+wkEsc(t)+'">'+wkEsc(t)+'</b>'
         /* T-267i309（用户 2026-12-10）：本人行同样区分小组与角色 */
         +'<span class="wk-node-tag"'+(x.node_name?(' title="'+wkEsc(x.node_name)+'"'):'')+'>'
@@ -22115,8 +22117,8 @@ function wkHistRender(){
               :'<span class="wk-normal-tag" title="常规小组">常规</span>'):'')+'</span>'
         +'<span class="hk-c"><span class="wk-badge">'+wkEsc(WK_ROLES[x.role_key]||'')+'</span></span>'
         +'<span class="hk-c">'+wkStBadgeC(x)+'</span>'
-        +'<span class="hk-c" style="font-size:12px;color:var(--text2)">'+wkEsc(_wkNodeTxt(x))+'</span>'   /* T-267i249-bis：本行当前节点（节点+负责人） */
-        +'<span class="wk-hint">更新：'+wkEsc((x.updated_at||'—').slice(0,16))+'</span>'
+        +'<span class="hk-c hk-node" style="font-size:12px;color:var(--text2)">'+wkEsc(_wkNodeTxt(x))+'</span>'   /* T-267i249-bis：本行当前节点（节点+负责人） */
+        +'<span class="wk-hint hk-time">更新：'+wkEsc((x.updated_at||'—').slice(0,16))+'</span>'
         +_hkRemarkHtml(x)
         +'<span class="hk-acts">'
         +(canEdit?'<button class="wk-btn p" onclick="wkEditDraft('+x.id+')" title="回填到周报撰写页继续编辑">编辑</button>':'')
