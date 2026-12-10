@@ -21264,8 +21264,8 @@ function wkChildrenBrief(info){
     var btns='', menu='';
     /* T-267i182（用户 2026-12-07）：该成员当周无汇报事项 → 不显示【催促】（一键催促同样剔除） */
     if(pending&&!arch&&!isSelf&&!c.no_items)btns+='<button class="wx-ghost" onclick="wkRemind(\''+wkEsc(c.account)+'\')" title="提醒对方尽快提交">催促</button>';
-    if(!arch&&c.status==='submitted')btns+='<button class="wk-btn p" onclick="wkViewChild(\''+wkEsc(c.account)+'\')" title="查看内容并审核（通过 / 打回）">审核</button>';
-    else if(c.status==='submitted'||c.status==='reviewed'||c.status==='archived')btns+='<button class="wx-ghost" onclick="wkViewChild(\''+wkEsc(c.account)+'\')">查看内容</button>';
+    if(!arch&&c.status==='submitted')btns+='<button class="wk-btn p" id="wkvbtn_'+wkEsc(c.account)+'" data-label="审核" onclick="wkViewChild(\''+wkEsc(c.account)+'\')" title="展开查看内容并审核（通过 / 打回）；再点【搁置】收回">审核</button>';
+    else if(c.status==='submitted'||c.status==='reviewed'||c.status==='archived')btns+='<button class="wx-ghost" id="wkvbtn_'+wkEsc(c.account)+'" data-label="查看内容" onclick="wkViewChild(\''+wkEsc(c.account)+'\')" title="展开查看内容；再点【搁置】收回">查看内容</button>';
     if(!arch&&c.status==='reviewed')menu+='<button class="wx-ghost" onclick="wkUnreview(\''+wkEsc(c.account)+'\')" title="反审核打回，对方可重新提交">反审核</button>';   // T-267i11：风格统一(原 dg 红色与行内按钮不一致)
     /* T-267i265（用户 2026-12-09）：行内「剔除集成」按钮去掉 —— 已有勾选 + 卡片右上角【剔除】，重复入口 */
     if(menu)btns+=menu;   // T-267i30：全部平铺不再折叠——反审核样式与查看内容一致(wx-ghost)
@@ -21329,7 +21329,9 @@ function wkSelAll(){
 }
 function wkViewChild(acc){
   var el=document.getElementById('wkv_'+acc);
-  if(el.innerHTML){el.innerHTML='';return}
+  var btn=document.getElementById('wkvbtn_'+acc);   // T-267i294：展开后按钮变【搁置】，再点收回
+  if(el.innerHTML){el.innerHTML='';if(btn)btn.textContent=btn.getAttribute('data-label')||'审核';return}
+  if(btn)btn.textContent='搁置';
   var ch=(WK.info&&WK.info.children||[]).find(function(c){return c.account===acc;});
   api('/api/weekly/view?week='+encodeURIComponent(WK.week)+'&target='+encodeURIComponent(acc)+'&level='+(ch?ch.level:0)+'&node='+(ch?(ch.node_id||0):0)).then(function(r){   // T-267i41：按层级定位；T-267i210：+节点（专项组行）
     var ch=(WK.info&&WK.info.children||[]).find(function(c){return c.account===acc;});
@@ -21345,7 +21347,7 @@ function wkViewChild(acc){
       /* T-250m：上部展开区不放反审核按钮——该操作统一在下方「状态看板」已审核行进行；审核通过后内容仍在此展示 */
       +'</div>';
     /* T-267i2：预览表接入列宽拖拽（同历史页查看内容：拖动=本列+右邻列，同字段列全局恒等宽，localStorage 持久化） */
-  }).catch(function(e){el.innerHTML='<div class="wk-view">'+wkEsc(e.message||'查看失败')+'</div>'});
+  }).catch(function(e){el.innerHTML='<div class="wk-view">'+wkEsc(e.message||'查看失败')+'</div>';if(btn)btn.textContent=btn.getAttribute('data-label')||'审核';});
 }
 /* T-265：必填校验——除备注外全部字段必填；全空行忽略，部分空行报错 */
 function _wkValidateRows(){
