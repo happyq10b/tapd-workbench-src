@@ -11928,7 +11928,9 @@ def get_dept_page(dept: str, username: str = Depends(require_auth)):
     if boards is not None:
         dept_boards = [b for b in dept_boards if b in boards]
     # 事项统计：只看该部门的看板，且是主事项（parent_id=''）
-    stat = {'total': 0, 'done': 0, 'progressing': 0, 'open': 0, 'overdue': 0, 'owner_missing': 0}
+    # T-267i301-bis：补 notstarted —— 缺这个 key 时遇到「未开始」事项直接 KeyError（部门页 500）
+    stat = {'total': 0, 'done': 0, 'progressing': 0, 'notstarted': 0,
+            'open': 0, 'overdue': 0, 'owner_missing': 0}
     owner_cnt = defaultdict(int)
     if dept_boards:
         marks = ','.join('?' * len(dept_boards))

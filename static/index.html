@@ -815,9 +815,9 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .stat-value{font-size:20px;font-weight:600;margin-top:0;line-height:1.25}
 /* 统计带移到右半窄栏后（2026-11-03）：每格宽度只有 ~130px（原左半是 ~300px），
    原 padding 8px 14px + 20px 字号会挤 → 窄版：收内边距、降字号。 */
-.tb-stat-band .stat-card{padding:5px 7px}   /* #205r：5 卡同行 → 收内边距/字号保证单行不挤 */
+.tb-stat-band .stat-card{padding:5px 7px 5px 12px}   /* #205r：5 卡同行 → 收内边距/字号保证单行不挤；T-267i301：左侧留白 12px 不贴主色条 */
 .tb-stat-band .stat-label{font-size:11.5px}
-.tb-stat-band .stat-value{font-size:16px;letter-spacing:0}
+.tb-stat-band .stat-value{font-size:16px;letter-spacing:0;text-align:center}   /* T-267i301：数字居中 */
 .stat-value.blue{color:var(--primary)}.stat-value.green{color:#178740}.stat-value.orange{color:#a46907}.stat-value.red{color:#d73d3d}.stat-value.gray{color:#8a93a6}
 /* 部门页顶部切换条：只在部门主页面显示 */
 .dept-switch-bar{display:flex;align-items:center;gap:10px;max-width:1440px;margin:0 auto;padding:12px 24px 0;flex-wrap:wrap}
@@ -846,11 +846,11 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .dept-photo-empty{width:100%;height:120px;border:1px dashed var(--border);border-radius:var(--radius-sm);background:#fafafa;display:flex;align-items:center;justify-content:center;color:var(--text3);font-size:12.5px}
 /* 部门统计：核心指标同屏（3-5 个），次要指标折叠进「更多」 */
 .dept-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:10px}
-.dept-stat{background:#fff;border:1px solid var(--border);border-radius:var(--radius);padding:11px 13px;box-shadow:var(--shadow);position:relative;overflow:hidden;transition:transform .2s,box-shadow .2s}
+.dept-stat{background:#fff;border:1px solid var(--border);border-radius:var(--radius);padding:11px 13px 11px 18px;box-shadow:var(--shadow);position:relative;overflow:hidden;transition:transform .2s,box-shadow .2s}   /* T-267i301：左侧留白 18px，标题不贴主色条 */
 .dept-stat:hover{transform:translateY(-2px);box-shadow:var(--shadow-md)}
 .dept-stat::before{content:'';position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--primary);opacity:.9}
 .dept-stat .ds-label{font-size:11.5px;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dept-stat .ds-value{font-size:22px;font-weight:600;margin-top:1px;line-height:1.3}
+.dept-stat .ds-value{font-size:22px;font-weight:600;margin-top:1px;line-height:1.3;text-align:center}   /* T-267i301：数字居中 */
 .dept-stat .ds-value.blue{color:var(--primary)}.dept-stat .ds-value.green{color:var(--success)}
 .dept-stat .ds-value.orange{color:var(--warning)}.dept-stat .ds-value.red{color:var(--danger)}
 /* 「更多」折叠区 */
