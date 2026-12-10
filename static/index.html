@@ -5316,19 +5316,26 @@ function synPaintMy(){
   var box=document.getElementById('synMyList');
   if(!box||!SYN_MY)return;
   var keepTop=box.scrollTop||0;   // T-241：勾选重绘别把列表滚回顶部
+  /* T-267i304（用户 2026-12-10）：【部门文书】/【中心文书】互斥 —— 勾其一时，
+     其他所有方案（含另一个文书项）自动取消并**禁用**；取消勾选立刻恢复可选。 */
+  var _cvLocked=Object.keys(SYN_MY.clerkPick||{}).some(function(k){return !!SYN_MY.clerkPick[k];});
   box.innerHTML=SYN_MY.items.map(function(it){
     var cv=it.clerk_view||{};
-    /* T-267i295（用户 2026-12-10）：【文书版面】——仅本架构文书可见；与方案互斥 */
     var cvRow='';
     if(cv.can){
       var cvOn=!!SYN_MY.clerkPick[it.dept_node_id];
+      var cvLabel=(cv.role_key==='center_clerk')?'中心文书':'部门文书';
+      var cvHint=(cv.role_key==='center_clerk')?'总经理同步可见':'部门长同步可见';
+      var cvDis=(_cvLocked&&!cvOn);
       cvRow='<label class="syn-my-row syn-cv-row" style="display:flex;align-items:center;gap:8px;padding:6px 8px;'
-        +'border:1px solid '+(cvOn?'#b7a4e6':'var(--border)')+';border-radius:6px;margin-bottom:4px;cursor:pointer;'
+        +'border:1px solid '+(cvOn?'#b7a4e6':'var(--border)')+';border-radius:6px;margin-bottom:4px;'
+        +(cvDis?'cursor:not-allowed;opacity:.5;':'cursor:pointer;')
         +(cvOn?'background:#f7f4ff;':'background:#fcfcfd;')+'">'
-        +'<input type="checkbox"'+(cvOn?' checked':'')+' onchange="synMyClerkToggle('+it.dept_node_id+',this.checked)">'
-        +'<span style="flex:1;min-width:0;font-size:12.5px"><b style="color:#5b3fa8">文书版面</b>'
+        +'<input type="checkbox"'+(cvOn?' checked':'')+(cvDis?' disabled':'')
+        +' onchange="synMyClerkToggle('+it.dept_node_id+',this.checked)">'
+        +'<span style="flex:1;min-width:0;font-size:12.5px"><b style="color:#5b3fa8">'+cvLabel+'</b>'
         +'<span style="color:var(--text3);font-size:11px">　全量查看本架构内容</span>'
-        +'<span style="color:#7c3aed;font-size:11px">　'+(cv.role_key==='center_clerk'?'总经理同步可见':'部门长同步可见')+'</span></span>'
+        +'<span style="color:#7c3aed;font-size:11px">　'+cvHint+'</span></span>'
         +'<span style="color:var(--text3);font-size:11px;flex-shrink:0">与方案互斥</span>'
         +'</label>';
     }
@@ -5337,9 +5344,10 @@ function synPaintMy(){
       +cvRow
       +it.schemes.map(function(s){
         var on=!!SYN_MY.pick[s.id];
+        var dis=_cvLocked;   // 文书项选中 → 方案全部禁用（自动取消）
         return '<label class="syn-my-row" style="display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--border);'
-          +'border-radius:6px;margin-bottom:4px;cursor:pointer;'+(on?'background:#f5f8ff;':'')+'">'
-          +'<input type="checkbox"'+(on?' checked':'')+' onchange="synMyToggle('+s.id+',this.checked)">'
+          +'border-radius:6px;margin-bottom:4px;'+(dis?'cursor:not-allowed;opacity:.5;':'cursor:pointer;')+(on?'background:#f5f8ff;':'')+'">'
+          +'<input type="checkbox"'+(on?' checked':'')+(dis?' disabled':'')+' onchange="synMyToggle('+s.id+',this.checked)">'
           +'<span style="flex:1;min-width:0;font-size:12.5px"><b>'+esc(s.name||('方案'+s.id))+'</b>'
           +(s.self?'<span style="color:#2e7d32;font-size:11px;flex-shrink:0">　我提交</span>'
                   :'<span style="color:var(--text3);font-size:11px">　邀请人：'+esc(s.owner_name||s.owner)+'</span>')
@@ -5378,13 +5386,12 @@ function synFitMyList(){
 /* T-267i295：文书版面与普通方案互斥（同架构内二选一） */
 function synMyClerkToggle(nid,on){
   if(!SYN_MY)return;
-  SYN_MY.clerkPick[nid]=!!on;
   if(on){
-    SYN_MY.items.forEach(function(it){
-      if(Number(it.dept_node_id)!==Number(nid))return;
-      it.schemes.forEach(function(s){SYN_MY.pick[s.id]=false;});
-    });
+    // 互斥：勾选任一文书项 → 其余文书项与全部方案一律取消
+    Object.keys(SYN_MY.clerkPick).forEach(function(k){SYN_MY.clerkPick[k]=false;});
+    SYN_MY.items.forEach(function(it){it.schemes.forEach(function(s){SYN_MY.pick[s.id]=false;});});
   }
+  SYN_MY.clerkPick[nid]=!!on;
   synPaintMy();
 }
 function synMyToggle(sid,on){   // T-212：**同一架构内单选**，不同架构可同时各选一个
