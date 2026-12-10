@@ -21168,10 +21168,14 @@ function wkChildrenBrief(info){
   var arch=!!info.week_archived;
   var subs=(info.children||[]).filter(function(c){return c.is_chain;});
   /* T-267i251（用户 2026-12-09）：组长页排序 —— ① 常规在前、协同在后；② 已提交在前、未提交在后；
-     ③ 提交时间升序；④ 姓名排序。 */
+     ③ 提交时间升序；④ 姓名排序。
+     T-267i283（用户 2026-12-10）：① 细化为 **常规小组 → 专项小组 → 跨组协同**（之前只分了协同，
+     专项组成员与常规组混排，看起来像「排序没生效」）。 */
   var _isSub=function(c){return !(c.status===''||c.status==='draft'||c.status==='rejected');};
+  var _grpRank=function(c){return c.is_collab?2:(c.node_type==='special'?1:0);};
   subs.sort(function(a,b){
-    if(!!a.is_collab!==!!b.is_collab)return a.is_collab?1:-1;
+    var ra=_grpRank(a),rb=_grpRank(b);
+    if(ra!==rb)return ra-rb;
     var sa=_isSub(a)?1:0,sb=_isSub(b)?1:0;
     if(sa!==sb)return sb-sa;
     if(sa===1){
