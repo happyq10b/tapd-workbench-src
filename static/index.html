@@ -1764,6 +1764,9 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 /* ---------- T-266 UI 改版：wx* 组件层（周报区统一视觉：色点徽章/Alert/幽灵按钮/菜单/对话框/步骤条） ---------- */
 .wx-badge{display:inline-flex;align-items:center;gap:6px;padding:1px 9px;border-radius:9px;font-size:11.5px;border:1px solid var(--border);background:#f4f6fa;color:var(--text3);white-space:nowrap}
 .wx-badge i{width:7px;height:7px;border-radius:50%;flex:none;background:var(--text3)}
+/* T-267i325（用户 2026-12-10「无事项换个颜色，和未提交区分」）：无事项 = 虚线灰，未提交 = 实线灰 */
+.wx-badge.ni{background:#fbfbfb;color:#a6a6a6;border-style:dashed;border-color:#d9d9d9}
+.wx-badge.ni i{background:transparent;border:1.5px solid #bfbfbf;width:7px;height:7px}
 .wx-badge.b1{background:#fff7e6;color:#ad6800;border-color:#ffd591}.wx-badge.b1 i{background:#efa026}
 .wx-badge.b2{background:#f0f7ff;color:#0958d9;border-color:#bfdcff}.wx-badge.b2 i{background:#378add}
 .wx-badge.b3{background:#f6ffed;color:#389e0d;border-color:#c4e8a4}.wx-badge.b3 i{background:#52a52a}
@@ -19676,7 +19679,7 @@ function wkStBadgeC(c){
   /* T-267i323：只要**没有事项**就显示【无事项】——与提交与否无关（空周报已提交也显示无事项）；
      占位行 status='none' 同样归到这里。 */
   if(c && c.no_items){
-    return '<span class="wx-badge b0"><i></i>无事项</span>';
+    return '<span class="wx-badge ni"><i></i>无事项</span>';
   }
   var st=c?c.status:'';
   if(st==='none')st='';
