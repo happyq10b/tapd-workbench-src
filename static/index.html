@@ -19659,6 +19659,17 @@ function wkStBadge(st){
 }
 /* T-267i318（用户 2026-12-10）：当周无事项的成员，状态直接显示【无事项】，不再另起提示；
    一旦手工加了事项并按流程提交，走正常状态。 */
+/* T-267i321（用户 2026-12-10「所有不能提交的提示都参考组员不能提交的弹窗」）：
+   周报模块的接口错误统一走这里 —— 命中「仅可查看 / 已提交 / 已归档 / 不能XX」这类
+   **不可操作**语义时弹 wxAlert 弹窗（与组员重复提交同款），其余仍用轻提示。 */
+function wkErrPrompt(e,fallback){
+  var m=(e&&e.message)||fallback||'操作失败';
+  if(/仅可查看|不能保存|不能提交|不能集成|不能修改|已归档|已提交|不可编辑|只读/.test(m)){
+    wxAlert('无法操作', m, {warn:true});
+  }else{
+    toast(m);
+  }
+}
 function wkStBadgeC(c){
   if(c && c.no_items && (!c.status || c.status==='draft' || c.status==='rejected')){
     return '<span class="wx-badge b0"><i></i>无事项</span>';
@@ -19919,7 +19930,7 @@ function wkArchiveWeek(){
   wxConfirm('一键归档','确定归档 '+WK.week+' 的全部周报？\n归档后全周只能查看，不能再修改。',function(){
     api('/api/weekly/archive',{method:'POST',body:JSON.stringify({week:WK.week,role:WK.role||''})})
       .then(function(){toast('已归档 '+WK.week);wkReload()})
-      .catch(function(e){toast(e.message||'归档失败')});
+      .catch(function(e){wkErrPrompt(e,'归档失败')});
   },{danger:true,okText:'归档'});
 }
 function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——由 wkLoadPage 拼装）；T-250x：上级视图拆两部分
@@ -20290,7 +20301,7 @@ function _wkRenumberPicked(){
 function wkMergeRows(catArg){
   /* T-267i215：组员不可合并（周报按事项链接分流到各看板组长，合并会破坏归属） */
   var _rk=(WK.info&&WK.info.ctx)?WK.info.ctx.role_key:'';
-  if(_rk==='member'){toast('组员不能合并事项：周报要按事项链接分到各小组组长');return}
+  if(_rk==='member'){wxAlert('无法合并事项','组员不能合并事项：周报要按事项链接分到各小组组长。',{warn:true});return}   /* T-267i321：不可操作统一弹窗 */
   /* T-267i94：合并**仅限同一类别内**——catArg 为该类别标题（类别标题上的【合并】按钮传入）。
      勾选态已是全局（跨类别可勾选），但合并时按类别过滤 → 禁止跨类别合并。 */
   var cat=catArg||WK.pickCat;
@@ -20956,7 +20967,7 @@ function wkAssemble(){
     };
     if(dup.length){wxConfirm('覆盖集成确认','以下人员已在表格里：'+dup.join('、')+'。\n继续会用他们最新的周报更新（其他人不受影响）',doApply,{danger:true,okText:'覆盖更新'});return}
     doApply();
-  }).catch(function(e){toast(e.message||'集成失败')});
+  }).catch(function(e){wkErrPrompt(e,'集成失败')});
 }
 /* 追加集成：勾选下级 → 纯追加（组 a2），不覆盖任何已有内容；来源中已有该人员时先确认 */
 function wkAssembleAppend(){
@@ -20971,7 +20982,7 @@ function wkAssembleAppend(){
     _wkAsmClearSel();
     wkRefreshRows();_wkAsmScroll();
     toast('已追加 '+r.sources.length+' 人的 '+r.rows.length+' 条事项（原有内容不变）');
-  }).catch(function(e){toast(e.message||'追加失败')});
+  }).catch(function(e){wkErrPrompt(e,'追加失败')});
 }
 /* T-250q：清空集成——剔除全部集成行（本级行与拉取行保留，撤回栈保护） */
 function wkAsmClear(){
@@ -21614,7 +21625,7 @@ function wkSave(onDone){   /* T-267i111：可选 onDone —— 保存成功后�
       wkReload();
       if(typeof onDone==='function')onDone();
     })
-    .catch(function(e){toast(e.message||'保存失败')})
+    .catch(function(e){wkErrPrompt(e,'保存失败')})
     .then(function(){sgFinish()});
 }
 /* T-265e：提交=先自动保存草稿，再提交转正——提交被拦截（下级未提交/已审核等）时内容不丢，
@@ -21692,7 +21703,8 @@ function _wkSubmitDo(onlyUnsub){
           wxAlert('不能重复提交', _msg.replace(/^已提交：/, '').replace(/（[^）]*）\s*$/, '').trim()
             +' 本周已提交，如需修改请让组长打回或反审核后再提交。');
         }else{
-          toast(_msg+(draftTitle?('（已存草稿「'+_wkShortWeek(draftTitle)+'」）'):''));
+          /* T-267i321：不可操作类（已提交/已归档/仅可查看…）统一弹窗，其余仍轻提示 */
+          wkErrPrompt(new Error(_msg+(draftTitle?('（已存草稿「'+_wkShortWeek(draftTitle)+'」）'):'')), _msg);
         }
         WK.baseline=_wkSnap();
         WK.pendingBackfill=null;wkTmpClear();        // T-267i8：内容已存为草稿 → 暂存清除
@@ -21706,7 +21718,7 @@ function _wkSubmitDo(onlyUnsub){
   };
   api('/api/weekly/save?role='+encodeURIComponent(WK.role||''),{method:'POST',body:JSON.stringify({week:WK.week,content:_wkSendRows(),extras:extras,report_id:WK.editRid||0})})
     .then(function(sr){doSubmit(sr.report_id,sr.title||'');})
-    .catch(function(e){toast(e.message||'保存失败');sgFinish();});
+    .catch(function(e){wkErrPrompt(e,'保存失败');sgFinish();});
 }
 function wkUnreview(acc){
   // T-250e：反审核 → 打回草稿，对方可修改后重新提交
