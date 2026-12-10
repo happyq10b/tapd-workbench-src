@@ -20774,14 +20774,32 @@ function _wkIntSel(){
   var others=isMember?[]:Object.keys(WK.asmSel).filter(function(a){return a!=='__me__'&&WK.asmSel[a];});
   return {hasMe:hasMe,others:others};
 }
+/* T-267i276（用户 2026-12-10）：集成前先看有没有**待审核**的周报 ——
+   有的话弹窗提示「有周报待审核」，审核通过后才能集成（未审核内容不能进本级周报）。 */
+function _wkPendingReview(info){
+  return ((info&&info.children)||[]).filter(function(c){return c.is_chain&&c.status==='submitted';});
+}
+/* 只要存在待审核周报、且本次不是「只勾选我拉取自己」→ 先提示审核 */
+function _wkBlockByPending(s){
+  var pend=_wkPendingReview(WK.info);
+  if(!pend.length)return false;
+  if(s&&s.hasMe&&!s.others.length)return false;   // 只拉自己 → 不拦
+  var names=pend.map(function(c){return c.name;}).join('、');
+  wxConfirm('有周报待审核',
+    names+' 的周报已提交但还没审核。\n审核通过后才能集成到你的周报。',
+    function(){ wkViewChild(pend[0].account); }, {okText:'去审核'});
+  return true;
+}
 function wkIntegrate(){
   var s=_wkIntSel();
+  if(_wkBlockByPending(s))return;
   if(!s.hasMe&&!s.others.length){toast('请先勾选人员：勾选「我」= 拉取我的板块，勾选他人 = 集成他们的周报');return}
   if(s.hasMe)wkPull('owner');
   if(s.others.length)wkAssemble();
 }
 function wkIntegrateAppend(){
   var s=_wkIntSel();
+  if(_wkBlockByPending(s))return;
   if(!s.hasMe&&!s.others.length){toast('请先勾选人员：勾选「我」= 追加我的板块，勾选他人 = 追加他们的周报');return}
   if(s.hasMe)wkPull('board');
   if(s.others.length)wkAssembleAppend();
