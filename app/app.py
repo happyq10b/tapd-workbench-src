@@ -15458,8 +15458,19 @@ def weekly_history(role: str = '', username: str = Depends(require_auth)):
         try:
             _edge = _wk_reviewer_edge(_r.get('role_key') or '', int(_r.get('node_id') or 0))
             _r['node_person'] = ((_edge or {}).get('name') or '').strip()
+            # T-267i310（用户 2026-12-10「已经到部门文书了，为什么还在组长」）：
+            #   已审核的行要**推进一环** —— 组员件被组长审完后，当前环节就是部门文书。
+            _stage = dict(_edge or {})
+            if (_r.get('status') == 'reviewed') and _edge:
+                _e2 = _wk_reviewer_edge(_edge.get('role_key') or '', int(_edge.get('node_id') or 0))
+                if _e2:
+                    _stage = _e2
+            _r['node_stage_role'] = _stage.get('role_key') or ''
+            _r['node_stage_name'] = (_stage.get('name') or '').strip()
         except Exception:
             _r['node_person'] = ''
+            _r['node_stage_role'] = ''
+            _r['node_stage_name'] = ''
     archives = {r['week']: r['archived_at'] for r in dbq('SELECT week, archived_at FROM weekly_archive')}
     # T-264：各周报的来源人集合（历史页来源人筛选用；src_name 行内「;」分隔）
     ids = [r['id'] for r in own] + [r['id'] for r in children]

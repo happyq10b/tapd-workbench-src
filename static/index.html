@@ -21945,6 +21945,12 @@ function _wkRowNode(x){
      不能按整周取一行代表。节点名 = 本行角色的上一环（组员→组长）；负责人 = 后端 node_person。 */
   var LV={member:1,group_leader:2,dept_clerk:3,dept_head:4,center_clerk:5,gm:6};
   var NM=['组员','组长','部门文书','部门长','中心文书','总经理','中心负责人'];
+  /* T-267i310：后端按「本行状态」算出当前环节（已审核=已推进到上一环）——
+     有 node_stage_role 就用它，没有则回落到按本行角色推导。 */
+  if(x&&x.node_stage_role){
+    var _lbl=WK_ROLES[x.node_stage_role]||x.node_stage_role;
+    return {label:_lbl,person:(x.node_stage_name||'')};
+  }
   var L=LV[(x&&x.role_key)||'']||0;
   if(!L)return {label:'撰写中',person:''};
   if(L>=5)return {label:'归档前',person:''};        // 中心文书=链末（T-267i92 五级链）
