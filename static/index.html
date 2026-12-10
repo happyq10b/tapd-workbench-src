@@ -1548,13 +1548,13 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-name.wk-nc{cursor:default}
 .wk-name.wk-nc:hover{background:none}
 /* T-267i47：周报集成卡栅格化——复选框/姓名/角色/状态/备注/操作 六列严格对齐不拥挤 */
-.wk-child.wk-grid{display:grid;grid-template-columns:22px 64px 76px 78px 128px minmax(0,1fr) auto;gap:10px;align-items:center}   /* T-267i72：职位/状态列全部定宽——未提交徽标跨行严格对齐，不随徽标字数浮动；T-267i211：姓名后加「小组」列 */
+.wk-child.wk-grid{display:grid;grid-template-columns:22px 132px 76px 78px 128px minmax(0,1fr) auto;gap:10px;align-items:center}   /* T-267i288：姓名列放宽到 132px 容「姓名(账号)」不折行 */   /* T-267i72：职位/状态列全部定宽——未提交徽标跨行严格对齐，不随徽标字数浮动；T-267i211：姓名后加「小组」列 */
 .wk-child.wk-grid>.wk-grp{font-size:11.5px;color:var(--text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .wk-child.wk-grid>.wk-badge{white-space:nowrap}
 .wk-child.wk-grid>.hk-c{white-space:nowrap}   /* T-267i251：状态列容「已提交 12-09 11:50」不折行 */
 .wk-child.wk-grid>.hk-c{margin-left:12px}   /* T-267i70：职位与状态徽标间距放宽（备注列弹性吸收） */
 /* T-267i62：姓名紧贴勾选框（左对齐），与职位徽标之间留宽松间距 */
-.wk-child.wk-grid>.wk-name{justify-self:start;text-align:left}
+.wk-child.wk-grid>.wk-name{justify-self:start;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .wk-child.wk-grid>.wk-badge{justify-self:start;margin-left:14px}
 .wk-week{padding:5px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);font-size:13px;background:#fff;color:var(--text)}
 .wk-tabs{display:flex;gap:4px}
@@ -19697,8 +19697,17 @@ function wkFlowNote(info){
        若剔除后一个都不剩 → 整条不显示（没有人需要催，不必再提示）。 */
     var noItemsNm={};
     (info.children||[]).forEach(function(c){if(c.no_items)noItemsNm[c.name]=1;});
-    var pendNames=(info.chain_pend||[]).filter(function(nm){return !noItemsNm[nm];});
+    /* T-267i288：提示默认只写姓名；**同名不同账号**才补账号，同名只列一次 */
+    var _accByName={};
+    (info.children||[]).forEach(function(c){_accByName[c.name]=_accByName[c.name]||{};_accByName[c.name][c.account]=1;});
+    var _dispNm=function(nm){
+      var ks=Object.keys(_accByName[nm]||{});
+      return ks.length>1?(nm+'('+ks.join('/')+')'):nm;
+    };
+    var pendNames=(info.chain_pend||[]).filter(function(nm){return !noItemsNm[nm];})
+      .filter(function(nm,i,arr){return arr.indexOf(nm)===i;});
     if(!pendNames.length)return '';
+    pendNames=pendNames.map(_dispNm);
     return '<div class="wx-alert warn"><b>本周尚未提交：'+wkEsc(pendNames.join('、'))+'</b>'
       +(pendAcc.length?'<button class="wx-ghost" onclick="wkRemindDo('+JSON.stringify(pendAcc).replace(/"/g,'&quot;')+')">一键催促</button>':'')
       +'</div>';
@@ -21246,7 +21255,7 @@ function wkChildrenBrief(info){
     if(menu)btns+=menu;   // T-267i30：全部平铺不再折叠——反审核样式与查看内容一致(wx-ghost)
     return '<div class="wk-child wk-grid">'
       +'<input type="checkbox" style="cursor:pointer" '+(can?'':'disabled')+' '+(WK.asmSel[c.account]?'checked':'')+' onchange="wkAsmSel(\''+wkEsc(c.account)+'\',this.checked)" title="'+(can?'已审核：勾选后可集成到我的周报':'未审核，不可勾选集成')+'">'
-      +'<b class="wk-name'+(_wkSrcHas(c.name)?' on':'')+nc+'" onclick="wkSrcToggleName(\''+wkEsc(c.name)+'\')" title="点击按来源人筛选下方表格行">'+wkEsc(c.name)+'</b>'
+      +'<b class="wk-name'+(_wkSrcHas(c.name)?' on':'')+nc+'" onclick="wkSrcToggleName(\''+wkEsc(c.name)+'\')" title="点击按来源人筛选下方表格行">'+wkEsc(c.name)+(c.account?'('+wkEsc(c.account)+')':'')+'</b>'
       +'<span class="wk-grp" title="所属小组">'+wkEsc(c.node_name||'')+(c.is_collab
           ?'<span class="wk-collab-tag" title="跨组协同人员（其他组组员，分片送到本组审核）">协同</span>'
           :(c.node_type==='special'

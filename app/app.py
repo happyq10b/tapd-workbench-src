@@ -14714,6 +14714,19 @@ def _wk_save_member_split(week, username, ctx, req, request):
             'parts': out_parts, 'locked': sorted(locked)}
 
 
+def _wk_auto_approve_self(week, rid, username, role_key, node_id):
+    """T-267i288（用户 2026-12-10「如果直接下级是自己，则审核默认通过」）：
+    提交后若**审核人就是本人**（自己审自己），直接置为已审核并留痕，不再挂「待审核」。
+    返回 True 表示已自动通过。"""
+    edge = _wk_reviewer_edge(role_key, node_id)
+    if not edge or (edge.get('account') or '') != username:
+        return False
+    dbe("UPDATE weekly_reports SET status='reviewed', updated_at=? WHERE id=?", (_wk_now(), rid))
+    dbe('INSERT INTO weekly_report_flows (report_id, reviewer, action, comment) VALUES (?,?,?,?)',
+        (rid, username, 'approve', '审核人为本人，系统自动通过'))
+    return True
+
+
 def _wk_leader_nodes(username):
     """该账号担任组长的小组节点列表（含专项组），按常规组优先排序。"""
     return [r['node_id'] for r in dbq(
@@ -14762,10 +14775,11 @@ def _wk_submit_leader_split(week, username, ctx, req, request):
             _wk_replace_items(rid, rows)
             dbe('UPDATE weekly_reports SET extras=?, submitted_at=?, updated_at=? WHERE id=?',
                 (req.extras or '', _wk_now(), _wk_now(), rid))
-        edge = _wk_reviewer_edge('group_leader', nid)
-        if edge:
-            _wk_notify(edge['account'], username, 'weekly_submit', week,
-                       f'{_wk_member_name(username)} 已提交 {week} 周报（{_wk_node_name(nid)}），待您审核')
+        if not _wk_auto_approve_self(week, rid, username, 'group_leader', nid):
+            edge = _wk_reviewer_edge('group_leader', nid)
+            if edge:
+                _wk_notify(edge['account'], username, 'weekly_submit', week,
+                           f'{_wk_member_name(username)} 已提交 {week} 周报（{_wk_node_name(nid)}），待您审核')
         results.append({'id': rid, 'node_id': nid, 'node_name': _wk_node_name(nid), 'resubmitted': False})
     audit_log(username, client_ip(request), 'weekly_submit', week,
               f'提交组长周报（{len(results)} 个小组）')
@@ -14820,10 +14834,11 @@ def _wk_submit_member_split(week, username, ctx, req, request):
             if int(r['node_id']) == nid and r['status'] in ('draft', 'rejected'):
                 dbe('DELETE FROM weekly_report_items WHERE report_id=?', (r['id'],))
                 dbe('DELETE FROM weekly_reports WHERE id=?', (r['id'],))
-        edge = _wk_reviewer_edge('member', nid)
-        if edge:
-            _wk_notify(edge['account'], username, 'weekly_submit', week,
-                       f'{_wk_member_name(username)} 已提交 {week} 周报（{_wk_node_name(nid)}），待您审核')
+        if not _wk_auto_approve_self(week, rid, username, 'member', nid):
+            edge = _wk_reviewer_edge('member', nid)
+            if edge:
+                _wk_notify(edge['account'], username, 'weekly_submit', week,
+                           f'{_wk_member_name(username)} 已提交 {week} 周报（{_wk_node_name(nid)}），待您审核')
         results.append({'id': rid, 'node_id': nid, 'node_name': _wk_node_name(nid),
                         'resubmitted': resub})
     audit_log(username, client_ip(request), 'weekly_submit', week,
@@ -14933,7 +14948,8 @@ def weekly_submit(req: WeeklySaveReq, username: str = Depends(require_auth), req
         _wk_replace_items(rid, eff)
         dbe('UPDATE weekly_reports SET extras=?, submitted_at=?, updated_at=? WHERE id=?',
             (req.extras or '', _wk_now(), _wk_now(), rid))
-    if ctx.get('reviewer'):
+    _self_ok = _wk_auto_approve_self(week, rid, username, ctx.get('role_key') or '', ctx.get('node_id') or 0)
+    if ctx.get('reviewer') and not _self_ok:
         rv = ctx['reviewer']
         _wk_notify(rv['account'], username, 'weekly_submit', week,
                    (f'{_wk_member_name(username)} 重新提交了 {week} 周报（{_WEEKLY_ROLE_NAME.get(ctx["role_key"], "")}，内容已覆盖原稿），待您审核'
