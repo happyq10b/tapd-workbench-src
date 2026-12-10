@@ -14661,11 +14661,11 @@ def weekly_card_owners(ids: str = '', username: str = Depends(require_auth)):
     return {'owners': out}
 
 
-def _wk_member_parts_state(week, username):
-    """组员同周的全部分片行（含锁定状态）。"""
+def _wk_member_parts_state(week, username, level=1):
+    """同周的全部分片行（含锁定状态）；level=1 组员分片，level=2 组长分片。"""
     return [dict(r) for r in dbq(
-        'SELECT * FROM weekly_reports WHERE week=? AND username=? AND level=1 ORDER BY id',
-        (week, username))]
+        'SELECT * FROM weekly_reports WHERE week=? AND username=? AND level=? ORDER BY id',
+        (week, username, int(level or 1)))]
 
 
 def _wk_save_member_split(week, username, ctx, req, request):
@@ -14712,6 +14712,66 @@ def _wk_save_member_split(week, username, ctx, req, request):
               f'保存组员周报（{len(parts)} 个分片 / {len(eff)} 行）')
     return {'ok': True, 'report_id': keep[0] if keep else 0, 'status': 'draft',
             'parts': out_parts, 'locked': sorted(locked)}
+
+
+def _wk_leader_nodes(username):
+    """该账号担任组长的小组节点列表（含专项组），按常规组优先排序。"""
+    return [r['node_id'] for r in dbq(
+        '''SELECT a.node_id AS node_id FROM org_appointments a
+           JOIN org_nodes n ON n.id=a.node_id
+           JOIN team_members m ON m.id=a.member_id
+           WHERE m.account=? AND a.role_key='group_leader' AND IFNULL(n.deleted,0)=0
+           ORDER BY CASE n.node_type WHEN 'group' THEN 0 WHEN 'special' THEN 1 ELSE 2 END, n.id''',
+        (username,))]
+
+
+def _wk_submit_leader_split(week, username, ctx, req, request):
+    """T-267i287（用户 2026-12-10「一并提交却只有一个组提交了」）：组长兼任多个小组时，
+    按小组拆分提交 —— 每行按「看板绑定小组」归位；不属于本人小组的行落回当前主组。
+
+    与组员分片同构：每个小组一份组长周报，各自送审（部门文书按组审核）。
+    """
+    eff = _wk_validate_content(req.content)
+    lead = _wk_leader_nodes(username) or [ctx['node_id']]
+    primary = ctx['node_id'] if ctx['node_id'] in lead else lead[0]
+    parts = {nid: [] for nid in lead}      # T-267i287：**他带的每个小组都要有一份**（无事项=空周报）
+    for r in eff:
+        nid = _wk_row_target_node(r, username, primary)
+        if nid not in lead:
+            nid = primary
+        parts[nid].append(r)
+    exist = _wk_member_parts_state(week, username, level=2)
+    locked = {int(r['node_id']) for r in exist if r['status'] in ('submitted', 'reviewed', 'archived')}
+    pending = [n for n in parts if n not in locked]
+    if not pending:
+        raise HTTPException(409, '已提交：%s（需上级打回或反审核）'
+                                 % '、'.join(_wk_node_name(n) for n in sorted(locked)))
+    results = []
+    for nid in pending:
+        rows = parts[nid]
+        off = _wk_official_of_node(week, username, 2, nid)
+        if off:
+            _wk_replace_items(off['id'], rows)
+            dbe('UPDATE weekly_reports SET extras=?, status=?, title=?, submitted_at=?, updated_at=?'
+                ' WHERE id=?', (req.extras or '', 'submitted', week, _wk_now(), _wk_now(), off['id']))
+            rid = off['id']
+        else:
+            _ctx = dict(ctx)
+            _ctx['node_id'] = nid
+            rid = _wk_upsert_report(week, username, _ctx, 'submitted', strict_node=True)
+            _wk_replace_items(rid, rows)
+            dbe('UPDATE weekly_reports SET extras=?, submitted_at=?, updated_at=? WHERE id=?',
+                (req.extras or '', _wk_now(), _wk_now(), rid))
+        edge = _wk_reviewer_edge('group_leader', nid)
+        if edge:
+            _wk_notify(edge['account'], username, 'weekly_submit', week,
+                       f'{_wk_member_name(username)} 已提交 {week} 周报（{_wk_node_name(nid)}），待您审核')
+        results.append({'id': rid, 'node_id': nid, 'node_name': _wk_node_name(nid), 'resubmitted': False})
+    audit_log(username, client_ip(request), 'weekly_submit', week,
+              f'提交组长周报（{len(results)} 个小组）')
+    return {'ok': True, 'status': 'submitted', 'parts': results,
+            'report_id': results[0]['id'] if results else 0,
+            'resubmitted': False, 'pend': []}
 
 
 def _wk_submit_member_split(week, username, ctx, req, request):
@@ -14825,6 +14885,9 @@ def weekly_submit(req: WeeklySaveReq, username: str = Depends(require_auth), req
     # T-267i227：组员按看板绑定小组拆分提交（各组长分别审核）
     if ctx['level'] == 1:
         return _wk_submit_member_split(week, username, ctx, req, request)
+    # T-267i287：组长兼任多个小组 → 按小组拆分提交（单组仍走原路径，行为不变）
+    if ctx['level'] == 2 and len(_wk_leader_nodes(username)) > 1:
+        return _wk_submit_leader_split(week, username, ctx, req, request)
     children = _wk_children(username, ctx, week)
     # T-267i38（2026-12-02 用户口径）：下级未提交**不妨碍**上级提交——集成允许部分内容，
     # 未提交的下级可后续集成/补交，不再拦截上推（仅保留归档周/已审核等拦截）。

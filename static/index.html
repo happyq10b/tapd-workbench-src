@@ -21397,7 +21397,13 @@ function _wkSubmitDo(onlyUnsub){
       .then(function(r){
         /* T-267i38：下级未提交不拦截上推——成功提示附未提交名单（仅提醒，可后续集成） */
         var pendNote=(r.pend&&r.pend.length)?('（下级尚未提交：'+r.pend.join('、')+'，可后续集成）'):'';
-        toast((r.resubmitted?'已重新提交（覆盖原内容，待上级审核）':(r.status==='archived'?'已提交（流程结束）':'已提交，推送给上级审核'))+pendNote);
+        /* T-267i287：多小组拆分提交时，说清提交了哪几个小组 */
+        var _pn=(r.parts||[]).map(function(x){return x.node_name;}).filter(Boolean);
+        if(_pn.length>1){
+          toast('已提交 '+_pn.length+' 个小组：'+_pn.join('、')+'，已推送上级审核');
+        }else{
+          toast((r.resubmitted?'已重新提交（覆盖原内容，待上级审核）':(r.status==='archived'?'已提交（流程结束）':'已提交，推送给上级审核'))+pendNote);
+        }
         /* T-267i179：草稿已转正 → 保留记录信息并标记为已提交（只读），
            原实现清零后会被当成「（新）」新建态（用户 2026-12-07 反馈） */
         WK.editRid=r.report_id||0;
