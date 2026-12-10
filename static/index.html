@@ -21187,6 +21187,12 @@ function wkChildrenBrief(info){
      ③ 组内：常规成员 优先于 跨组协同；
      ④ 之后才是 已提交在前 → 提交时间升序 → 姓名。 */
   var _grpTier=function(c){return c.node_type==='special'?1:0;};
+  /* T-267i289（用户 2026-12-10「都给账号太丑」）：**只有同名且账号不同**时才显示（账号）；
+     同一账号在多个小组重复出现（如柯培琳三个组）不显示。 */
+  var _nmAcc={};
+  subs.forEach(function(c){_nmAcc[c.name]=_nmAcc[c.name]||{};_nmAcc[c.name][c.account]=1;});
+  var _dupName={};
+  Object.keys(_nmAcc).forEach(function(nm){if(Object.keys(_nmAcc[nm]).length>1)_dupName[nm]=1;});
   subs.sort(function(a,b){
     var ga=_grpTier(a),gb=_grpTier(b);
     if(ga!==gb)return ga-gb;
@@ -21255,7 +21261,7 @@ function wkChildrenBrief(info){
     if(menu)btns+=menu;   // T-267i30：全部平铺不再折叠——反审核样式与查看内容一致(wx-ghost)
     return '<div class="wk-child wk-grid">'
       +'<input type="checkbox" style="cursor:pointer" '+(can?'':'disabled')+' '+(WK.asmSel[c.account]?'checked':'')+' onchange="wkAsmSel(\''+wkEsc(c.account)+'\',this.checked)" title="'+(can?'已审核：勾选后可集成到我的周报':'未审核，不可勾选集成')+'">'
-      +'<b class="wk-name'+(_wkSrcHas(c.name)?' on':'')+nc+'" onclick="wkSrcToggleName(\''+wkEsc(c.name)+'\')" title="点击按来源人筛选下方表格行">'+wkEsc(c.name)+(c.account?'('+wkEsc(c.account)+')':'')+'</b>'
+      +'<b class="wk-name'+(_wkSrcHas(c.name)?' on':'')+nc+'" onclick="wkSrcToggleName(\''+wkEsc(c.name)+'\')" title="点击按来源人筛选下方表格行">'+wkEsc(c.name)+((_dupName[c.name]&&c.account)?('('+wkEsc(c.account)+')'):'')+'</b>'
       +'<span class="wk-grp" title="所属小组">'+wkEsc(c.node_name||'')+(c.is_collab
           ?'<span class="wk-collab-tag" title="跨组协同人员（其他组组员，分片送到本组审核）">协同</span>'
           :(c.node_type==='special'
