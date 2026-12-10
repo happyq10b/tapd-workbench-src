@@ -1548,11 +1548,15 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-name.wk-nc{cursor:default}
 .wk-name.wk-nc:hover{background:none}
 /* T-267i47：周报集成卡栅格化——复选框/姓名/角色/状态/备注/操作 六列严格对齐不拥挤 */
-.wk-child.wk-grid{display:grid;grid-template-columns:18px 72px 92px 50px 104px minmax(0,1fr) 92px;gap:8px;align-items:center}   /* T-267i290：列宽按内容收紧（勾选18 / 姓名72 / 小组92 / 岗位50 / 状态104 / 说明弹性 / 操作92），gap 统一 8px */
+.wk-child.wk-grid{display:grid;grid-template-columns:18px 72px 92px 50px 150px minmax(0,1fr) auto;gap:8px;align-items:center}   /* T-267i290：列宽按内容收紧（勾选18 / 姓名72 / 小组92 / 岗位50 / 状态104 / 说明弹性 / 操作92），gap 统一 8px */
 .wk-child.wk-grid>.wk-grp{font-size:11px;color:var(--text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;display:flex;align-items:center;gap:2px}
 .wk-child.wk-grid>.wk-grp>span{margin-left:0}   /* T-267i290：小组名与「常规/专项」标签贴紧，不留额外间距 */
 .wk-child.wk-grid>.wk-badge{white-space:nowrap}
 .wk-child.wk-grid>.hk-c{white-space:nowrap}   /* T-267i251：状态列容「已提交 12-09 11:50」不折行 */
+/* T-267i291（用户 2026-12-10「这个模块不允许换行」）：操作按钮区不换行 */
+.wk-child.wk-grid>span:last-child{white-space:nowrap}
+.wk-child.wk-grid>span:last-child .wk-btn,
+.wk-child.wk-grid>span:last-child .wx-ghost{white-space:nowrap;flex:0 0 auto}
 /* T-267i290：网格 gap 已统一 8px，取消逐列手写 margin（否则列距忽大忽小，看着拼凑） */
 .wk-child.wk-grid>.hk-c{margin-left:0}
 /* T-267i62：姓名紧贴勾选框（左对齐），与职位徽标之间留宽松间距 */
