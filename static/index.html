@@ -5474,6 +5474,9 @@ async function enterSynMode(dname,nid,opts){
     if(curBoard!==(ids[0]||''))curBoard=ids[0];
     // T-211-cis/T-226：cols = 各架构白名单**并集**；free = 空白名单架构的看板
     // （不受白名单列限制，展示其全部板块）。单架构模式 free 恒为空 → 行为不变。
+    /* T-267i303（用户 2026-12-10）：进入综合看板 → 架构带**跟随增补**为本轮聚合的架构并默认选中；
+       之后可点架构取消，未选中的架构不进【全选】范围。 */
+    names.forEach(function(n){ARCH_SEL.add(n);DEPT_OPEN[n]=true;});
     SYN_MODE={name:names.join(' + '),names:names.slice(),nodeIds:nids,
               nodeId:nids[0],
               boards:sb.boards||[],                  // T-229b：聚合看板清单（含归属架构）
@@ -6450,8 +6453,8 @@ function renderTabs(){
     const tip=cnt
       ?('单击选中「'+d.name+'」（统计与列表仅统计该架构自身挂载的看板）；再次单击取消；可多选多个架构累加汇总')
       :(d.name+' 下暂无看板（可在「看板管理」中把看板挂载到该部门）');
-    const clickAttr=synOn?'':' onclick="toggleDept(\''+esc(d.name)+'\')"';
-    dhtml+=`<span class="tree-dept${open?' open':''}${(synOn||sel)?' sel':''}${emptyCls}${CUR_DEPT===d.name?' cur':''}" title="${esc(tip)}"${clickAttr}>`
+    const clickAttr=' onclick="toggleDept(\''+esc(d.name)+'\')"';   // T-267i303：综合模式也可点选/取消架构
+    dhtml+=`<span class="tree-dept${open?' open':''}${sel?' sel':''}${emptyCls}${CUR_DEPT===d.name?' cur':''}" title="${esc(tip)}"${clickAttr}>`
       // #205u（2026-11-18 用户需求5）：看板数量徽标移到「主页」按钮左侧（名称 flex:1 占满，
       // 徽标与看板行的板块数徽标同款 .tab-col-count 形态），不再紧跟名称
       // T-212-ter-3：徽标改【n/N】——N=该架构挂载看板总数；n=筛选后仍有可见板块的看板数
@@ -7946,7 +7949,10 @@ function selAllCandidates(){
   /* T-267i299（用户 2026-12-10）：全选**只针对当前启用的架构**（已展开的那些）——
      没展开/没启用的架构，其看板不参与全选。综合模式下全部看板都在展示，按全部算。 */
   if(typeof SYN_MODE!=='undefined'&&SYN_MODE&&SYN_MODE.boards){
-    return SYN_MODE.boards.map(function(b){return b.board_id;}).filter(Boolean);
+    // T-267i303：综合模式下同样**只取已选中架构**的看板（未选中的不加入全选范围）
+    return SYN_MODE.boards.filter(function(b){
+      return !b.dept || ARCH_SEL.has(b.dept);
+    }).map(function(b){return b.board_id;}).filter(Boolean);
   }
   var out=[];
   ((ME&&ME.boards)||[]).forEach(function(b){
