@@ -721,6 +721,19 @@ def _board_allowed_accounts(bid: str):
     return pool | _collab_dept_accounts(bid)
 
 
+def _special_board_members(bid: str):
+    """T-267i280（用户 2026-12-10「板块的筛选来源于看板，为何要频繁同步」）：
+    专项看板的**有效参与人** = 绑定小组的全部组员 − 负责人，**实时计算**，不读存量 participants。
+    非专项看板返回 None（调用方沿用存量名单）。
+    """
+    g = _board_group_node(bid)
+    if not g or (g.get('node_type') or '') != 'special':
+        return None
+    row = dbq('SELECT owner FROM boards WHERE board_id=?', (bid,))
+    owner = ((row[0]['owner'] if row else '') or '').strip()
+    return {a for a in _board_group_members(g['id']) if a and a != owner}
+
+
 def _column_allowed_accounts(bid: str, actor: str = None):
     """板块层允许指派账号集合（#205q 口径修订）：= 上级看板 owner+participants
     **∪ 协同部门成员** —— 板块的筛选/选人受制于**看板**，不再与架构部门池做交集
@@ -731,7 +744,11 @@ def _column_allowed_accounts(bid: str, actor: str = None):
     if row:
         if (row[0]['owner'] or '').strip():
             acl.add(row[0]['owner'].strip())
-        acl |= {x.strip() for x in (row[0]['participants'] or '').split(',') if x.strip()}
+        _sp = _special_board_members(bid)
+        if _sp is not None:
+            acl |= _sp                     # 专项：参与人 = 全组组员（实时，无需同步）
+        else:
+            acl |= {x.strip() for x in (row[0]['participants'] or '').split(',') if x.strip()}
         acl |= {x.strip() for x in (row[0]['collab_accounts'] or '').split(',') if x.strip()}   # T-267i238：跨组协同
     acl |= _collab_dept_accounts(bid)
     if is_admin(actor or ''):
@@ -774,7 +791,14 @@ def _card_allowed_accounts(bid: str, column_id: str = '', actor: str = None,
     if src:
         if (src[0]['owner'] or '').strip():
             acl.add(src[0]['owner'].strip())
-        acl |= {x.strip() for x in (src[0]['participants'] or '').split(',') if x.strip()}
+        if col is None:
+            _sp = _special_board_members(bid)
+            if _sp is not None:
+                acl |= _sp
+            else:
+                acl |= {x.strip() for x in (src[0]['participants'] or '').split(',') if x.strip()}
+        else:
+            acl |= {x.strip() for x in (src[0]['participants'] or '').split(',') if x.strip()}
     # T-267i245：看板「跨组协同人员」允许担任事项负责人/参与人（与看板参与人同等）
     acl |= set(_board_collab_accounts(bid))
     if is_admin(actor or ''):
@@ -1299,6 +1323,9 @@ def _board_touches_user(board_id, username):
         return True
     if _hit(row['participants']) or _hit(row['collab_accounts']):
         return True
+    _sp = _special_board_members(board_id)   # T-267i280：专项看板的组员视同参与人
+    if _sp is not None and username in _sp:
+        return True
     for c in dbq('SELECT owner FROM board_columns WHERE board_id=?', (board_id,)):
         if _hit(c['owner']):
             return True
@@ -1457,10 +1484,16 @@ def _owner_participant_boards(username: str) -> set:
         if (r['owner'] or '').strip() == username:
             out.add(r['board_id'])
             continue
-        parts = (r['participants'] or '')
-        if username in [x.strip() for x in parts.split(',') if x.strip()]:
-            out.add(r['board_id'])
-            continue
+        _sp = _special_board_members(r['board_id'])
+        if _sp is not None:
+            if username in _sp:
+                out.add(r['board_id'])
+                continue
+        else:
+            parts = (r['participants'] or '')
+            if username in [x.strip() for x in parts.split(',') if x.strip()]:
+                out.add(r['board_id'])
+                continue
         # T-267i238：跨组协同人员（双方审批通过后）→ 与看板参与人同效
         if username in [x.strip() for x in (r['collab_accounts'] or '').split(',') if x.strip()]:
             out.add(r['board_id'])
@@ -3273,6 +3306,11 @@ def me(username: str = Depends(require_auth)):
         item['dept'] = dn
         item['dept_node_id'] = dnode or 0
         item['owner'], item['participants'] = _acl_map.get(b['board_id'], ('', ''))
+        # T-267i280（用户 2026-12-10「板块的筛选来源于看板，为何要频繁同步」）：
+        #   专项看板的参与人**实时按小组成员下发**，前端板块选人池直接用，不必等谁去保存同步。
+        _spm = _special_board_members(b['board_id'])
+        if _spm is not None:
+            item['participants'] = ','.join(sorted(_spm))
         # 归属部门约束读取过滤（2026-11-17 用户要求「读取时均被过滤清理」）：
         # 与看板管理 bcFilterAclByDept 同口径——ACL 中不属于归属部门的人员不下发。
         # （前端 aclAccsInDept 双保险仍在；此处收口保证任何读取方一致。）
