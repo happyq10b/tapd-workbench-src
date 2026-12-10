@@ -19614,7 +19614,14 @@ function wkStBadge(st){
   var m=WK_ST[st]||WK_ST.draft;
   return '<span class="wx-badge b'+m[1]+'"><i></i>'+m[0]+'</span>';
 }
-/* ---------- T-266 UI：组件层（确认对话框 / 行尾菜单 / 撤销 Toast / 骨架屏） ---------- */
+/* T-267i318（用户 2026-12-10）：当周无事项的成员，状态直接显示【无事项】，不再另起提示；
+   一旦手工加了事项并按流程提交，走正常状态。 */
+function wkStBadgeC(c){
+  if(c && c.no_items && (!c.status || c.status==='draft' || c.status==='rejected')){
+    return '<span class="wx-badge b0"><i></i>无事项</span>';
+  }
+  return wkStBadge(c?c.status:'');
+}
 /* T-267i111：通用多按钮确认弹窗（保存/暂存/取消 这类三选一场景） */
 function wxDialogN(title,msg,buttons){
   var m=document.createElement('div');m.className='wx-dialog-mask';
@@ -21416,8 +21423,8 @@ function wkChildrenBrief(info){
     +'<span class="wk-badge">'+wkEsc(info.ctx?info.ctx.role_name:'')+'</span>'
     +'<span class="hk-c"></span>'   /* T-267i252（用户 2026-12-09）：【我】行不显示已提交/未提交状态与提交时间 */
     /* T-267i182：组员当周负责的板块没有事项 → 备注列显示说明（与下级行同款） */
-    +((info.ctx.role_key==='member'&&info.pullable===false)
-        ?'<span class="wk-noitem">该成员当周无汇报事项</span>':'<span></span>')
+    /* T-267i318：无事项不再额外提示（状态列已显示【无事项】） */
+    +'<span></span>'
     +'</div>'));
   el.innerHTML=meRow+(subs.length?subs.map(function(c){
     var can=!arch&&(c.status==='reviewed'||c.status==='archived');   // 仅✅已审核可勾选集成
@@ -21442,12 +21449,11 @@ function wkChildrenBrief(info){
           :(c.node_type==='special'
             ?'<span class="wk-special-tag" title="专项小组成员">专项</span>'
             :'<span class="wk-normal-tag" title="本组成员">常规</span>')):'')+'</span>'
-      +'<span class="wk-badge">'+wkEsc(c.role_name)+'</span><span class="hk-c">'+wkStBadge(c.status)
+      +'<span class="wk-badge">'+wkEsc(c.role_name)+'</span><span class="hk-c">'+wkStBadgeC(c)
       +((c.submitted_at&&_isSub(c))?('<span class="wk-subtime" title="提交时间 '+wkEsc(c.submitted_at)+'">'+wkEsc(_wkSubTime(c.submitted_at))+'</span>'):'')
       +((c.status==='rejected'&&c.rejected_at)?('<span class="wk-subtime" title="打回时间 '+wkEsc(c.rejected_at)+'">'+wkEsc(_wkSubTime(c.rejected_at))+'</span>'):'')   /* T-267i253：打回时间 */
       +'</span>'   /* T-267i73：状态与【我】行同构（hk-c包装）——未提交左边缘跨行严格对齐 */
-      +(c.extras?'<span class="wk-remark-inline" onclick="this.classList.toggle(\'open\')" title="点击展开 / 收起备注">'+wkEsc(c.extras)+'</span>'
-                :(c.no_items?'<span class="wk-noitem">'+(c.role_key==='group_leader'?'该小组当周无汇报事项':'该成员当周无汇报事项')+'</span>':'<span></span>'))
+      +(c.extras?'<span class="wk-remark-inline" onclick="this.classList.toggle(\'open\')" title="点击展开 / 收起备注">'+wkEsc(c.extras)+'</span>':'<span></span>')
       +'<span style="display:flex;gap:8px;flex:none;justify-content:flex-end">'+btns+'</span></div>'
       +'<div id="wkv_'+wkEsc(c.account)+'"></div>';
   }).join(''):'');
@@ -21929,9 +21935,12 @@ document.addEventListener('click',function(ev){
   });
 });
 function _hkPass(x){
-  if(!WK_H.sel[x.week]||!WK_H.stSel[x.status])return false;
+  if(!WK_H.sel[x.week])return false;
+  /* T-267i318：占位行（当周无记录的无事项/未提交成员）不受状态筛选影响 —— 保证人员齐全 */
+  if(!x.placeholder&&!WK_H.stSel[x.status])return false;
   var ys=WK_H.yearSel?Object.keys(WK_H.yearSel).filter(function(k){return WK_H.yearSel[k];}):[];
   if(ys.length&&ys.indexOf(x.week.slice(0,4))<0)return false;
+  if(x.placeholder)return true;
   var selN=WK_H.srcSel?Object.keys(WK_H.srcSel).filter(function(k){return WK_H.srcSel[k];}):[];
   if(!selN.length)return true;
   var srcs=WK_H.srcs[x.id]||[];
@@ -22014,16 +22023,16 @@ function wkHistRender(){
                 ?'<span class="wk-special-tag" title="专项小组">专项</span>'
                 :'<span class="wk-normal-tag" title="常规小组">常规</span>')):'')+'</span>'
         +'<span class="hk-c"><span class="wk-badge">'+wkEsc(WK_ROLES[x.role_key]||'')+'</span></span>'
-        +'<span class="hk-c">'+wkStBadge(x.status)+'</span>'
+        +'<span class="hk-c">'+wkStBadgeC(x)+'</span>'
         +'<span class="hk-c" style="font-size:12px;color:var(--text2)">'+wkEsc(_wkNodeTxt(x))+'</span>'   /* T-267i249-bis：本行当前节点（节点+负责人） */
         +'<span class="wk-hint">提交：'+wkEsc((x.submitted_at||'—').slice(0,16))+'</span>'
         +_hkRemarkHtml(x)
-        +'<span class="hk-acts">'
-        +(!arch&&x.status==='submitted'?'<button class="wk-btn p" onclick="hkToggleView(\''+gid+'\',function(){return hkChildView(\''+gid+'\','+x.id+')})" title="查看内容并审核（通过/打回）">审核</button>'
+        +'<span class="hk-acts">'+(x.placeholder?'':(
+          (!arch&&x.status==='submitted'?'<button class="wk-btn p" onclick="hkToggleView(\''+gid+'\',function(){return hkChildView(\''+gid+'\','+x.id+')})" title="查看内容并审核（通过/打回）">审核</button>'
           :'<button class="wx-ghost" onclick="hkToggleView(\''+gid+'\',function(){return hkChildView(\''+gid+'\','+x.id+')})">查看内容</button>')
-        +_hkMenuHtml((!arch&&x.status==='reviewed'?'<button class="dg" onclick="wkHistUnreview('+x.id+')" title="反审核打回为草稿，对方可重新提交">反审核</button>':'')
+          +_hkMenuHtml((!arch&&x.status==='reviewed'?'<button class="dg" onclick="wkHistUnreview('+x.id+')" title="反审核打回为草稿，对方可重新提交">反审核</button>':'')
           +((ME&&ME.is_super&&!arch)?'<button class="dg" data-rid="'+x.id+'" onclick="hkDel('+x.id+',\''+wkEsc((x.name||'')+' '+(x.title||x.week))+'\')" title="连同内容与审核留痕一并删除，不可恢复">删除记录</button>':''))
-        +'</span></div><div id="'+gid+'"></div>';
+        ))+'</span></div><div id="'+gid+'"></div>';
     });
     if(both)inner+='<div class="wk-sub-lab">我的提交</div>';
     mine.forEach(function(x){

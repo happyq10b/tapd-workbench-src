@@ -15450,6 +15450,43 @@ def weekly_history(role: str = '', username: str = Depends(require_auth)):
     # T-267i227：历史行补小组名（同周拆分后多份，需区分是哪个组的分片）
     # T-267i249-bis（用户 2026-12-09）：「当前节点」列要显示**该节点负责人姓名**（如 组长（贺凡成））——
     #   按本行 (role_key, node_id) 的审核边取下一节点负责人（链末无上级 → 空）。
+    # T-267i318（用户 2026-12-10）：周报历史**人员齐全** —— 每周按当前角色链的成员补齐占位行，
+    #   当周没有提交的成员也出现（状态显示「无事项」或「未提交」），不再是「只列有记录的人」。
+    if ctx and not super_view and children:
+        try:
+            _weeks = sorted({r['week'] for r in own + children}, key=week_sort_key)
+            _have = {(r['week'], r['username']) for r in children}
+            _ph = -1
+            # 一个角色可能管多个节点（如组长兼管多个小组）——按 children 里出现过的节点逐个取名单再合并
+            _nids_ctx = {int(r.get('node_id') or 0) for r in (own + children)} - {0}
+            for _w in _weeks:
+                _ros = []
+                for _nid_c in (_nids_ctx or {int(ctx.get('node_id') or 0)}):
+                    try:
+                        _c2 = dict(ctx)
+                        _c2['node_id'] = _nid_c
+                        _ros.extend(_wk_children(username, _c2, _w))
+                    except Exception:
+                        pass
+                _seen_acc = set()
+                for _m in _ros:
+                    if _m['account'] in _seen_acc:
+                        continue
+                    _seen_acc.add(_m['account'])
+                    if (_w, _m['account']) in _have:
+                        continue
+                    _have.add((_w, _m['account']))
+                    children.append({
+                        'id': _ph, 'week': _w, 'username': _m['account'], 'name': _m['name'],
+                        'level': _m.get('level', 0), 'role_key': _m.get('role_key', ''),
+                        'node_id': _m.get('node_id', 0), 'status': 'none',
+                        'extras': '', 'title': '', 'submitted_at': '', 'updated_at': '',
+                        'is_collab': bool(_m.get('is_collab')), 'no_items': bool(_m.get('no_items')),
+                        'placeholder': True,
+                    })
+                    _ph -= 1
+        except Exception:
+            pass
     _ntype = {r['id']: r['node_type'] for r in dbq('SELECT id, node_type FROM org_nodes')}
     for _r in own + children:
         _r['node_name'] = _wk_node_name(_r.get('node_id') or 0)
