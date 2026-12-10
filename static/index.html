@@ -1613,7 +1613,9 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-tbl td.wk-pg-td{position:relative}
 /* T-267i223：组员编辑表格【看板】列（超长省略，悬浮看全名） */
 .wk-tbl td.wk-boardname{max-width:112px;color:var(--text2);font-size:12px;white-space:normal}
-.wk-node-tag{font-size:11px;color:var(--text3);border:1px solid var(--border);border-radius:9px;padding:0 6px;margin-left:6px;white-space:nowrap;text-align:center;line-height:18px;overflow:hidden;text-overflow:ellipsis;display:inline-flex;align-items:center;justify-content:center;gap:3px}   /* T-267i232：栅格拉伸后文字需水平+垂直居中（原左对齐 → 相对于外框偏左） */
+.wk-node-tag{font-size:11px;color:var(--text3);border:1px solid var(--border);border-radius:9px;padding:0 6px;margin-left:6px;white-space:nowrap;line-height:18px;overflow:hidden;display:inline-flex;align-items:center;justify-content:space-between;gap:6px;width:100%;box-sizing:border-box}
+.wk-node-tag .nt-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}   /* T-267i313：组名左对齐、超长省略 */
+.wk-node-tag .wk-special-tag,.wk-node-tag .wk-normal-tag,.wk-node-tag .wk-collab-tag{flex:0 0 auto}   /* 标识靠右且不压缩 */   /* T-267i232：栅格拉伸后文字需水平+垂直居中（原左对齐 → 相对于外框偏左） */
 .wk-node-tag:empty{visibility:hidden}   /* T-267i231：无小组标签的行也保留该列占位，保证各行列对齐 */
 .wk-tbl tr.wk-row-locked td{background:#fafbfc}
 .wk-tbl tr.wk-row-locked .wk-ro-cell{display:block;color:var(--text2);white-space:pre-wrap;word-break:break-word}
@@ -1656,7 +1658,7 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 /* T-267i17：历史列表行栅格对齐——固定列轨（标题/状态/时间/备注/操作），徽标列定宽居中，
    备注与右侧操作按钮之间留距；本人行与下级行各一套列轨 */
 /* T-267i59：两组行统一栅格模板——下级提交与我的提交同列对齐（own 行角色列放占位 span） */
-.wk-child.wk-hrow{display:grid;grid-template-columns:112px 92px 78px 78px 132px 142px minmax(0,1fr) minmax(0,max-content);gap:12px;align-items:center}   /* T-267i311：小组列 64→92px，容「统筹2 + 专项」不再压字 */   /* T-267i233：修正 T-267i227 插入小组标签后整行**列宽错位**（角色/状态/节点/时间依次右移一列 → 中间空档过大）；现按原设计补回：标题112 标签64 角色78(容五字徽标) 状态78 节点90 时间142 备注1fr 操作max */   /* T-267i82：备注/意见列为弹性区（时间列右侧→按钮左侧整块，默认占满，余量全部给备注/驳回意见）；按钮区可收缩并折行 */   /* T-267i18/i67/i70：标题列缩到贴合最长标题，余量归备注列 */
+.wk-child.wk-hrow{display:grid;grid-template-columns:112px 108px 78px 78px 132px 142px minmax(0,1fr) minmax(0,max-content);gap:12px;align-items:center}   /* T-267i311/313：小组列 64→108px，容「统筹2 + 专项」及较长组名（超出省略） */   /* T-267i233：修正 T-267i227 插入小组标签后整行**列宽错位**（角色/状态/节点/时间依次右移一列 → 中间空档过大）；现按原设计补回：标题112 标签64 角色78(容五字徽标) 状态78 节点90 时间142 备注1fr 操作max */   /* T-267i82：备注/意见列为弹性区（时间列右侧→按钮左侧整块，默认占满，余量全部给备注/驳回意见）；按钮区可收缩并折行 */   /* T-267i18/i67/i70：标题列缩到贴合最长标题，余量归备注列 */
 .wk-child.wk-hrow>.hk-c{margin-left:12px}   /* T-267i70：下级行职位与状态徽标间距同步放宽 */
 .wk-hrow .hk-t{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wk-hrow .hk-c{display:inline-flex;justify-content:center}
@@ -21999,7 +22001,8 @@ function wkHistRender(){
         +'<b class="hk-t" title="'+wkEsc(x.name||x.username)+'">'+wkEsc(x.name||x.username)+'</b>'
         /* T-267i312（用户 2026-12-10「文书页面也要补齐」）：小组标签对所有层级都显示 ——
            部门文书视角下的组长行同样要看到「小组 + 常规/专项」。 */
-        +'<span class="wk-node-tag">'+(x.node_name?wkEsc(x.node_name):'')
+        +'<span class="wk-node-tag"'+(x.node_name?(' title="'+wkEsc(x.node_name)+'"'):'')+'>'
+          +(x.node_name?('<span class="nt-name">'+wkEsc(x.node_name)+'</span>'):'')
           +(x.node_name?(x.is_collab
               ?'<span class="wk-collab-tag" title="跨组协同人员">协同</span>'
               :(x.node_type==='special'
@@ -22025,7 +22028,8 @@ function wkHistRender(){
       inner+='<div class="wk-child wk-hrow">'
         +'<b class="hk-t" title="'+wkEsc(t)+'">'+wkEsc(t)+'</b>'
         /* T-267i309（用户 2026-12-10）：本人行同样区分小组与角色 */
-        +'<span class="wk-node-tag">'+(x.node_name?wkEsc(x.node_name):'')
+        +'<span class="wk-node-tag"'+(x.node_name?(' title="'+wkEsc(x.node_name)+'"'):'')+'>'
+          +(x.node_name?('<span class="nt-name">'+wkEsc(x.node_name)+'</span>'):'')
           +(x.node_name?(x.node_type==='special'
               ?'<span class="wk-special-tag" title="专项小组">专项</span>'
               :'<span class="wk-normal-tag" title="常规小组">常规</span>'):'')+'</span>'
