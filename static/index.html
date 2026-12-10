@@ -21997,12 +21997,14 @@ function wkHistRender(){
       var t=_hkRowTitle(x,rejN2[x.id]);
       inner+='<div class="wk-child wk-hrow wk-hrow-sub">'
         +'<b class="hk-t" title="'+wkEsc(x.name||x.username)+'">'+wkEsc(x.name||x.username)+'</b>'
-        +'<span class="wk-node-tag">'+((x.level===1&&x.node_name)?wkEsc(x.node_name):'')
-          +((x.level===1&&x.node_name)?(x.is_collab
+        /* T-267i312（用户 2026-12-10「文书页面也要补齐」）：小组标签对所有层级都显示 ——
+           部门文书视角下的组长行同样要看到「小组 + 常规/专项」。 */
+        +'<span class="wk-node-tag">'+(x.node_name?wkEsc(x.node_name):'')
+          +(x.node_name?(x.is_collab
               ?'<span class="wk-collab-tag" title="跨组协同人员">协同</span>'
               :(x.node_type==='special'
-                ?'<span class="wk-special-tag" title="专项小组成员">专项</span>'
-                :'<span class="wk-normal-tag" title="本组成员">常规</span>')):'')+'</span>'
+                ?'<span class="wk-special-tag" title="专项小组">专项</span>'
+                :'<span class="wk-normal-tag" title="常规小组">常规</span>')):'')+'</span>'
         +'<span class="hk-c"><span class="wk-badge">'+wkEsc(WK_ROLES[x.role_key]||'')+'</span></span>'
         +'<span class="hk-c">'+wkStBadge(x.status)+'</span>'
         +'<span class="hk-c" style="font-size:12px;color:var(--text2)">'+wkEsc(_wkNodeTxt(x))+'</span>'   /* T-267i249-bis：本行当前节点（节点+负责人） */
