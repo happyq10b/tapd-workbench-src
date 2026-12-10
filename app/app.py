@@ -13542,7 +13542,12 @@ def _wk_member_group_options(username, week):
     res = [{'node_id': nid, 'name': _wk_node_name(nid), 'kind': kind, 'count': cnt.get(nid, 0),
             'node_type': _wk_node_type(nid)}
            for nid, kind in out.items()]
-    res.sort(key=lambda x: (0 if x['kind'] == 'own' else 1, x['name']))
+    # T-267i285（用户 2026-12-10）：组员页小组排序 = **常规 → 专项 → 协同**（同类按名称）
+    def _rank(g):
+        if g['kind'] == 'collab':
+            return 2
+        return 1 if (g.get('node_type') == 'special') else 0
+    res.sort(key=lambda x: (_rank(x), x['name']))
     return res
 
 
