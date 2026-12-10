@@ -16115,7 +16115,24 @@ function orgApptFilterCfg(node,roleKey){
     selected:existing.map(function(a){return a.member_name;}),
     onConfirm:single?function(names){
       const nm=(names||[])[0];
-      if(!nm)return;                                     // 未选 → 不改
+      /* T-267i320（用户 2026-12-10「组长等该界面的所有人员筛选都要支持」）：
+         单选岗位也支持**取消勾选 = 免职**（原实现未选直接 return，等于不能减员）。 */
+      if(!nm){
+        if(!existing.length)return;
+        if(!confirm('解除「'+existing.map(function(a){return a.member_name;}).join('、')+'」的「'+rname+'」任职？\n\n点【保存修改】后才会生效。'))return;
+        existing.forEach(function(a){
+          const sid=String(a.id);
+          const ai=WG_APPT_DRAFT.add.findIndex(function(x){
+            return String(x._key||('draft_'+x.role_key+'_'+x.member_id))===sid;});
+          if(ai>=0){WG_APPT_DRAFT.add.splice(ai,1);return;}
+          if(a.draft)return;
+          if(!WG_APPT_DRAFT.del.some(function(x){return String(x.id)===sid;}))
+            WG_APPT_DRAFT.del.push({id:a.id,member_name:a.member_name||''});
+        });
+        renderOrgRoles();
+        toast('已解除「'+rname+'」任职（点【保存修改】后生效）');
+        return;
+      }
       const m=cands.filter(function(x){return x.name===nm;})[0];
       if(!m){toast('该成员不在候选范围内');return;}
       if(existing.length===1&&existing[0].member_name===nm)return;   // 没变
