@@ -21014,7 +21014,15 @@ function wkOpenCard(id){
     if(_rk==='dept_clerk'||_rk==='center_clerk'){
       var _roles=(ME&&ME.clerk_view_roles)||{};
       var _pick=_cv.filter(function(n){return _roles[n]===_rk;});
-      if(_pick.length)_cv=_pick;
+      if(_pick.length){
+        _cv=_pick;
+      }else{
+        /* T-267i308（用户 2026-12-10「部门文书点进来却是中心文书看板」）：
+           没有启用**当前视角对应**的文书版面时，**绝不跨角色跳转** ——
+           按普通方式打开，并提示去启用，避免张冠李戴。 */
+        _cv=[];
+        toast('当前视角未启用【'+(_rk==='dept_clerk'?'部门文书':'中心文书')+'】版面，已按普通方式打开；如需全量查看请在【综合看板】里启用');
+      }
     }
     var _go=function(){
       switchPage('workbench');
