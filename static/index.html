@@ -5259,9 +5259,9 @@ function applySynBtn(){
   }else{
     btn.title='切换至综合看板模式：展示所选部门架构下全部看板中的全部板块';
     btn.classList.remove('on');
-    // #129d：【综合配置】直接放出（不必先进综合看板）——显隐口径与【综合看板】一致
-    //（ME.syn_depts 非空）；无编辑权限者（纯追加人员）点击时按既有 can_edit 拦截提示
-    if(ed)ed.style.display=(ME.syn_depts&&ME.syn_depts.length)?'':'none';
+    /* T-267i297（用户 2026-12-10「文书不具备综合配置的权限」）：【综合配置】按**编辑权**显隐 ——
+       只看 ME.syn_edit_depts（部门长/总经理/管理员）；文书只有【综合看板】入口。 */
+    if(ed)ed.style.display=(ME&&ME.syn_edit_depts&&ME.syn_edit_depts.length)?'':'none';
     if(ed)ed.title='配置综合看板：多方案管理、可见板块与追加可见人员（标题处下拉可切换架构）';
   }
 }
