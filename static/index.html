@@ -21172,10 +21172,19 @@ function wkChildrenBrief(info){
      T-267i283（用户 2026-12-10）：① 细化为 **常规小组 → 专项小组 → 跨组协同**（之前只分了协同，
      专项组成员与常规组混排，看起来像「排序没生效」）。 */
   var _isSub=function(c){return !(c.status===''||c.status==='draft'||c.status==='rejected');};
-  var _grpRank=function(c){return c.is_collab?2:(c.node_type==='special'?1:0);};
+  /* T-267i284（用户 2026-12-10 更正两次，最终口径）：
+     ① **第一层排的是「小组」** —— 按小组性质：常规小组整块在前，专项小组整块在后；
+     ② 同一小组的人必须挨在一起（按小组名、节点 id 稳定排序）；
+     ③ 组内：常规成员 优先于 跨组协同；
+     ④ 之后才是 已提交在前 → 提交时间升序 → 姓名。 */
+  var _grpTier=function(c){return c.node_type==='special'?1:0;};
   subs.sort(function(a,b){
-    var ra=_grpRank(a),rb=_grpRank(b);
-    if(ra!==rb)return ra-rb;
+    var ga=_grpTier(a),gb=_grpTier(b);
+    if(ga!==gb)return ga-gb;
+    var na=String(a.node_name||''),nb=String(b.node_name||'');
+    if(na!==nb)return na.localeCompare(nb,'zh');
+    if((a.node_id||0)!==(b.node_id||0))return (a.node_id||0)-(b.node_id||0);
+    if(!!a.is_collab!==!!b.is_collab)return a.is_collab?1:-1;
     var sa=_isSub(a)?1:0,sb=_isSub(b)?1:0;
     if(sa!==sb)return sb-sa;
     if(sa===1){
