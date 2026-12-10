@@ -21401,6 +21401,15 @@ function wkSave(onDone){   /* T-267i111：可选 onDone —— 保存成功后�
    已留存在草稿中，可从周报历史继续编辑 */
 function wkSubmit(){
   _wkSyncEditing();                                            // T-267i84：先同步未失焦的编辑值
+  /* T-267i292（用户 2026-12-10）：**整张表空白** → 单独弹「没有内容」，与「某行必填未填」区分开 */
+  var _eff=(WK.rows||[]).filter(function(r){
+    if(r._locked)return false;
+    return String(r.board||'').trim()||String(r.item||'').trim()||String(r.progress||'').trim();
+  });
+  if(!_eff.length){
+    wxAlert('没有内容','当前周报没有任何事项，无法提交。请先填写至少一行（主要事项 / 完成情况）后再提交。');
+    return;
+  }
   var verr=_wkValidateRows();if(verr){wxAlert('必填项未填写',verr);return}
   var lerr=_wkCheckLen();if(lerr.length){wxAlert('内容超出长度上限，无法提交',lerr.join('\n'));return}   // T-267i84
   /* T-267i248（用户 2026-12-09）：提交后**不能重复提交覆盖** —— 提交前明确提醒；
@@ -21410,6 +21419,16 @@ function wkSubmit(){
     function(){ _wkSubmitDo(); });
 }
 function _wkSubmitDo(onlyUnsub){
+  /* T-267i292（用户 2026-12-10「提交内容是空白要弹窗提醒并拒绝」）：
+     提交前先看有没有**有效内容**（板块 / 事项 / 完成情况 任一非空），没有就弹窗拦下，不发请求。 */
+  var _eff=(WK.rows||[]).filter(function(r){
+    if(r._locked)return false;
+    return String(r.board||'').trim()||String(r.item||'').trim()||String(r.progress||'').trim();
+  });
+  if(!_eff.length){
+    wxAlert('没有内容','当前周报没有任何事项，无法提交。请先填写至少一行（主要事项 / 完成情况）后再提交。');
+    return;
+  }
   sgBegin();                                         // T-265e：两段式全程遮罩（保存+提交完成才释放）
   var ex=document.getElementById('wkExtras');
   var extras=ex?ex.value:'';
@@ -21447,7 +21466,9 @@ function _wkSubmitDo(onlyUnsub){
         /* T-267i254（用户 2026-12-09）：失败提示只留一句，草稿说明仅在确实生成了草稿时补一个短尾巴 */
         var _msg=e.message||'提交失败';
         /* T-267i267（用户 2026-12-09「连提示也没有」）：重复提交必须**弹窗**，不能只用一闪而过的 toast */
-        if(/^已提交/.test(_msg)){
+        if(/至少填写一行|内容/.test(_msg)&&/填写|为空/.test(_msg)){
+          wxAlert('没有内容', _msg);
+        }else if(/^已提交/.test(_msg)){
           wxAlert('不能重复提交', _msg.replace(/^已提交：/, '').replace(/（[^）]*）\s*$/, '').trim()
             +' 本周已提交，如需修改请让组长打回或反审核后再提交。');
         }else{
