@@ -14510,7 +14510,8 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', username
     want = {a.strip() for a in (accounts or '').split(',') if a.strip()}
     if want:
         done = [c for c in done if c['account'] in want]
-    pend = [c['name'] for c in chain if c['status'] not in ('submitted', 'reviewed', 'archived')]
+    pend = [c['name'] for c in chain if not c.get('no_items')
+            and c['status'] not in ('submitted', 'reviewed', 'archived')]
     order = {c: i for i, c in enumerate(COLUMN_CATEGORIES)}
     rows, sources = [], []
     _skip_scope = 0      # T-267i277：因「不在本人看板范围」被排除的行数
@@ -14878,7 +14879,10 @@ def weekly_submit(req: WeeklySaveReq, username: str = Depends(require_auth), req
     audit_log(username, client_ip(request), 'weekly_submit', week,
               f'{"重新" if resub else ""}提交周报（层级 {dlevel}，状态 {status}）')
     # T-267i38：附未提交下级名单——仅提示，不阻断（提交本身已成功）
-    pend_names = [c['name'] for c in children if c['is_chain'] and c['status'] not in ('submitted', 'reviewed', 'archived')]
+    # T-267i286（用户 2026-12-10）：未提交名单**剔除当周无汇报事项的人**（没事项不必催、也不该出现在提示里）
+    pend_names = [c['name'] for c in children
+                  if c['is_chain'] and not c.get('no_items')
+                  and c['status'] not in ('submitted', 'reviewed', 'archived')]
     return {'ok': True, 'status': status, 'resubmitted': resub, 'report_id': rid, 'pend': pend_names}
 
 
