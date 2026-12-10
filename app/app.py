@@ -14431,6 +14431,8 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', username
     pend = [c['name'] for c in chain if c['status'] not in ('submitted', 'reviewed', 'archived')]
     order = {c: i for i, c in enumerate(COLUMN_CATEGORIES)}
     rows, sources = [], []
+    _skip_scope = 0      # T-267i277：因「不在本人看板范围」被排除的行数
+    _skip_idle = 0       # 因「闲置看板」被排除的行数
     for c in sorted(done, key=lambda x: x['name']):
         rep = _wk_report_of(week, c['account'])
         if not rep:
@@ -14448,12 +14450,14 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', username
                 if _cr:
                     _bids_all.add(_cr[0]['board_id'])
             if _bids_all and all(_wk_board_idle(b) for b in _bids_all):
+                _skip_idle += 1
                 continue
             if _board_scope is not None:
                 # T-267i215：合并行可能带多个事项链接（a;b）→ 逐个反查看板；
                 # 任一链接的看板不在本人负责范围 → 整行不进入（无法归属）。
                 _bids = _bids_all
                 if not _bids or not _bids.issubset(_board_scope):
+                    _skip_scope += 1
                     continue          # 看板负责人不是本人（或含他人看板）→ 不进入集成范围
             rows.append({'category': r['category'] or COLUMN_CATEGORY_DEFAULT, 'board': r['board'],
                          'item': r['item'], 'progress': r['progress'],
@@ -14469,6 +14473,7 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', username
     else:
         rows.sort(key=lambda x: (order.get(x['category'], 9), x['board'], x['item'], x['src_name']))
     return {'week': week, 'rows': rows, 'sources': sources, 'pend': pend,
+            'skipped': {'scope': _skip_scope, 'idle': _skip_idle},
             'note': '已按类别与来源人排序拼接到编辑表格，可增删改后保存/提交为本级周报'}
 
 

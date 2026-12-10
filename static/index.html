@@ -20712,7 +20712,18 @@ function _wkSortByBoardSrc(rows){
 function wkAssemble(){
   var sel=_wkAsmSelAccounts();if(!sel)return;
   _wkAsmFetch(sel).then(function(r){
-    if(!r.rows||!r.rows.length){toast('所选人员还没有可集成的内容'+(r.pend&&r.pend.length?('；未提交：'+r.pend.join('、')):''));return}
+    if(!r.rows||!r.rows.length){
+      /* T-267i277（用户 2026-12-10）：空结果要**说清原因**，且「未提交」只列**本次勾选的人**，
+         不能把没勾的人（如未提交成员）也列出来，看起来像被误选。 */
+      var _names={};(WK.info&&WK.info.children||[]).forEach(function(c){_names[c.account]=c.name;});
+      var _selNames=sel.map(function(a){return _names[a]||a;});
+      var _pendSel=(r.pend||[]).filter(function(n){return _selNames.indexOf(n)>=0;});
+      var _sk=r.skipped||{}; var _skN=(_sk.scope||0)+(_sk.idle||0);
+      var _msg;
+      if(_pendSel.length)_msg='所选人员还没有可集成的内容；未提交：'+_pendSel.join('、');
+      else if(_skN)_msg='所选人员的周报内容不在你可集成的范围内（'+_skN+' 条被排除：看板不属于你负责的小组，或看板未绑定小组）';
+      else _msg='所选人员的周报里没有可集成的事项';
+      toast(_msg);return}
     // T-260（用户口径）：重复来源提示在【集成下级】——已有集成数据的人员，确认后覆盖更新其全部集成行
     // T-267i43：重复判定只看**当前表格实际行**(WK.rows)——不再兜底数 info.items 旧快照
     //（清空集成/新会话后表格已无集成行，旧保存快照不属于当前表格，误报"已存在"）
