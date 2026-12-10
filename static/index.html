@@ -21972,10 +21972,12 @@ function wkHistRender(){
   selW.forEach(function(w){
     var arch=!!WK_H.archives[w];
     /* T-267i19：组内行按更新时间降序（最新变动的行排最前） */
+    /* T-267i317：排序跟随后端下发的 sort_idx（= 撰写页集成列表口径：小组顺序 + 姓名），
+       不再按更新时间倒序。 */
     var mine=WK_H.own.filter(function(x){return x.week===w&&_hkPass(x);})
-      .sort(function(a,b){return (b.updated_at||'').localeCompare(a.updated_at||'');});
+      .sort(function(a,b){return (a.sort_idx||0)-(b.sort_idx||0);});
     var subs=WK_H.children.filter(function(x){return x.week===w&&_hkPass(x);})
-      .sort(function(a,b){return (b.updated_at||'').localeCompare(a.updated_at||'');});
+      .sort(function(a,b){return (a.sort_idx||0)-(b.sort_idx||0);});
     if(!mine.length&&!subs.length)return;
     /* T-267i15：打回件编号——同周内按提交时间升序「打回1/打回2…」，完整展示不截断 */
     function _rejSeq(rows){

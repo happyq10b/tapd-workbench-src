@@ -15487,6 +15487,27 @@ def weekly_history(role: str = '', username: str = Depends(require_auth)):
             _r['node_person'] = ''
             _r['node_stage_role'] = ''
             _r['node_stage_name'] = ''
+    # T-267i317（用户 2026-12-10「周报历史的排序参考周报撰写」）：
+    #   历史列表按**小组顺序 + 姓名**排（与撰写页集成列表同一口径），不再按记录 id 倒序。
+    try:
+        _ord_src = _wk_children(username, ctx, _wk_default_week()) if ctx else []
+        _node_ord = {}
+        for _c in _ord_src:
+            _n = int(_c.get('node_id') or 0)
+            if _n not in _node_ord:
+                _node_ord[_n] = len(_node_ord)
+
+        def _hist_key(_x):
+            return (_node_ord.get(int(_x.get('node_id') or 0), 999),
+                    _x.get('name') or '', -int(_x['id']))
+        own.sort(key=_hist_key)
+        children.sort(key=_hist_key)
+        for _i, _r in enumerate(own):
+            _r['sort_idx'] = _i
+        for _i, _r in enumerate(children):
+            _r['sort_idx'] = _i
+    except Exception:
+        pass
     archives = {r['week']: r['archived_at'] for r in dbq('SELECT week, archived_at FROM weekly_archive')}
     # T-264：各周报的来源人集合（历史页来源人筛选用；src_name 行内「;」分隔）
     ids = [r['id'] for r in own] + [r['id'] for r in children]
