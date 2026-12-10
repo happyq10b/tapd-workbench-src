@@ -2973,6 +2973,10 @@ function goLogin(){
             <button id="bandNewBoardBtn" class="syn-band-btn"
               onclick="bandBoardManage()" title="查看看板配置、负责人与参与人（有权限时可编辑；无权限只读，可筛选与拖拽排序）">看板管理</button>
           </span>
+          <span class="tb-band-head-entry" id="selAllEntry" style="display:none">
+            <button id="bandSelAllBtn" class="syn-band-btn" onclick="bandSelAllToggle()"
+              title="一键选中当前全部可见看板；再点取消全部选择">全选</button>
+          </span>
           <!-- 归属年份筛选已移入下方筛选工具栏（2026-11-06 #81 用户需求）：
                改为与周数同款的 combo 多选下拉，与本栏解耦。 -->
           <!-- 【看板管理】入口已按 2026-11-10 需求移除：单看板配置由看板卡片上的
@@ -5225,6 +5229,10 @@ function renderPermissionEntries(){
   const synE=document.getElementById('synEntry');
   if(synE)synE.style.display=(ME.syn_depts&&ME.syn_depts.length)?'':'none';
   applySynBtn();
+  /* T-267i298：有可见看板就给【全选】入口（不依赖看板管理权限） */
+  const saE=document.getElementById('selAllEntry');
+  if(saE)saE.style.display=((ME.boards||[]).length||(typeof SYN_MODE!=='undefined'&&SYN_MODE))?'':'none';
+  syncSelAllBtn();
 }
 
 // ── 综合看板模式（T-211 2026-11-24）────────────────────────────
@@ -6473,12 +6481,13 @@ function renderTabs(){
   syncBoardBandHeight();
   // 徽标 n/N（T-212-ter-3）：renderTabs 重建 tab DOM 后按当前筛选同步 n/N
   if(typeof syncTabCounts==='function')syncTabCounts();
+  if(typeof syncSelAllBtn==='function')syncSelAllBtn();   // T-267i298：全选/取消 文案随选中态
   // 标题后的「已选看板」明细（2026-11-10 #126）：按 ME.boards 顺序列出当前选中项
   //   （选择顺序会随取消/重选漂移，按目录顺序展示更稳定）；全量进悬停提示。
   const selHint=document.getElementById('boardSelHint');
   if(selHint){
     if(typeof SYN_MODE!=='undefined'&&SYN_MODE){
-      selHint.textContent='🧩 综合看板：'+SYN_MODE.name+'（全部看板聚合展示）';
+      selHint.textContent='综合看板：'+SYN_MODE.name;   /* T-267i298：去掉 emoji 与括号说明，标题简洁 */
       selHint.title='综合看板模式：展示「'+SYN_MODE.name+'」架构下全部看板中的全部板块'+(SYN_MODE.nodeIds.length>1?'（多架构累加）':'')+'；点【普通看板】退出';
     }else if(curBoards.size){
       const known=(ME&&ME.boards||[]).filter(function(b){return curBoards.has(b.board_id);})
@@ -7929,6 +7938,38 @@ async function deleteDeptPost(pid){
     toast('已删除');
     await openDeptIntroModal();
   }catch(e){toast(e.message)}
+}
+/* T-267i298（用户 2026-12-10）：看板带【全选 / 取消】—— 一键选中或清空当前可见看板 */
+function selAllCandidates(){
+  var list=(typeof SYN_MODE!=='undefined'&&SYN_MODE&&SYN_MODE.boards)?SYN_MODE.boards:((ME&&ME.boards)||[]);
+  return list.map(function(b){return b.board_id;}).filter(Boolean);
+}
+function syncSelAllBtn(){
+  var btn=document.getElementById('bandSelAllBtn');
+  if(!btn)return;
+  var ids=selAllCandidates();
+  var all=ids.length>0&&ids.every(function(id){return curBoards.has(id);});
+  btn.textContent=all?'取消':'全选';
+  btn.title=all?'取消当前全部看板选择':'一键选中当前全部可见看板（'+ids.length+' 个）';
+}
+function bandSelAllToggle(){
+  var ids=selAllCandidates();
+  if(!ids.length){toast('当前没有可选看板');return}
+  var all=ids.every(function(id){return curBoards.has(id);});
+  if(all){
+    curBoards=new Set();
+    curBoard='';
+    LAST_EMPTY_REASON='已取消选择';
+  }else{
+    curBoards=new Set(ids);
+    curBoard=ids[ids.length-1];
+    curYears=new Set([YEAR_DEFAULT]);
+    /* 全选后把对应架构全部展开，否则看板卡片不渲染、用户看不到选中态 */
+    ids.forEach(function(id){ try{ ensureDeptOpen(id); }catch(e){} });
+  }
+  if(CUR_DEPT)backToBoardList();
+  renderTabs();syncSelAllBtn();renderProgress();updateNewBtn();
+  if(curBoards.size){reload(1);}else{renderEmptyBoardState();}
 }
 function pickBoard(bid){
   // T-267i144：从「无架构看板」打开的是临时视图 —— 点其他看板即退出，恢复常规 tabs
