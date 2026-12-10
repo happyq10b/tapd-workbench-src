@@ -462,7 +462,9 @@ button{font-family:inherit}
 .tree-dept.cur{border-color:var(--primary);box-shadow:0 0 0 2px rgba(22,119,255,.10)}
 .tree-dept.cur .dept-home{border-color:var(--primary);color:var(--primary);background:#eef5ff}
 .tree-dept:hover{border-color:var(--primary);color:var(--primary)}
-.tree-dept.open{background:#eef5ff;border-color:var(--primary);color:var(--primary)}
+/* T-267i299（用户 2026-12-10「这个浅蓝色状态不需要」）：展开态不再整块染蓝 ——
+   仅靠箭头旋转 + 数量徽标高亮表达「已展开」，避免与选中态混淆 */
+.tree-dept.open{background:#fff;border-color:var(--border);color:var(--text)}
 .tree-dept .chev{display:inline-block;transition:transform .2s;color:var(--text2);font-size:11px;position:relative}
 /* 指针类图形（▶ 展开箭头）实测仅 19×10，过小难点。
    修法：**视觉尺寸完全不变**，用 ::after 伪元素把点击热区扩到 24×24（不占布局空间）。 */
@@ -7941,8 +7943,17 @@ async function deleteDeptPost(pid){
 }
 /* T-267i298（用户 2026-12-10）：看板带【全选 / 取消】—— 一键选中或清空当前可见看板 */
 function selAllCandidates(){
-  var list=(typeof SYN_MODE!=='undefined'&&SYN_MODE&&SYN_MODE.boards)?SYN_MODE.boards:((ME&&ME.boards)||[]);
-  return list.map(function(b){return b.board_id;}).filter(Boolean);
+  /* T-267i299（用户 2026-12-10）：全选**只针对当前启用的架构**（已展开的那些）——
+     没展开/没启用的架构，其看板不参与全选。综合模式下全部看板都在展示，按全部算。 */
+  if(typeof SYN_MODE!=='undefined'&&SYN_MODE&&SYN_MODE.boards){
+    return SYN_MODE.boards.map(function(b){return b.board_id;}).filter(Boolean);
+  }
+  var out=[];
+  ((ME&&ME.boards)||[]).forEach(function(b){
+    var d=b.dept||UNASSIGNED_KEY;
+    if(DEPT_OPEN[d]&&b.board_id)out.push(b.board_id);
+  });
+  return out;
 }
 function syncSelAllBtn(){
   var btn=document.getElementById('bandSelAllBtn');
@@ -7964,8 +7975,6 @@ function bandSelAllToggle(){
     curBoards=new Set(ids);
     curBoard=ids[ids.length-1];
     curYears=new Set([YEAR_DEFAULT]);
-    /* 全选后把对应架构全部展开，否则看板卡片不渲染、用户看不到选中态 */
-    ids.forEach(function(id){ try{ ensureDeptOpen(id); }catch(e){} });
   }
   if(CUR_DEPT)backToBoardList();
   renderTabs();syncSelAllBtn();renderProgress();updateNewBtn();
