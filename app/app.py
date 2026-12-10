@@ -3514,6 +3514,9 @@ def me(username: str = Depends(require_auth)):
             # T-267i295：本人启用了【文书版面】的架构节点（前端事项链接穿透用）
             'clerk_view_depts': [r['dept_node_id'] for r in dbq(
                 'SELECT dept_node_id FROM syn_clerk_view WHERE clerk=?', (username,))],
+            # T-267i307：每项对应的文书角色（前端按当前周报视角选对应的综合看板）
+            'clerk_view_roles': {r['dept_node_id']: r['role_key'] for r in dbq(
+                'SELECT dept_node_id, role_key FROM syn_clerk_view WHERE clerk=?', (username,))},
             'dept_names': {r['id']: r['name'] for r in dbq('SELECT id, name FROM org_nodes')},
             'syn_invite_count': dbq('SELECT COUNT(*) n FROM syn_config_invite '
                                     'WHERE member=? AND status=?', (username, 'pending'))[0]['n'],  # T-225
@@ -3765,7 +3768,17 @@ def _filter_cards_for_user(username, boards, columns, *, board_id=None, board_id
                 return False
             cols = gc.get(r['board_id'])
             return cols is None or (r.get('column_id') or '') in cols
-        mine = [r for r in mine if _syn_hit(r) or _card_ident_hit(r)]
+        # T-267i307（用户 2026-12-10「可见不能仅限于到板块，要到事项」）：
+        #   【文书版面】授予的看板 → 其下**全部事项**对文书/部门长/总经理可见，
+        #   不再被事项级身份过滤（负责人/参与人）剔掉。仅综合看板上下文生效（文书本人）。
+        _cv_boards = set()
+        try:
+            _in_syn_ctx = bool(_g and _g.get('username') == username)
+            for _n in _clerk_view_grant_nodes(username, include_self=_in_syn_ctx):
+                _cv_boards |= _clerk_view_scope_boards(_n)
+        except Exception:
+            _cv_boards = set()
+        mine = [r for r in mine if _syn_hit(r) or (r['board_id'] in _cv_boards) or _card_ident_hit(r)]
     # 层级过滤：card_id 精确查询不受层级限制；parent_id → 该父项的子事项；
     # level='top' → 只看顶层；level='all' → 全部层级（导出用）
     if card_id:

@@ -21008,6 +21008,14 @@ function wkOpenCard(id){
      先进入该架构的综合视图（全量可见），再弹详情，避免因权限不足看不到内容。 */
   var _cv=(ME&&ME.clerk_view_depts)||[];
   if(_cv.length){
+    /* T-267i307（用户 2026-12-10）：按当前周报视角选对应的文书版面 ——
+       部门文书视角 → 部门文书综合看板；中心文书视角 → 中心文书综合看板。 */
+    var _rk=(typeof WK!=='undefined'&&WK)?(WK.role||''):'';
+    if(_rk==='dept_clerk'||_rk==='center_clerk'){
+      var _roles=(ME&&ME.clerk_view_roles)||{};
+      var _pick=_cv.filter(function(n){return _roles[n]===_rk;});
+      if(_pick.length)_cv=_pick;
+    }
     var _go=function(){
       switchPage('workbench');
       setTimeout(function(){ if(typeof openDetail==='function')openDetail(id); },150);
