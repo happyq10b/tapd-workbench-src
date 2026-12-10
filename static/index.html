@@ -5283,7 +5283,10 @@ async function synPickAndEnter(){
   var d=null;
   try{ d=await api('/api/syn-my-schemes'); }
   catch(e){ toast(e.message||'读取方案失败'); return; }
-  var items=((d&&d.items)||[]).filter(function(it){return it.schemes&&it.schemes.length;});
+  /* T-267i295：文书即使没有任何方案，也要能看到【文书版面】选项 */
+  var items=((d&&d.items)||[]).filter(function(it){
+    return (it.schemes&&it.schemes.length)||(it.clerk_view&&it.clerk_view.can);
+  });
   if(!items.length){
     // 一个方案都没有（纯追加 / 无接收行）→ 保持旧兜底：按可见架构直接进
     var nids=((ME&&ME.syn_depts)||[]).slice();
@@ -5291,9 +5294,10 @@ async function synPickAndEnter(){
     enterSynMode(nids.map(synNodeName), nids);
     return;
   }
-  SYN_MY={items:items,pick:{}};
+  SYN_MY={items:items,pick:{},clerkPick:{}};
   items.forEach(function(it){
     it.schemes.forEach(function(s){SYN_MY.pick[s.id]=(s.status==='active');});
+    SYN_MY.clerkPick[it.dept_node_id]=!!((it.clerk_view||{}).enabled);   // T-267i295
   });
   synPaintMy();
   openModal('synMyModal');
@@ -5303,8 +5307,24 @@ function synPaintMy(){
   if(!box||!SYN_MY)return;
   var keepTop=box.scrollTop||0;   // T-241：勾选重绘别把列表滚回顶部
   box.innerHTML=SYN_MY.items.map(function(it){
+    var cv=it.clerk_view||{};
+    /* T-267i295（用户 2026-12-10）：【文书版面】——仅本架构文书可见；与方案互斥 */
+    var cvRow='';
+    if(cv.can){
+      var cvOn=!!SYN_MY.clerkPick[it.dept_node_id];
+      cvRow='<label class="syn-my-row syn-cv-row" style="display:flex;align-items:center;gap:8px;padding:6px 8px;'
+        +'border:1px solid '+(cvOn?'#b7a4e6':'var(--border)')+';border-radius:6px;margin-bottom:4px;cursor:pointer;'
+        +(cvOn?'background:#f7f4ff;':'background:#fcfcfd;')+'">'
+        +'<input type="checkbox"'+(cvOn?' checked':'')+' onchange="synMyClerkToggle('+it.dept_node_id+',this.checked)">'
+        +'<span style="flex:1;min-width:0;font-size:12.5px"><b style="color:#5b3fa8">文书版面</b>'
+        +'<span style="color:var(--text3);font-size:11px">　全量查看本架构内容</span>'
+        +'<span style="color:#7c3aed;font-size:11px">　'+(cv.role_key==='center_clerk'?'总经理同步可见':'部门长同步可见')+'</span></span>'
+        +'<span style="color:var(--text3);font-size:11px;flex-shrink:0">与方案互斥</span>'
+        +'</label>';
+    }
     return '<div style="margin-bottom:10px">'
       +'<div style="font-size:13px;font-weight:600;margin-bottom:4px">'+esc(it.dept_name)+'</div>'
+      +cvRow
       +it.schemes.map(function(s){
         var on=!!SYN_MY.pick[s.id];
         return '<label class="syn-my-row" style="display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--border);'
@@ -5345,9 +5365,26 @@ function synFitMyList(){
   box.style.maxHeight=Math.max(60,Math.ceil(headH+4*pitch+h)+2)+'px';   // +2：留出第 5 行下边框，不被 overflow 裁掉
   box.style.overflowY='auto';
 }
+/* T-267i295：文书版面与普通方案互斥（同架构内二选一） */
+function synMyClerkToggle(nid,on){
+  if(!SYN_MY)return;
+  SYN_MY.clerkPick[nid]=!!on;
+  if(on){
+    SYN_MY.items.forEach(function(it){
+      if(Number(it.dept_node_id)!==Number(nid))return;
+      it.schemes.forEach(function(s){SYN_MY.pick[s.id]=false;});
+    });
+  }
+  synPaintMy();
+}
 function synMyToggle(sid,on){   // T-212：**同一架构内单选**，不同架构可同时各选一个
   if(!SYN_MY)return;
   SYN_MY.pick[sid]=on;
+  if(on){   // T-267i295：选了方案 → 同架构的文书版面自动取消
+    SYN_MY.items.forEach(function(it){
+      if(it.schemes.some(function(s){return String(s.id)===String(sid);}))SYN_MY.clerkPick[it.dept_node_id]=false;
+    });
+  }
   if(on){
     SYN_MY.items.forEach(function(it){
       var inThis=it.schemes.some(function(s){return String(s.id)===String(sid);});
@@ -5384,10 +5421,16 @@ async function synMyApply(){
   var sel=[];
   for(var i=0;i<SYN_MY.items.length;i++){
     var it=SYN_MY.items[i];
-    var ids=it.schemes.filter(function(s){return SYN_MY.pick[s.id];}).map(function(s){return s.id;});
+    var cv=it.clerk_view||{};
+    var cvOn=!!SYN_MY.clerkPick[it.dept_node_id];
+    if(cv.can){
+      try{ await api('/api/syn/clerk-view',{method:'POST',body:JSON.stringify({dept_node_id:it.dept_node_id,enabled:cvOn?1:0})}); }
+      catch(e){ toast(e.message||'文书版面保存失败'); return; }
+    }
+    var ids=cvOn?[]:it.schemes.filter(function(s){return SYN_MY.pick[s.id];}).map(function(s){return s.id;});
     try{ await api('/api/syn-my-schemes/'+it.dept_node_id,{method:'POST',body:JSON.stringify({scheme_ids:ids})}); }
     catch(e){ toast(e.message||'保存失败'); return; }
-    if(ids.length) sel.push(it);
+    if(ids.length||cvOn) sel.push(it);
   }
   // T-242：没选任何方案 = 返回普通看板（用户 2026-11-26 15:1x 明确：「全部不选就相当于返回普通看板」）
   if(!sel.length){
@@ -5398,6 +5441,7 @@ async function synMyApply(){
     return;
   }
   closeModal('synMyModal');
+  try{ ME=await api('/api/me'); }catch(e){}   // T-267i295：刷新 clerk_view_depts（事项链接穿透用）
   var names=sel.map(function(x){return x.dept_name;});
   var nids=sel.map(function(x){return x.dept_node_id;});
   SYN_MY=null;
@@ -20880,6 +20924,23 @@ function wkAsmClearPull(){
 function wkOpenCard(id){
   if(!id)return;
   if(typeof wkStashEdit==='function')wkStashEdit();   // T-267i8：跳转前暂存编辑会话（返回撰写页自动恢复，不弹确认）
+  /* T-267i295（用户 2026-12-10）：文书启用了【文书版面】时，事项链接**穿透到文书版面**打开 ——
+     先进入该架构的综合视图（全量可见），再弹详情，避免因权限不足看不到内容。 */
+  var _cv=(ME&&ME.clerk_view_depts)||[];
+  if(_cv.length){
+    var _go=function(){
+      switchPage('workbench');
+      setTimeout(function(){ if(typeof openDetail==='function')openDetail(id); },150);
+      toast('已在【文书版面】中打开事项详情');
+    };
+    if(typeof SYN_MODE!=='undefined'&&SYN_MODE&&(SYN_MODE.nodeIds||[]).some(function(n){return _cv.indexOf(n)>=0;})){
+      _go();return;
+    }
+    var _names=_cv.map(function(n){return (ME.dept_names&&ME.dept_names[n])||'';}).filter(Boolean);
+    enterSynMode(_names.length?_names:_cv.map(String), _cv, {silent:true});
+    setTimeout(_go,600);
+    return;
+  }
   switchPage('workbench');                     // 详情弹窗在工作台层级之上
   setTimeout(function(){ if(typeof openDetail==='function')openDetail(id); },150);
   toast('已打开事项详情，返回周报时会自动恢复编辑内容');

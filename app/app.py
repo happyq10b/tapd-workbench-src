@@ -1948,6 +1948,25 @@ def user_allowed(username: str, arch_only: bool = False, include_archived: bool 
     # arch_only（@ 候选池等口径）不应用综合授予 —— 成员可见权扩展不改变 @ 池
     if arch_only:
         return boards, columns
+    # T-267i295（用户 2026-12-10）：【文书版面】授予 —— 与综合看板授予同层，
+    #   **并集叠加**（绝不覆盖/收窄原有权限），可见即可评论（评论走同一 user_allowed）。
+    try:
+        _cv_nodes = _clerk_view_grant_nodes(username)
+    except Exception:
+        _cv_nodes = set()
+    if _cv_nodes:
+        _cvb = set()
+        for _n in _cv_nodes:
+            try:
+                _cvb |= _syn_scope_board_ids(_n)
+            except Exception:
+                pass
+        if _cvb:
+            if boards is not None:
+                boards = set(boards) | _cvb
+            if columns is not None:
+                for _b in _cvb:
+                    columns.pop(_b, None)      # 授予看板 → 全部板块放开
     g = _SYN_CTX.get()
     if not g or g.get('username') != username:
         return boards, columns
@@ -3469,6 +3488,10 @@ def me(username: str = Depends(require_auth)):
             'can_create_board': can_create_board,  # #205ad-cis 新建看板入口显隐（部门负责人及以上）
             'syn_edit_depts': sorted(_syn_edit),   # T-211 综合配置按钮显隐（默认可见人员）
             'syn_depts': syn_depts,                # T-211/T-237 综合看板按钮显隐（默认 ∪ active 接收）
+            # T-267i295：本人启用了【文书版面】的架构节点（前端事项链接穿透用）
+            'clerk_view_depts': [r['dept_node_id'] for r in dbq(
+                'SELECT dept_node_id FROM syn_clerk_view WHERE clerk=?', (username,))],
+            'dept_names': {r['id']: r['name'] for r in dbq('SELECT id, name FROM org_nodes')},
             'syn_invite_count': dbq('SELECT COUNT(*) n FROM syn_config_invite '
                                     'WHERE member=? AND status=?', (username, 'pending'))[0]['n'],  # T-225
             'can_manage_staff': _sp[0],            # T-191d 人员管理入口显隐（部门负责人及以上）
@@ -8364,6 +8387,54 @@ def syn_invite_decide(iid: int, req: SynInviteDecideReq, username: str = Depends
     return {'ok': True}
 
 
+def _clerk_nodes(username):
+    """我担任文书（部门文书 / 中心文书）的架构节点集合。"""
+    return {int(r['node_id']) for r in dbq(
+        """SELECT a.node_id FROM org_appointments a JOIN team_members m ON m.id=a.member_id
+           WHERE m.account=? AND a.role_key IN ('dept_clerk','center_clerk')""", (username,))}
+
+
+def _clerk_view_row(nid):
+    """T-267i295（用户 2026-12-10）：【文书版面】配置行（一个架构最多一条）。"""
+    r = dbq('SELECT dept_node_id, clerk, role_key, created_at FROM syn_clerk_view WHERE dept_node_id=?',
+            (int(nid),))
+    return dict(r[0]) if r else None
+
+
+def _clerk_view_enabled_by(username, nid):
+    row = _clerk_view_row(nid)
+    return bool(row and (row.get('clerk') or '') == username)
+
+
+def _clerk_view_grant_nodes(username):
+    """当前用户因【文书版面】获得的**额外可见架构**：
+
+    · 部门文书启用 → 该部门长（dept_head@该部门）获得该部门全量可见；
+    · 中心文书启用 → 总经理（gm）获得该中心全量可见；
+    · 启用人文书本人同样获得该架构全量可见（否则自己看不到要写的内容）。
+    返回节点 id 集合；**只增不减**（调用方做并集）。
+    """
+    out = set()
+    for r in dbq('SELECT dept_node_id, clerk, role_key FROM syn_clerk_view'):
+        nid = int(r['dept_node_id'])
+        if (r['clerk'] or '') == username:
+            out.add(nid)
+            continue
+        if r['role_key'] == 'dept_clerk':
+            if _wk_appt_on(nid, 'dept_head') and _wk_appt_on(nid, 'dept_head')['account'] == username:
+                out.add(nid)
+        elif r['role_key'] == 'center_clerk':
+            if _is_gm(username):
+                out.add(nid)
+    return out
+
+
+def _is_gm(username):
+    r = dbq("""SELECT 1 FROM org_appointments a JOIN team_members m ON m.id=a.member_id
+               WHERE m.account=? AND a.role_key='gm' LIMIT 1""", (username,))
+    return bool(r)
+
+
 def _syn_my_schemes_payload(dept_node_id: int, username: str):
     """T-235/T-237：**单个架构**的方案选择清单（GET 主体；T-212 多架构复用）。
 
@@ -8377,7 +8448,8 @@ def _syn_my_schemes_payload(dept_node_id: int, username: str):
     if not node or node['node_type'] not in ('dept', 'center'):
         raise HTTPException(404, '部门架构不存在')
     dedit = _syn_default_depts(username)
-    if dept_node_id not in dedit and dept_node_id not in _syn_extra_depts(username):
+    if (dept_node_id not in dedit and dept_node_id not in _syn_extra_depts(username)
+            and dept_node_id not in _clerk_nodes(username)):
         raise HTTPException(403, '你未被加入「%s」综合看板的接收名单' % node['name'])
     received = {}
     try:
@@ -8431,8 +8503,26 @@ def _syn_my_schemes_payload(dept_node_id: int, username: str):
                     'cols_count': len([x for x in s['columns'].split(',') if x]),
                     'status': s['status']})
     out.sort(key=lambda x: x['id'])
+    # T-267i295（用户 2026-12-10）：【文书版面】—— 仅本架构的文书可启用；与其他方案互斥
+    _cv_row = _clerk_view_row(dept_node_id)
+    _my_clerk_rk = ''
+    if _wk_appt_on(dept_node_id, 'dept_clerk') and _wk_appt_on(dept_node_id, 'dept_clerk')['account'] == username:
+        _my_clerk_rk = 'dept_clerk'
+    elif _wk_appt_on(dept_node_id, 'center_clerk') and _wk_appt_on(dept_node_id, 'center_clerk')['account'] == username:
+        _my_clerk_rk = 'center_clerk'
+    _grantee = ''
+    if _cv_row:
+        if _cv_row['role_key'] == 'dept_clerk':
+            _dh = _wk_appt_on(dept_node_id, 'dept_head')
+            _grantee = ('部门长 ' + _dh['name']) if _dh else '部门长'
+        else:
+            _grantee = '总经理'
     return {'dept_node_id': dept_node_id, 'dept_name': node['name'],
-            'can_edit': dept_node_id in dedit, 'schemes': out}
+            'can_edit': dept_node_id in dedit, 'schemes': out,
+            'clerk_view': {'can': bool(_my_clerk_rk), 'role_key': _my_clerk_rk,
+                           'enabled': bool(_cv_row and _cv_row['clerk'] == username),
+                           'owner': (_cv_row['clerk'] if _cv_row else ''),
+                           'grantee': _grantee}}
 
 
 @app.get('/api/syn-my-schemes')
@@ -8445,7 +8535,8 @@ def syn_my_schemes(dept_node_id: int = None, username: str = Depends(require_aut
     """
     if dept_node_id:
         return _syn_my_schemes_payload(dept_node_id, username)
-    allowed = sorted(set(_syn_default_depts(username)) | set(_syn_extra_depts(username)))
+    allowed = sorted(set(_syn_default_depts(username)) | set(_syn_extra_depts(username))
+                     | set(_clerk_nodes(username)))   # T-267i295：文书默认具备【文书版面】
     items = []
     for nid in allowed:
         try:
@@ -8453,6 +8544,48 @@ def syn_my_schemes(dept_node_id: int = None, username: str = Depends(require_aut
         except HTTPException:
             continue
     return {'items': items}
+
+
+class ClerkViewReq(BaseModel):
+    dept_node_id: int = 0
+    enabled: int = 0
+
+
+@app.post('/api/syn/clerk-view')
+def syn_clerk_view_set(req: ClerkViewReq, username: str = Depends(require_auth), request: Request = None):
+    """T-267i295（用户 2026-12-10）：启用 / 关闭【文书版面】。
+
+    · 只有本架构的文书（部门文书 / 中心文书）可开关；
+    · **与其他方案互斥**：启用 → 本人该架构下所有已接收方案置 exited；
+      关闭 → 不影响方案（可再选）。
+    · 权限同步只做**并集**：部门文书 → 部门长全量可见；中心文书 → 总经理全量可见；
+      文书本人同样全量可见。不覆盖、不降低、不移除任何既有权限。
+    """
+    nid = int(req.dept_node_id or 0)
+    node = _org_node(nid)
+    if not node or node['node_type'] not in ('dept', 'center'):
+        raise HTTPException(404, '部门架构不存在')
+    rk = ''
+    if _wk_appt_on(nid, 'dept_clerk') and _wk_appt_on(nid, 'dept_clerk')['account'] == username:
+        rk = 'dept_clerk'
+    elif _wk_appt_on(nid, 'center_clerk') and _wk_appt_on(nid, 'center_clerk')['account'] == username:
+        rk = 'center_clerk'
+    if not rk:
+        raise HTTPException(403, '只有「%s」的文书才能启用文书版面' % node['name'])
+    if int(req.enabled or 0):
+        dbe('INSERT INTO syn_clerk_view(dept_node_id, clerk, role_key, created_at) VALUES (?,?,?,?) '
+            'ON CONFLICT(dept_node_id) DO UPDATE SET clerk=excluded.clerk, role_key=excluded.role_key, '
+            'created_at=excluded.created_at', (nid, username, rk, _wk_now()))
+        # 互斥：同架构下的普通方案全部退出（不删除方案本身，只退出适用）
+        dbe("UPDATE syn_scheme_member SET status='exited', updated_at=? WHERE dept_node_id=? AND username=?",
+            (_wk_now(), nid, username))
+        audit_log(username, client_ip(request), 'update', '综合看板方案选择',
+                  '启用【文书版面】（%s）' % node['name'], 'success')
+    else:
+        dbe('DELETE FROM syn_clerk_view WHERE dept_node_id=?', (nid,))
+        audit_log(username, client_ip(request), 'update', '综合看板方案选择',
+                  '关闭【文书版面】（%s）' % node['name'], 'success')
+    return {'ok': True, 'enabled': int(req.enabled or 0)}
 
 
 class SynMySchemesReq(BaseModel):
@@ -8469,7 +8602,8 @@ def syn_my_schemes_select(nid: int, req: SynMySchemesReq, username: str = Depend
     node = _org_node(nid)
     if not node or node['node_type'] not in ('dept', 'center'):
         raise HTTPException(404, '部门架构不存在')
-    if nid not in _syn_default_depts(username) and nid not in _syn_extra_depts(username):
+    if (nid not in _syn_default_depts(username) and nid not in _syn_extra_depts(username)
+            and nid not in _clerk_nodes(username)):
         raise HTTPException(403, '你未被加入「%s」综合看板的接收名单' % node['name'])
     mine = {r['scheme_id'] for r in
             dbq('SELECT scheme_id FROM syn_scheme_member WHERE dept_node_id=? AND username=?',
@@ -8489,6 +8623,9 @@ def syn_my_schemes_select(nid: int, req: SynMySchemesReq, username: str = Depend
     want = set(want_list)
     for sid in mine:
         _syn_scheme_receive(nid, username, sid, 'active' if sid in want else 'exited')
+    # T-267i295：选了普通方案 → 本人的【文书版面】自动关闭（互斥的另一半）
+    if want and _clerk_view_enabled_by(username, nid):
+        dbe('DELETE FROM syn_clerk_view WHERE dept_node_id=? AND clerk=?', (nid, username))
     audit_log(username, client_ip(request), 'update', '综合看板方案选择',
               '选择适用方案（架构 %s：%d/%d 个方案适用）' % (node['name'], len(want), len(mine)), 'success')
     return {'ok': True, 'active': len(want), 'received': len(mine)}
@@ -8526,9 +8663,19 @@ def syn_boards(dept_node_id: int = None, dept_node_ids: str = '',
         node = _org_node(nid)
         if not node or node['node_type'] not in ('dept', 'center'):
             raise HTTPException(404, '部门架构不存在：%d' % nid)
-        if nid not in dedit and nid not in dextra:
+        # T-267i295：启用了【文书版面】的文书本人 → 可进入本架构综合视图，且**全量**（空白名单）
+        _cv_mine = _clerk_view_enabled_by(username, nid)
+        if nid not in dedit and nid not in dextra and not _cv_mine:
             raise HTTPException(403, '你无权查看「%s」的综合看板' % node['name'])
         names.append(node['name'])
+        if _cv_mine:
+            use = _syn_scope_board_ids(nid) | {nid}
+            use = {b for b in use if dbq('SELECT 1 FROM boards WHERE board_id=? AND IFNULL(archived,0)=0', (b,))}
+            free_boards |= use
+            for b in use:
+                agg[b] = True
+                agg_dept[b] = node['name']
+            continue
         cfg = _syn_cfg_for(username, nid)
         owner = cfg['owner'] or username
         # T-229：看板清单以**配置人可见口径**为准（追加成员同步邀请人配置内看板的可见权）
