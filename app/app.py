@@ -15189,7 +15189,8 @@ def _wk_submit_member_split(week, username, ctx, req, request):
             dbe('UPDATE weekly_reports SET extras=?, submitted_at=?, updated_at=? WHERE id=?',
                 (req.extras or '', _wk_now(), _wk_now(), rid))
         for r in exist:
-            if int(r['node_id']) == nid and r['status'] in ('draft', 'rejected'):
+            # T-267i347-bis：**不能删掉本次复用的那行**（off 来自 exist 快照，状态已从 rejected 翻成 submitted）
+            if int(r['node_id']) == nid and r['status'] in ('draft', 'rejected') and r['id'] != rid:
                 dbe('DELETE FROM weekly_report_items WHERE report_id=?', (r['id'],))
                 dbe('DELETE FROM weekly_reports WHERE id=?', (r['id'],))
         if not _wk_auto_approve_self(week, rid, username, 'member', nid):
