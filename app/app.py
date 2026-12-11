@@ -14770,6 +14770,25 @@ def weekly_pull(week: str = '', scope: str = '', role: str = '', groups: str = '
             _before = len(out)
             out = [x for x in out if (x.get('src_card') or '') not in _used]
             _skipped = _before - len(out)
+    # T-267i335（用户 2026-12-11）：拉取输出**带子事项层级** —— 父事项原文 + 换行 + 全角序号子项：
+    #   父事项
+    #   （1）子事项1
+    #   （2）子事项2
+    #   无子事项的行保持原格式；顺序与目录一致（个人置顶优先，其余按创建时间倒序）。
+    _pids = [x['src_card'] for x in out if x.get('src_card')]
+    if _pids:
+        _marks = ','.join('?' * len(_pids))
+        _subs = {}
+        for _s in dbq('SELECT parent_id, card_id, card_name, pinned, created FROM cards'
+                      ' WHERE parent_id IN (%s) AND deleted=0' % _marks, tuple(_pids)):
+            _subs.setdefault(_s['parent_id'], []).append(dict(_s))
+        for _x in out:
+            _lst = _subs.get(_x.get('src_card') or '')
+            if not _lst:
+                continue
+            _lst.sort(key=lambda s: (0 if s.get('pinned') else 1, -_ts(s.get('created')), s['card_id']))
+            _x['item'] = (_x.get('item') or '') + '\n' + '\n'.join(
+                '（%d）%s' % (_i + 1, (s.get('card_name') or '').strip()) for _i, s in enumerate(_lst))
     out.sort(key=lambda x: (x['category'], x['board'], x['item']))
     return {'week': week, 'rows': out, 'snapshot': True, 'is_column_owner': True,
             'empty_groups': _empty_groups,
