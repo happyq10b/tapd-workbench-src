@@ -14611,6 +14611,14 @@ def weekly_info(week: str = '', role: str = '', username: str = Depends(require_
         chain = [c for c in children if c['is_chain']]
         chain_pend = [c['name'] for c in chain if c['status'] not in ('submitted', 'reviewed', 'archived')]
         unlocked = not chain_pend
+        # T-267i341（用户 2026-12-11）【补提交】判定：
+        #   本级**已提交/已审核**（未被退回）时，下级在其之后才提交 → 该下级标记 late=1（前端显示橘色「补提交」）；
+        #   本级处于 打回(draft/rejected) 或无报告 → 下级提交仍算正常「已提交」。
+        if my and my['status'] in ('submitted', 'reviewed') and (my['submitted_at'] or ''):
+            _my_at = my['submitted_at']
+            for _c in children:
+                if _c['status'] in ('submitted', 'reviewed') and (_c.get('submitted_at') or '') > _my_at:
+                    _c['late'] = 1
     reject = ''
     flows = []
     items = []

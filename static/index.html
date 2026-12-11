@@ -1784,11 +1784,19 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wx-badge{display:inline-flex;align-items:center;gap:6px;padding:1px 9px;border-radius:9px;font-size:11.5px;border:1px solid var(--border);background:#f4f6fa;color:var(--text3);white-space:nowrap}
 .wx-badge i{width:7px;height:7px;border-radius:50%;flex:none;background:var(--text3)}
 /* T-267i331（用户 2026-12-11「这个外框太丑了」）：无事项 = 无边框的淡灰胶囊，安静、不像占位框 */
-.wx-badge.ni{background:#f2f3f5;color:#9aa0a6;border:0;border-radius:10px;padding:2px 10px;font-weight:400}
+.wx-badge.ni{background:#f2f3f5;color:#9aa0a6;border:0;padding:1px 9px;font-weight:400}
 .wx-badge.ni i{display:none}
-.wx-badge.b1{background:#fff7e6;color:#ad6800;border-color:#ffd591}.wx-badge.b1 i{background:#efa026}
-.wx-badge.b2{background:#f0f7ff;color:#0958d9;border-color:#bfdcff}.wx-badge.b2 i{background:#378add}
-.wx-badge.b3{background:#f6ffed;color:#389e0d;border-color:#c4e8a4}.wx-badge.b3 i{background:#52a52a}
+/* T-267i341（用户 2026-12-11）：未提交/补提交 与无事项**同款胶囊尺寸**（原来未提交是裸文字，和下面的胶囊对不齐） */
+.wx-badge.b0{background:#eef0f4;color:#5a6572;border:0;padding:1px 9px;font-weight:400}
+.wx-badge.b0 i{background:#98a2b3}
+.wx-badge.late{background:#fff4e6;color:#d46b08;border:0;padding:1px 9px;font-weight:500}
+.wx-badge.late i{background:#f08c00}
+/* T-267i342（用户 2026-12-11「若无法对齐，那就所有状态都加上胶囊」）：
+   各状态底色调深一档，让「胶囊」形态在白色行底上清晰可见（原来 #f6ffed 几乎与白底同色） */
+.wx-badge.b1{background:#fff1f0;color:#cf1322;border-color:#ffccc7}.wx-badge.b1 i{background:#f5222d}   /* 打回=红，与补提交的橘区分 */
+.wx-badge.b2{background:#e9f2ff;color:#0958d9;border-color:#bfdcff}.wx-badge.b2 i{background:#378add}
+.wx-badge.b3{background:#e9f7df;color:#2f7d0f;border-color:#bfe3a0}.wx-badge.b3 i{background:#4f9c28}
+.wx-badge.b4{background:#eef0f4;color:#5a6572;border-color:#d9dde5}.wx-badge.b4 i{background:#98a2b3}
 .wx-alert{display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:var(--radius-sm);font-size:12.5px;margin:6px 0;line-height:1.55}
 .wx-alert.warn{background:#fffbe6;border:1px solid #ffe58f;color:#8c5a00}
 .wx-alert.info{background:#f0f7ff;border:1px solid #bfdcff;color:#0958d9}
@@ -19772,6 +19780,10 @@ function wkErrPrompt(e,fallback){
   }
 }
 function wkStBadgeC(c){
+  /* T-267i341：本级已提交后，下级才提交的 → 【补提交】（橘色），区别于正常已提交 */
+  if(c && c.late){
+    return '<span class="wx-badge late"><i></i>补提交</span>';
+  }
   /* T-267i323：只要**没有事项**就显示【无事项】——与提交与否无关（空周报已提交也显示无事项）；
      占位行 status='none' 同样归到这里。 */
   if(c && c.no_items){
