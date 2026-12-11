@@ -22295,8 +22295,8 @@ function wkHistRender(){
         +'<span class="wk-hint hk-time">更新：'+wkEsc((x.updated_at||'—').slice(0,16))+'</span>'
         +_hkRemarkHtml(x)
         +'<span class="hk-acts">'
-        +(canEdit?'<button class="wk-btn p" onclick="wkEditDraft('+x.id+')" title="回填到周报撰写页继续编辑">编辑</button>':'')
-        +'<button class="wx-ghost" onclick="hkToggleView(\''+gid+'\',function(){return hkOwnView(\''+gid+'\','+x.id+')})">查看内容</button>'
+        +(x.placeholder?'':(''+(canEdit?'<button class="wk-btn p" onclick="wkEditDraft('+x.id+')" title="回填到周报撰写页继续编辑">编辑</button>':'')
+        +'<button class="wx-ghost" onclick="hkToggleView(\''+gid+'\',function(){return hkOwnView(\''+gid+'\','+x.id+')})">查看内容</button>'))
         +_hkMenuHtml((canEdit?'<button class="dg" onclick="wkHistDelDraft('+x.id+',\''+wkEsc(x.title||x.week)+'\')" title="删除该草稿（可撤回操作不含此项）">删除草稿</button>':'')
           +((ME&&ME.is_super&&!arch)?'<button class="dg" data-rid="'+x.id+'" onclick="hkDel('+x.id+',\''+wkEsc(x.title||x.week)+'\')" title="连同内容与审核留痕一并删除，不可恢复">删除记录</button>':''))
         +'</span></div><div id="'+gid+'"></div>';
