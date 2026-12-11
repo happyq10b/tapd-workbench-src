@@ -15633,6 +15633,10 @@ def weekly_history(role: str = '', username: str = Depends(require_auth)):
                                                      AND status IN ('submitted','reviewed','archived','rejected') ORDER BY id DESC''', accs)]
                 for _r in children:
                     _r['is_collab'] = bool((_kid_map.get(_r['username']) or {}).get('is_collab'))
+    # T-267i360：周列表追溯到**最早的板块周**（周报 + 事项每周进展 取并集）——提前算好，占位行要用
+    _allweeks = {r['week'] for r in dbq('SELECT DISTINCT week FROM weekly_reports')}
+    _allweeks |= {r['week'] for r in dbq('SELECT DISTINCT week FROM card_week_progress')}
+    all_weeks = sorted(_allweeks, key=week_sort_key)
     # T-267i347（用户 2026-12-11「为什么会有两个重复的」）：同周/同层/同节点只留一条非草稿行
     #   （历史上「打回后重交」曾多建一条 → 列表出现两条一模一样的「我的提交」）；
     #   草稿仍允许多份（T-263 多草稿），不受影响。
@@ -15674,7 +15678,9 @@ def weekly_history(role: str = '', username: str = Depends(require_auth)):
     #   当周没有提交的成员也出现（状态显示「无事项」或「未提交」），不再是「只列有记录的人」。
     if ctx and not super_view:
         try:
-            _weeks = sorted({r['week'] for r in own + children} | {_wk_default_week()}, key=week_sort_key)
+            # T-267i361（用户 2026-12-11「之前的还是没有」）：占位周 = **全部历史周**（不止有记录的周），
+            #   这样 44 周以前每个周都有一行（默认折叠，不会刷屏）
+            _weeks = all_weeks or [_wk_default_week()]
             # T-267i353（用户 2026-12-11「未提交也要显示，历史里要有全量下级」）：
             #   去重键带上节点 —— 同人多个小组分片时，某个组没提交也要补一行（原来按账号去重，
             #   只要有一个组有记录，其他组就被「吃掉」不显示）。
@@ -15818,10 +15824,6 @@ def weekly_history(role: str = '', username: str = Depends(require_auth)):
     except Exception:
         pass
     archives = {r['week']: r['archived_at'] for r in dbq('SELECT week, archived_at FROM weekly_archive')}
-    # T-267i360：周列表追溯到**最早的板块周**（周报 + 事项每周进展 两条数据源取并集）
-    _allweeks = {r['week'] for r in dbq('SELECT DISTINCT week FROM weekly_reports')}
-    _allweeks |= {r['week'] for r in dbq('SELECT DISTINCT week FROM card_week_progress')}
-    all_weeks = sorted(_allweeks, key=week_sort_key)
     # T-264：各周报的来源人集合（历史页来源人筛选用；src_name 行内「;」分隔）
     ids = [r['id'] for r in own] + [r['id'] for r in children]
     srcs = {}

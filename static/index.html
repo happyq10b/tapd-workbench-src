@@ -22053,9 +22053,11 @@ function openWeeklyHist(){
     });
     if(!Object.keys(WK_H.sel).length)WK_H.cands.forEach(function(w){WK_H.sel[w]=true;});   // 默认全选
     Object.keys(WK_H.sel).forEach(function(w){if(WK_H.cands.indexOf(w)<0)delete WK_H.sel[w];});
-    Object.keys(WK_H.yearSel||{}).forEach(function(y){if(_wkYearOpts().indexOf(y)<0)delete WK_H.yearSel[y];});
+    var _yrs=(function(){var u={};WK_H.cands.forEach(function(w){u[String(w).slice(0,4)]=1;});return Object.keys(u);})();
+    Object.keys(WK_H.yearSel||{}).forEach(function(y){if(_yrs.indexOf(y)<0)delete WK_H.yearSel[y];});
     if(!Object.keys(WK_H.yearSel||{}).filter(function(k){return WK_H.yearSel[k];}).length){
-      WK_H.yearSel[String(new Date().getFullYear())]=true;   // T-265b：默认选中当前年份
+      var _cy=String(new Date().getFullYear());
+      WK_H.yearSel[_yrs.indexOf(_cy)>=0?_cy:(_yrs.sort().reverse()[0]||_cy)]=true;   // T-265b：默认当前年份；无数据则取最新年份
     }
     if(!Object.keys(WK_H.stSel).length)HK_STS.forEach(function(s){WK_H.stSel[s]=true;});   // 状态默认全选
     Object.keys(WK_H.srcSel||{}).forEach(function(n){if(!WK_H.srcCands||WK_H.srcCands.indexOf(n)<0)delete WK_H.srcSel[n];});
@@ -22106,7 +22108,9 @@ function _hkRemarkHtml(x){
 function wkHistPaintFilter(){
   var el=document.getElementById('wkTopHistChips');if(!el)return;
   var selN=WK_H.cands.filter(function(w){return WK_H.sel[w];}).length;
-  var years=_wkYearOpts();
+  /* T-267i361：历史页年份来自**候选周**（可追溯到 2023 等老数据），不再只有近 12 周 */
+  var years=(function(){var u={};(WK_H.cands||[]).forEach(function(w){u[String(w).slice(0,4)]=1;});
+    var a=Object.keys(u).sort().reverse();return a.length?a:_wkYearOpts();})();
   el.innerHTML='<div class="hk-dd"><button class="wk-btn" id="hkYearBtn" onclick="hkYearToggle(event)" title="按年份筛选（可多选，即时生效；不选=全部年份）">年份（<span id="hkYearCnt">'+(WK_H.yearSel?Object.keys(WK_H.yearSel).filter(function(k){return WK_H.yearSel[k];}).length:0)+'</span>）<span class="wk-foldico">▾</span></button>'
     +'<div class="hk-dd-panel" id="hkYearPanel" style="display:none">'
     +'<div style="display:flex;gap:8px;align-items:center"><span class="wk-hint" style="flex:1">按年份筛选（可多选；不选=全部）</span>'
@@ -22121,7 +22125,7 @@ function wkHistPaintFilter(){
     +'<button class="wk-btn" style="padding:2px 8px" onclick="hkDDAll(false)">清空</button></div>'
     +'<div class="hk-dd-list">'+WK_H.cands.map(function(w){
       var _cur=_wkIsCurWeek(w);
-      return '<label'+(_cur?' class="cur-week"':'')+'><input type="checkbox" '+(WK_H.sel[w]?'checked':'')+' onchange="hkDDCheck(\''+w+'\',this.checked)"><span>'+wkEsc(_wkShortWeek(w))+'</span>'+(_cur?'<b class="cur-week-tag">本周</b>':'')+'</label>';
+      return '<label'+(_cur?' class="cur-week"':'')+'><input type="checkbox" '+(WK_H.sel[w]?'checked':'')+' onchange="hkDDCheck(\''+w+'\',this.checked)"><span>'+wkEsc(w)+'</span>'+(_cur?'<b class="cur-week-tag">本周</b>':'')+'</label>';
     }).join('')+'</div></div></div>';
   /* T-267i65：来源筛选渲染到**周报历史卡片右上角**（卡片头右侧，非顶栏） */
   var src=document.getElementById('histSrcSlot');
@@ -22274,7 +22278,7 @@ function wkHistRender(){
        用户点过的那一周以用户选择为准（foldWeeks 一旦写入就不再用默认值）。 */
     var fold=(typeof WK_H.foldWeeks[w]==='boolean')?WK_H.foldWeeks[w]:!_wkIsCurWeek(w);
     inner+='<div class="wk-cat'+(_wkIsCurWeek(w)?' cur-week':'')+'" style="cursor:pointer;display:flex;align-items:center" onclick="wkFoldWeek(\''+w+'\')" title="点击折叠 / 展开该周记录">'
-      +'<span class="wk-foldico">'+(fold?'▸':'▾')+'</span>'+wkEsc(_wkShortWeek(w))+(_wkIsCurWeek(w)?'<b class="cur-week-tag">本周</b>':'')
+      +'<span class="wk-foldico">'+(fold?'▸':'▾')+'</span>'+wkEsc(w)+(_wkIsCurWeek(w)?'<b class="cur-week-tag">本周</b>':'')
       +(arch?'<b class="arc-week-tag">归档</b>':'')   /* T-267i359：该周已归档 → 标题后追加【归档】标识 */
       +'<span style="flex:1"></span><span style="font-size:11.5px;color:var(--text3);font-weight:400">'+(mine.length+subs.length)+' 条'+(fold?'（已折叠）':'')+'</span></div>';
     if(fold)return;
