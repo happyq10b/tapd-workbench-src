@@ -11910,6 +11910,40 @@ async function openColumnEdit(d,fromDetail){
 //   · toggleMetaNames：点击在「单行省略 ↔ 全部展开」间切换（.open 取消截断）
 /* T-267i133：人员名单收展已统一到标准组件 WXC（见 WXC 定义），
    这里只保留两个历史入口做代理，避免调用点全部改写。 */
+/* T-267i387（用户 2026-12-11「允许弹窗自适应拉宽，确保首行不换行」）：
+   量出元信息首行（各 nowrap 前缀 + 值）的自然宽度，右侧栏宽度已知 → 反推弹窗需要多宽，
+   在 96vw 以内自动拉宽；放不下才退回原宽度（此时仍按原折叠/省略策略）。*/
+function _fitDetailModal(modalId, metaId){
+  var overlay=document.getElementById(modalId);
+  var modal=overlay?overlay.querySelector('.modal'):null;
+  var meta=document.getElementById(metaId);
+  if(!modal||!meta)return;
+  modal.style.width='';                       // 先回到 CSS 默认宽（min(1180px,96vw)）再量
+  var need=0;
+  /* 每个 nowrap 前缀 + 同行紧随的值 span（flex 结构：前缀 + 值） */
+  meta.querySelectorAll('span[style*="nowrap"]').forEach(function(pre){
+    var line=pre.parentNode;
+    var val=null;
+    if(line){for(var n=pre.nextElementSibling;n;n=n.nextElementSibling){if(n.tagName==='SPAN'){val=n;break;}if(n.tagName==='BR')break;}}
+    need=Math.max(need, pre.scrollWidth + (val?val.scrollWidth:0));
+  });
+  if(!need)return;
+  var side=modal.querySelector('.dg-side, .cd-side');
+  var sideW=side?side.offsetWidth:0;
+  var pad=56+18+24;                            // 左右内边距 + 主栏右内边距 + 余量
+  var want=Math.ceil(need)+sideW+pad;
+  var maxW=Math.floor(window.innerWidth*0.96);
+  if(want>maxW)want=maxW;
+  if(want>modal.offsetWidth)modal.style.width=want+'px';
+}
+/* 窗口尺寸变化时重算（保持首行不换行） */
+window.addEventListener('resize',function(){
+  ['detailModal','columnDetailModal'].forEach(function(id){
+    if(document.getElementById(id)&&document.getElementById(id).style.display!=='none'){
+      _fitDetailModal(id, id==='detailModal'?'d_meta':'cd_meta');
+    }
+  });
+});
 function metaClampTitles(id){
   const m=document.getElementById(id);
   if(!m)return;
@@ -11988,6 +12022,7 @@ function renderColumnDetail(d){
     //   现改为 begin_date，存量无值才回退创建日期（与板块目录「开始」列同口径）。
     +`创建人：<b>${esc(bcMemberName(d.creator)||d.creator||'—')}</b>　创建时间：<b>${esc((d.created||'').slice(0,10)||'—')}</b>　开始时间：<b>${esc((d.begin||'').slice(0,10)||(d.created||'').slice(0,10)||'—')}</b>　截止时间：<b>${esc(_due||'—')}</b>　倒计时：${_cdHtml}`;
   metaClampTitles('cd_meta');
+  _fitDetailModal('columnDetailModal','cd_meta');   /* T-267i387：板块预览同样按内容自适应拉宽 */
   /* T-267i385：板块所属小组（已完成走快照；未完成跟随最新绑定）—— 异步补到【看板】前面 */
   (function(_bid,_col){
     if(!_bid||!_col)return;
@@ -13578,18 +13613,19 @@ async function openDetail(id){
     // T-216-bis 终稿（用户口径）：第一行 flex —— 「看板/板块/周数：」前缀固定不缩，
     // 周数值占剩余空间：超宽 → 「…」折叠（不换到下一行）；点击展开 → 允许换行显示全部。
     // ⚠️ display:inline-flex（flex 块级化会让 <br> 多出一行空行——实测踩坑）
-    `<span style="display:inline-flex;min-width:0;max-width:100%">`
-      +`<span style="white-space:nowrap;flex-shrink:0">小组：<b${c.group_locked?' title="已完成，基本信息已锁定为历史数据"':''}>${esc(c.group_name||'—')}</b>${c.group_locked?'<span class="wk-lock-tag" title="已完成，小组/负责人/参与人已固化">锁定</span>':''}　看板：<b>${esc(c.board_name)}</b>　${scopeLabel}：<b>${scopeVal}</b>　周数：</span>`
+    `<span id="d_meta_l1" style="display:inline-flex;min-width:0;max-width:100%">`
+      +`<span id="d_meta_l1p" style="white-space:nowrap;flex-shrink:0">小组：<b${c.group_locked?' title="已完成，基本信息已锁定为历史数据"':''}>${esc(c.group_name||'—')}</b>${c.group_locked?'<span class="wk-lock-tag" title="已完成，小组/负责人/参与人已固化">锁定</span>':''}　看板：<b>${esc(c.board_name)}</b>　${scopeLabel}：<b>${scopeVal}</b>　周数：</span>`
       +`<span class="wxc" style="flex:0 1 auto;min-width:0" data-wxc-items="${esc(String(c.week_no||'').split(';').filter(Boolean).join(WXC.SEP))}"${_wkSum?` data-wxc-summary="${esc(_wkSum)}"`:''} onclick="toggleMetaNames(this)">${esc(_wkSum||String(c.week_no||'').split(';').filter(Boolean).join('、')||'—')}</span>`
     +`</span><br>`+
     // T-216-c（用户口径）：参与人与周数同策略 —— 前缀（创建人/负责人）固定，
     // 参与人值占剩余空间折叠/点击展开
-    `<span style="display:inline-flex;min-width:0;max-width:100%">`
-      +`<span style="white-space:nowrap;flex-shrink:0">创建人：<b>${esc(bcMemberName(c.creator)||c.creator||'-')}</b>　负责人：<span class="wxc" data-wxc-items="${esc(c.owner||'')}" onclick="toggleMetaNames(this)">${esc(c.owner||'-')}</span>　参与人：</span>`
+    `<span id="d_meta_l2" style="display:inline-flex;min-width:0;max-width:100%">`
+      +`<span id="d_meta_l2p" style="white-space:nowrap;flex-shrink:0">创建人：<b>${esc(bcMemberName(c.creator)||c.creator||'-')}</b>　负责人：<span class="wxc" data-wxc-items="${esc(c.owner||'')}" onclick="toggleMetaNames(this)">${esc(c.owner||'-')}</span>　参与人：</span>`
       +`<span class="wxc" style="flex:0 1 auto;min-width:0" data-wxc-items="${esc(_dCc.join(WXC.SEP))}" onclick="toggleMetaNames(this)">${_dCc.length?esc(_dCc.join('、')):'-'}</span>`
     +`</span><br>`+
     `创建时间：<b>${esc(fmtDate(c.created)||'-')}</b>　开始时间：<b>${esc(fmtDate(c.begin||c.created)||'-')}</b>　截止时间：<b>${esc(fmtDate(c.due)||'-')}</b>　完成时间：<b>${_dCompHtml}</b>`;
   metaClampTitles('d_meta');
+  _fitDetailModal('detailModal','d_meta');   /* T-267i387：弹窗按首行自然宽度自适应拉宽，避免换行 */
   const dd=document.getElementById('d_desc');
   if(c.description){dd.style.display='';dd.textContent=c.description}else{dd.style.display='none'}
   // 评论预览（2026-11-13）：评论已按时间倒序（最新在前）→ 最近 10 条 = 前 10 条
