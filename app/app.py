@@ -14792,23 +14792,30 @@ def weekly_pull(week: str = '', scope: str = '', role: str = '', groups: str = '
                           ' WHERE week=? AND card_id IN (%s)' % _mk2, tuple([week] + _all_ids)):
                 _wk_prog[_p['card_id']] = (_p['content'] or '').strip()
 
-        def _wk_line(name, prog):
+        # T-267i338（用户 2026-12-11「标题与内容要换行、子事项整体缩进」）——按公文排版口径：
+        #   · 父事项标题顶格独占一行，当周进展另起一行、首行缩进 2 个全角字符；
+        #   · 子事项序号行整体缩进 2 字符（「（1）」），其进展再缩进 2 字符（合计 4 字符）；
+        #   · 无进展只出标题行，不补空行。
+        _IND = '　　'   # 两个全角空格 = 公文首行缩进 2 字符
+
+        def _wk_block(name, prog, lead):
             nm = (name or '').strip()
             if not prog:
-                return nm
-            head = nm if re.search(r'[。，、.!?！？；;]$', nm) else nm + '。'
-            return head + prog
-
+                return lead + nm
+            _plines = [x.strip() for x in prog.split('\n')]
+            _body = '\n'.join((lead + _IND + x) if x else '' for x in _plines)
+            return lead + nm + '\n' + _body
         for _x in out:
             _lst = _subs.get(_x.get('src_card') or '')
             if not _lst:
                 continue
             _lst.sort(key=lambda s: (0 if s.get('pinned') else 1, -_ts(s.get('created')), s['card_id']))
-            _lines = [_wk_line(_x.get('item'), (_x.get('progress') or '').strip())]
+            _blocks = [_wk_block(_x.get('item'), (_x.get('progress') or '').strip(), '')]
             for _i, _s in enumerate(_lst):
-                _lines.append('（%d）%s' % (_i + 1, _wk_line(_s.get('card_name'), _wk_prog.get(_s['card_id'], ''))))
-            _x['item'] = '\n'.join(_lines)
-            _x['progress'] = ''   # 进展已并入各行，避免「完成情况」再拼一次到末行
+                _blocks.append(_wk_block('（%d）%s' % (_i + 1, (_s.get('card_name') or '').strip()),
+                                         _wk_prog.get(_s['card_id'], ''), _IND))
+            _x['item'] = '\n'.join(_blocks)
+            _x['progress'] = ''   # 进展已并入各块，避免「完成情况」再拼一次到末行
     out.sort(key=lambda x: (x['category'], x['board'], x['item']))
     return {'week': week, 'rows': out, 'snapshot': True, 'is_column_owner': True,
             'empty_groups': _empty_groups,
