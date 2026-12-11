@@ -15049,6 +15049,15 @@ def weekly_link_cards(names: str = '', role: str = '', week: str = '', mine: int
         _fnm0 = ((_e or {}).get('name') or '').strip()
         _fgrp0 = _wk_node_name(int((ctx or {}).get('node_id') or 0))
         _dest_fb = ('%s-%s' % (_fgrp0, _fnm0)) if (_fgrp0 and _fnm0) else _fnm0
+    # T-267i374：组长 → 本组看板集合（None 表示不适用该规则）
+    _grp_boards = None
+    if ctx and ctx['role_key'] == 'group_leader' and ctx.get('node_id'):
+        _wgrow = dbq('SELECT wg_id FROM org_nodes WHERE id=?', (int(ctx['node_id']),))
+        _bstr = ''
+        if _wgrow and _wgrow[0]['wg_id']:
+            _brow = dbq('SELECT boards FROM workgroups WHERE id=?', (_wgrow[0]['wg_id'],))
+            _bstr = (_brow[0]['boards'] or '') if _brow else ''
+        _grp_boards = {x.strip() for x in _bstr.split(',') if x.strip()}
     # T-267i247：类别限制 —— 板块类别映射（board_columns.category；未登记按默认「年度重点工作」）
     _cat_want = (cat or '').strip()
     _cat_map = {}
@@ -15064,10 +15073,17 @@ def weekly_link_cards(names: str = '', role: str = '', week: str = '', mine: int
         if want and not (owners & want):
             continue                             # 来源锁定（T-250v）
         _in_my_col = (r.get('board_id'), r.get('column_id')) in own_cols
+        # T-267i374（用户 2026-12-11「组长的范围要符合自身需要审批的范围」）：
+        #   **组长**的可选范围 = 本组看板下的事项（按看板绑定小组判定，与提交分流/审批同源），
+        #   不再按「负责人是不是本组成员」判定 —— 否则会漏掉本组看板里由别组人员负责的事项、
+        #   又会混进本组成员挂在别组看板上的事项。
+        if _grp_boards is not None:
+            if (r.get('board_id') or '') not in _grp_boards and not _in_my_col:
+                continue
         if mine:
             if not _in_my_col:
                 continue                         # T-267i177：只看「我负责的板块」下的事项
-        elif not (owners & people) and not _in_my_col:
+        elif _grp_boards is None and not (owners & people) and not _in_my_col:
             continue                             # T-267i10：负责人超出角色作用域（含负责人为空）→ 不可选
         out.append({'card_id': r['card_id'], 'card_name': r['card_name'],
                     'board_name': r.get('board_name') or '', 'column_name': r.get('column_name') or '',

@@ -20888,13 +20888,12 @@ function wkPickLink(i){
     order.sort();
   }
   function fetchCards(done){
-    /* T-267i247（用户 2026-12-09）：候选按**当前行的类别**限制 —— 不同类别的事项不能互相链接 */
-    var _cat=(WK.rows[i]&&WK.rows[i].category)||'';
+    /* T-267i373（用户 2026-12-11「不完整」）：**取消类别限制** —— 候选回到「本岗位范围内的全部事项」，
+       否则同一行只能看到本类别的事项（3 条 vs 实际 6 条），跨类别可选项被藏掉。 */
     var url='/api/weekly/link_cards?names='+encodeURIComponent(names.join(';'))
       +'&role='+encodeURIComponent(WK.role||'')
       +'&week='+encodeURIComponent(WK.week||'')
-      +'&mine='+(mine?1:0)
-      +'&cat='+encodeURIComponent(_cat);
+      +'&mine='+(mine?1:0);
     api(url).then(function(r){
       if(mine&&(r.mine_cols===0)){          // 无「我负责的板块」→ 自动取消勾选，回到全量
         mine=false;
