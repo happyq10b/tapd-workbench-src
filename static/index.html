@@ -19490,12 +19490,12 @@ function wkFillWeekSel(){
   if(ysel)ysel.value=yCur;
   if(!sel.options.length){
     _wkYearWeeks(yCur).forEach(function(lab){
-      var o=document.createElement('option');o.value=lab;o.textContent=_wkShortWeek(lab);sel.appendChild(o);
+      var o=document.createElement('option');o.value=lab;o.textContent=_wkShortWeek(lab)+(_wkIsCurWeek(lab)?'（本周）':'');sel.appendChild(o);
     });
   }
   // 草稿回填可能切到选项之外的历史周——补插（显示短格式）
   if(WK.week&&![].some.call(sel.options,function(o){return o.value===WK.week;})){
-    var o=document.createElement('option');o.value=WK.week;o.textContent=_wkShortWeek(WK.week);
+    var o=document.createElement('option');o.value=WK.week;o.textContent=_wkShortWeek(WK.week)+(_wkIsCurWeek(WK.week)?'（本周）':'');
     sel.insertBefore(o,sel.firstChild);
   }
   if(WK.week&&[].some.call(sel.options,function(o){return o.value===WK.week;}))sel.value=WK.week;
@@ -19509,7 +19509,7 @@ function wkYearChange(){
   var proceed=function(){
     sel.options.length=0;
     wks.forEach(function(lab){
-      var o=document.createElement('option');o.value=lab;o.textContent=_wkShortWeek(lab);sel.appendChild(o);
+      var o=document.createElement('option');o.value=lab;o.textContent=_wkShortWeek(lab)+(_wkIsCurWeek(lab)?'（本周）':'');sel.appendChild(o);
     });
     sel.value=WK.week;
     wkLoadPage();
