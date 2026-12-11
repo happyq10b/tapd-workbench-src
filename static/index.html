@@ -3020,7 +3020,7 @@ function goLogin(){
           <!-- T-267i383（用户 2026-12-11）：小组筛选 —— 按看板归属的小组过滤看板，可多选 -->
           <span class="tb-band-head-entry" id="bandGroupEntry" style="display:none;position:relative">
             <button id="bandGroupBtn" class="syn-band-btn" onclick="bandGroupToggle(event)"
-              title="按看板所属小组筛选（可多选；不选=全部）">小组（<span id="bandGroupCnt">0</span>）<span class="wk-foldico">▾</span></button>
+              title="按看板所属小组筛选（可多选；不选=全部）">小组<span id="bandGroupCnt" style="display:none"></span><span class="wk-foldico">▾</span></button>
             <div class="hk-dd-panel" id="bandGroupPanel" style="display:none;right:0;left:auto;top:100%;margin-top:4px;min-width:190px;max-height:320px;overflow:auto;z-index:60">
               <div style="display:flex;gap:8px;align-items:center;padding:2px 4px 6px">
                 <span class="wk-hint" style="flex:1">按看板所属小组筛选</span>
@@ -8069,8 +8069,12 @@ function bandGroupRender(){
   list.innerHTML=opts.map(function(g){
     return '<label><input type="checkbox" '+(GROUP_SEL.has(g)?'checked':'')+' onchange="bandGroupCheck(this.dataset.g,this.checked)" data-g="'+esc(g)+'"><span>'+esc(g)+'</span></label>';
   }).join('')||'<div class="wk-hint">暂无可选小组</div>';
+  /* T-267i384（用户 2026-12-11）：未选任何小组时不显示「（0）」，节省空间 */
   var cnt=document.getElementById('bandGroupCnt');
-  if(cnt)cnt.textContent=GROUP_SEL.size?GROUP_SEL.size:'0';
+  if(cnt){
+    cnt.textContent=GROUP_SEL.size?GROUP_SEL.size:'';
+    cnt.style.display=GROUP_SEL.size?'':'none';
+  }
   var btn=document.getElementById('bandGroupBtn');
   if(btn)btn.classList.toggle('on',GROUP_SEL.size>0);
 }
