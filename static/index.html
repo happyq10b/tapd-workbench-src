@@ -22028,7 +22028,7 @@ function wkSetRole(rk,selEl){
 }
 /* ---------- 待办（T-250j2：单页整合——去填报/去审核改为页内锚点滚动） ---------- */
 // ---------- 周报历史独立界面（T-250k / T-263 改版）：本人（按角色隔离）+ 链上下级正式件，角色/周数/状态筛选 ----------
-var WK_H={cands:[],sel:{},stSel:{},yearSel:{},srcSel:{},srcCands:[],own:[],children:[],ctx:null,archives:{},srcs:{},superView:false,foldWeeks:{},arcSel:'arch'};   /* T-267i359：归档筛选，默认只显示已归档周 */
+var WK_H={cands:[],sel:{},stSel:{},yearSel:{},srcSel:{},srcCands:[],own:[],children:[],ctx:null,archives:{},srcs:{},superView:false,foldWeeks:{},arcSel:'arch',allWeeks:[],selInit:0};   /* T-267i359：归档筛选，默认只显示已归档周 */
 var HK_STS=['draft','rejected','submitted','reviewed','archived'];
 function openWeeklyHist(){
   api('/api/weekly/history?role='+encodeURIComponent(WK.role||'')).then(function(r){
@@ -22037,28 +22037,30 @@ function openWeeklyHist(){
     var set={};
     WK_H.own.concat(WK_H.children).forEach(function(x){set[x.week]=1;});
     (r.weeks||[]).forEach(function(w){set[w]=1;});   // T-267i360：追溯到最早的板块周（周报 ∪ 每周进展）
-    var d=new Date();
-    for(var i=0;i<8;i++){                       // 候选周 = 记录周 ∪ 全部历史周 ∪ 近 8 周
-      var dt=new Date(d.getTime()-i*7*86400000);dt.setHours(0,0,0,0);
+    /* T-267i362（用户 2026-12-11）：以**本周为锚点**，周数最多到「本周+2」；往前覆盖近 8 周 */
+    for(var i=-2;i<8;i++){
+      var dt=new Date(Date.now()-i*7*86400000);dt.setHours(0,0,0,0);
       dt.setDate(dt.getDate()+3-((dt.getDay()+6)%7));
       var w1=new Date(dt.getFullYear(),0,4);
       var wk=1+Math.round(((dt-w1)/86400000-3+((w1.getDay()+6)%7))/7);
       set[dt.getFullYear()+'年第'+wk+'周']=1;
     }
-    /* T-267i360：周排序按「年*100+周号」数值比较 —— 字符串排序会把「第9周」排到「第51周」前面 */
-    WK_H.cands=Object.keys(set).sort(function(a,b){
-      var ka=(/^(\d{4})年第(\d+)周$/.exec(a)||[0,0,0]);
-      var kb=(/^(\d{4})年第(\d+)周$/.exec(b)||[0,0,0]);
-      return (parseInt(kb[1],10)*100+parseInt(kb[2],10))-(parseInt(ka[1],10)*100+parseInt(ka[2],10));
-    });
-    if(!Object.keys(WK_H.sel).length)WK_H.cands.forEach(function(w){WK_H.sel[w]=true;});   // 默认全选
-    Object.keys(WK_H.sel).forEach(function(w){if(WK_H.cands.indexOf(w)<0)delete WK_H.sel[w];});
-    var _yrs=(function(){var u={};WK_H.cands.forEach(function(w){u[String(w).slice(0,4)]=1;});return Object.keys(u);})();
-    Object.keys(WK_H.yearSel||{}).forEach(function(y){if(_yrs.indexOf(y)<0)delete WK_H.yearSel[y];});
+    WK_H.allWeeks=_wkSortWeeks(Object.keys(set));
+    /* T-267i362：先定年份（默认本年），**再用年份限制候选周** —— 顺序反了会导致周数不受年份约束 */
+    var _yrsAll=(function(){var u={};WK_H.allWeeks.forEach(function(w){u[String(w).slice(0,4)]=1;});return Object.keys(u).sort().reverse();})();
+    Object.keys(WK_H.yearSel||{}).forEach(function(y){if(_yrsAll.indexOf(y)<0)delete WK_H.yearSel[y];});
     if(!Object.keys(WK_H.yearSel||{}).filter(function(k){return WK_H.yearSel[k];}).length){
       var _cy=String(new Date().getFullYear());
-      WK_H.yearSel[_yrs.indexOf(_cy)>=0?_cy:(_yrs.sort().reverse()[0]||_cy)]=true;   // T-265b：默认当前年份；无数据则取最新年份
+      WK_H.yearSel[_yrsAll.indexOf(_cy)>=0?_cy:(_yrsAll[0]||_cy)]=true;   // 默认本年；本年无数据则取最新年
     }
+    WK_H.cands=_wkYearFilteredWeeks();
+    /* T-267i362：默认勾选「本周 + 前 3 周」共 4 周；被年份筛选挡掉的自动扣减 */
+    if(!WK_H.selInit){
+      WK_H.selInit=1;
+      WK_H.sel={};
+      _wkDefaultSel().forEach(function(w){WK_H.sel[w]=true;});
+    }
+    Object.keys(WK_H.sel).forEach(function(w){if(WK_H.cands.indexOf(w)<0)delete WK_H.sel[w];});
     if(!Object.keys(WK_H.stSel).length)HK_STS.forEach(function(s){WK_H.stSel[s]=true;});   // 状态默认全选
     Object.keys(WK_H.srcSel||{}).forEach(function(n){if(!WK_H.srcCands||WK_H.srcCands.indexOf(n)<0)delete WK_H.srcSel[n];});
     WK_H.srcCands=(function(){var u={};Object.keys(WK_H.srcs||{}).forEach(function(rid){(WK_H.srcs[rid]||[]).forEach(function(n){u[n]=1;});});return Object.keys(u).sort();})();
@@ -22105,6 +22107,25 @@ function _hkRemarkHtml(x){
 }
 /* T-263：筛选栏 = 年份 + 周数 + 来源人（三个下拉，勾选即时生效，点面板外关闭）
    T-267i53：移顶栏（wkTopHistChips）、去除状态筛选、去除「周数」文字描述 */
+/* ---------- T-267i362：历史页周集合工具 ---------- */
+function _wkWeekNum(w){var m=/^(\d{4})年第(\d+)周$/.exec(String(w||''));return m?(parseInt(m[1],10)*100+parseInt(m[2],10)):0;}
+function _wkSortWeeks(arr){return (arr||[]).slice().sort(function(a,b){return _wkWeekNum(b)-_wkWeekNum(a);});}
+function _wkYearFilteredWeeks(){
+  var ys=Object.keys(WK_H.yearSel||{}).filter(function(k){return WK_H.yearSel[k];});
+  var all=WK_H.allWeeks||[];
+  if(!ys.length)return all.slice();                 // 不选 = 全部年份
+  return all.filter(function(w){return ys.indexOf(String(w).slice(0,4))>=0;});
+}
+/* 默认窗口：本周 + 前 3 周，且必须落在当前候选周里（年份筛选会扣减） */
+function _wkDefaultSel(){
+  var cands=WK_H.cands||[];
+  var cur=null;
+  for(var i=0;i<cands.length;i++){if(_wkIsCurWeek(cands[i])){cur=cands[i];break;}}
+  if(!cur)return cands.slice(0,4);
+  var cn=_wkWeekNum(cur),out=[];
+  cands.forEach(function(w){var n=_wkWeekNum(w);if(n<=cn&&n>cn-4)out.push(w);});
+  return out.length?out:cands.slice(0,4);
+}
 function wkHistPaintFilter(){
   var el=document.getElementById('wkTopHistChips');if(!el)return;
   var selN=WK_H.cands.filter(function(w){return WK_H.sel[w];}).length;
@@ -22163,8 +22184,17 @@ function hkYearToggle(ev){
   _hkClosePanels('hkYearPanel');
   p.style.display=p.style.display==='none'?'block':'none';
 }
-function hkYearCheck(y,on){if(on)WK_H.yearSel[y]=true;else delete WK_H.yearSel[y];wkHistRender();}
-function hkYearAll(on){WK_H.yearSel={};wkHistRender();}
+/* T-267i362：年份筛选**限制**周数筛选 —— 改年份后重算候选周，勾选被裁掉时回落到默认 4 周窗口 */
+function _hkYearChanged(){
+  WK_H.cands=_wkYearFilteredWeeks();
+  /* 每次改年份都回到「本周 + 前 3 周」的默认窗口（该年没有本周时取该年最新 4 周），
+     符合「默认勾选 4 周、受年份筛选扣减」的口径；用户之后仍可自行增删。 */
+  WK_H.sel={};
+  _wkDefaultSel().forEach(function(w){WK_H.sel[w]=true;});
+  wkHistRender();
+}
+function hkYearCheck(y,on){if(on)WK_H.yearSel[y]=true;else delete WK_H.yearSel[y];_hkYearChanged();}
+function hkYearAll(on){WK_H.yearSel={};_hkYearChanged();}
 function hkStToggle(ev){
   if(ev)ev.stopPropagation();
   var p=document.getElementById('hkStPanel');if(!p)return;
