@@ -21649,7 +21649,7 @@ function wkChildrenBrief(info){
     if(menu)btns+=menu;   // T-267i30：全部平铺不再折叠——反审核样式与查看内容一致(wx-ghost)
     return '<div class="wk-child wk-grid">'
       +'<input type="checkbox" style="cursor:pointer" '+(can?'':'disabled')+' '+(WK.asmSel[c.account]?'checked':'')+' onchange="wkAsmSel(\''+wkEsc(c.account)+'\',this.checked)" title="'+(can?'已审核：勾选后可集成到我的周报':'未审核，不可勾选集成')+'">'
-      +'<b class="wk-name'+(_wkSrcHas(c.name)?' on':'')+nc+'" onclick="wkSrcToggleName(\''+wkEsc(c.name)+'\')" title="点击按来源人筛选下方表格行">'+wkEsc(c.name)+((_dupName[c.name]&&c.account)?('('+wkEsc(c.account)+')'):'')+'</b>'
+      +'<b class="wk-name'+(_wkSrcHas(c.name)?' on':'')+nc+'" onclick="wkSrcToggleName(\''+wkEsc(c.name)+'\')" title="点击按来源人筛选下方表格行">'+wkEsc(c.name)+(isSelf?'（我）':((_dupName[c.name]&&c.account)?('（'+wkEsc(c.account)+'）'):''))+'</b>'
       /* T-267i314（用户 2026-12-10「撰写界面也跟着改」）：与周报历史同款胶囊标签 —— 组名左、标识右 */
       +'<span class="wk-node-tag"'+(c.node_name?(' title="'+wkEsc(c.node_name)+'"'):'')+'>'
         +(c.node_name?('<span class="nt-name">'+wkEsc(c.node_name)+'</span>'):'')
@@ -22067,6 +22067,14 @@ function openWeeklyHist(){
     wkHistRender();
   }).catch(function(e){document.getElementById('histBody').innerHTML='<div class="wk-sec">加载失败：'+wkEsc(e.message||e)+'</div>'});
 }
+/* T-267i365：下级姓名后缀 —— 本人（账号一致）→「（我）」，否则同名 →「（账号）」 */
+function _hkNameSuffix(x,dupMap,me){
+  var nm=String((x&&x.name)||(x&&x.username)||'').trim();
+  var acc=String((x&&x.username)||'');
+  if(me&&acc&&acc===me)return '（我）';
+  if(dupMap&&dupMap[nm]&&acc)return '（'+acc+'）';
+  return '';
+}
 /* T-267i15：历史列表行标题规则——草稿行 → 「第48周 · 草稿N」；打回正式件 → 「第48周 · 打回N」
    （N=同周内按提交时间升序编号，完整展示不截断）；已提交/已审核/已归档 → 「第48周」。落库 title 不变。 */
 function _hkRowTitle(x,n){
@@ -22299,6 +22307,18 @@ function _wkNodeTxt(x){
 }
 function wkHistRender(){
   var body=document.getElementById('histBody');if(!body)return;
+  /* T-267i365（用户 2026-12-11）：下级姓名显示规则 ——
+     ① 同名检测：同名（**不同账号**）才追加账号「姓名（账号）」；
+     ② 本人判定：**按账号比对**（不是姓名），命中则显示「姓名（我）」，覆盖（账号）；
+     ③ 覆盖只作用于本人记录，他人同名仍显示「（账号）」。 */
+  var _nmAcc={};
+  (WK_H.children||[]).forEach(function(x){
+    var nm=String(x.name||x.username||'').trim(); if(!nm)return;
+    (_nmAcc[nm]=_nmAcc[nm]||{})[String(x.username||'')]=1;
+  });
+  var _dupName={};
+  Object.keys(_nmAcc).forEach(function(nm){if(Object.keys(_nmAcc[nm]).length>1)_dupName[nm]=1;});
+  var _me=String((typeof ME!=='undefined'&&ME&&ME.username)||'');
   var selW=WK_H.cands.filter(function(w){return WK_H.sel[w];});
   var inner='';
   selW.forEach(function(w){
@@ -22344,7 +22364,7 @@ function wkHistRender(){
       var gid='hc_'+x.id;
       var t=_hkRowTitle(x,rejN2[x.id]);
       inner+='<div class="wk-child wk-hrow wk-hrow-sub'+(x.no_items?' ni':'')+'">'   /* T-267i324：无事项行精简显示 */
-        +'<b class="hk-t" title="'+wkEsc(x.name||x.username)+'">'+wkEsc(x.name||x.username)+'</b>'
+        +'<b class="hk-t" title="'+wkEsc(x.name||x.username)+'">'+wkEsc(x.name||x.username)+_hkNameSuffix(x,_dupName,_me)+'</b>'
         /* T-267i312（用户 2026-12-10「文书页面也要补齐」）：小组标签对所有层级都显示 ——
            部门文书视角下的组长行同样要看到「小组 + 常规/专项」。 */
         +'<span class="wk-node-tag"'+(x.node_name?(' title="'+wkEsc(x.node_name)+'"'):'')+'>'
