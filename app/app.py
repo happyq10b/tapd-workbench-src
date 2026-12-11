@@ -2200,18 +2200,30 @@ def check_card_access(card_id: str, username: str, need_edit: bool = False):
     读接口此前只有 require_auth，可见性完全依赖前端隐藏 → 直接调 API
     仍能读到不可见看板的卡片 / 评论 / 子事项（越权读）。这里统一兜住。
     """
-    row = dbq('SELECT board_id, column_id FROM cards WHERE card_id=? AND deleted=0', (card_id,))
+    row = dbq('SELECT board_id, column_id, parent_id FROM cards WHERE card_id=? AND deleted=0', (card_id,))
     if not row:
         raise HTTPException(404, '事项不存在')
     boards, columns = user_allowed(username)
     bid = row[0]['board_id']
+    # T-267i333：子事项 column_id 为空（板块挂在父事项上）→ 回溯父事项取板块，
+    #   否则板块负责人连自己板块下的子事项都「无权访问」。
+    _col_id = row[0]['column_id'] or ''
+    _pid = row[0]['parent_id'] or ''
+    _g = 0
+    while not _col_id and _pid and _g < 3:
+        _g += 1
+        _pr = dbq('SELECT column_id, parent_id FROM cards WHERE card_id=? AND deleted=0', (_pid,))
+        if not _pr:
+            break
+        _col_id = _pr[0]['column_id'] or ''
+        _pid = _pr[0]['parent_id'] or ''
     if boards is not None and bid not in boards:
         raise HTTPException(403, '无权访问该看板')
     # 板块级可见性（2026-11-12 ⑤层）：事项所在板块对用户不可见 → 越权读，拒绝
     # （此前只查看板层，板块收紧后直接调 API 仍能读到不可见板块的详情/评论/子事项）
     if columns is not None:
         cols = columns.get(bid)
-        if cols is not None and row[0]['column_id'] not in cols:
+        if cols is not None and _col_id not in cols:
             raise HTTPException(403, '无权访问该板块的事项')
     if need_edit and not can_edit(username):
         raise HTTPException(403, '无编辑权限，请联系管理员')
@@ -4901,6 +4913,7 @@ async def create_card(req: CardCreate, username: str = Depends(require_writer), 
             raise HTTPException(400, '本期不支持更深层级：子事项下不能再创建子事项')
         req.board_id = parent[0]['board_id']
         req.column_id = ''
+        _perm_col = parent[0]['column_id'] or ''   # T-267i333：子事项的权限判定沿用父事项板块
         # 时间约束：子事项起始 ≥ 父起始，截止 ≤ 父截止，且起始 ≤ 截止
         f = req.fields or {}
         p_begin, p_due = (parent[0]['begin'] or ''), (parent[0]['due'] or '')
@@ -4911,6 +4924,8 @@ async def create_card(req: CardCreate, username: str = Depends(require_writer), 
             raise HTTPException(400, f'子事项截止时间不能晚于父事项（父截止 {p_due}）')
         if s_begin and s_due and s_begin > s_due:
             raise HTTPException(400, '子事项起始时间不能晚于截止时间')
+    if not req.parent_id:
+        _perm_col = req.column_id or ''
     # 仅继承看板元数据（board_name），业务字段（含日期/状态/负责人等）不继承——
     # 否则新建的"无时间父卡"会悄悄带上同看板第一张卡的 begin/due，导致子事项时间校验误判
     # （#207-bis：boards.workspace_id 已下线，不再随卡继承）
@@ -4926,10 +4941,10 @@ async def create_card(req: CardCreate, username: str = Depends(require_writer), 
     # ⚠️ 权限内核先于可见性校验（与 create_column 同款理由）
     # T-213 结存板块：禁止新增事项（结存板块冻结，前端板块下拉已排除，此处兜底）
     _tgt_col = dbq('SELECT sealed FROM board_columns WHERE board_id=? AND column_id=?',
-                   (req.board_id, req.column_id or ''))
+                   (req.board_id, _perm_col or ''))   # T-267i333：子事项按父板块判定结存
     if _tgt_col and (_tgt_col[0]['sealed'] or 0):
         raise HTTPException(403, '该板块已结存，不能新增事项；如需操作请先在【结存】中解封')
-    perm_check(username, perm_chain(board_id=req.board_id, column_id=req.column_id),
+    perm_check(username, perm_chain(board_id=req.board_id, column_id=_perm_col),
                OP_CREATE, LV_COLUMN_OWNER, 'board:' + req.board_id, min_level=LV_COLUMN_OWNER)
     check_board_access(req.board_id, username)
     # T-239：综合追加人员（无原生身份）仅可查看与评论 —— 禁止新增
@@ -4948,11 +4963,11 @@ async def create_card(req: CardCreate, username: str = Depends(require_writer), 
         if _pcard and (_pcard[0]['owner'] or '').strip():
             _flds['owner'] = _pcard[0]['owner']
     if _flds.get('owner'):
-        perm_check(username, perm_chain(board_id=req.board_id, column_id=req.column_id),
+        perm_check(username, perm_chain(board_id=req.board_id, column_id=_perm_col),
                    OP_ASSIGN_OWNER, LV_CARD_OWNER, 'board:' + req.board_id,
                    min_level=LV_COLUMN_OWNER)
     if _flds.get('cc'):
-        perm_check(username, perm_chain(board_id=req.board_id, column_id=req.column_id),
+        perm_check(username, perm_chain(board_id=req.board_id, column_id=_perm_col),
                    OP_ASSIGN_PARTICIPANT, LV_CARD_OWNER, 'board:' + req.board_id,
                    min_level=LV_COLUMN_OWNER)
     # #230 约束（2026-11-27 用户立规）：主卡带负责人/参与人时，所属板块必须已配置板块人员

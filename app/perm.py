@@ -206,13 +206,25 @@ def resource_chain(dbq, board_id=None, column_id=None, card_id=None):
     chain = {'arch': None, 'board': None, 'column': None, 'card': None}
 
     if card_id:
-        r = dbq('SELECT card_id, board_id, column_id, owner, cc FROM cards'
+        r = dbq('SELECT card_id, board_id, column_id, owner, cc, parent_id FROM cards'
                 ' WHERE card_id=? AND deleted=0', (card_id,))
         if not r:
             raise PermError(E_DENIED, '事项不存在或已删除', resource={'card_id': card_id})
         chain['card'] = dict(r[0])
         board_id = chain['card']['board_id']
         column_id = chain['card']['column_id']
+        # T-267i333（用户 2026-12-11「板块负责人无法创建子事项」）：
+        #   子事项落库时 column_id 为空（板块信息挂在父事项上）→ 沿父事项回溯补齐，
+        #   否则板块负责人在子事项上会被判成「参与人」，创建/编辑/删除全被拒。
+        _pid = (r[0]['parent_id'] or '')
+        _guard = 0
+        while not column_id and _pid and _guard < 3:
+            _guard += 1
+            pr = dbq('SELECT column_id, parent_id FROM cards WHERE card_id=? AND deleted=0', (_pid,))
+            if not pr:
+                break
+            column_id = pr[0]['column_id'] or ''
+            _pid = pr[0]['parent_id'] or ''
 
     if column_id and not chain['column']:
         r = dbq('SELECT column_id, col_key, board_id, owner, participants FROM board_columns'
