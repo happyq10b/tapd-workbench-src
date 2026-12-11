@@ -20873,7 +20873,9 @@ function wkPickLink(i){
      勾选时只列「本人是该板块负责人」的板块下事项；取消勾选回到角色范围全量。
      本人不是任何板块负责人时自动取消勾选（否则会是空白列表）。
      T-250v 保留：候选按来源锁定；T-267i10 角色范围；T-267i5d 周数过滤。 */
-  var mine=true;
+  /* T-267i376（用户 2026-12-11）：**仅组员**默认勾选【我负责的板块】；
+     组长及以上（本身是审批/加工角色，要看全量范围）默认**不勾选**。 */
+  var mine=((WK.info&&WK.info.ctx&&WK.info.ctx.role_key)==='member');
   var groups={},order=[],folded={},foldC={};
   var wrap=null,tree=null,mineCb=null;
 
