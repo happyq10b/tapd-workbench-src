@@ -3369,6 +3369,9 @@ function goLogin(){
         <div class="form-row" id="e_owner_row" style="grid-template-columns:1fr">
           <div class="form-group" id="e_owner_group"><label>负责人<span id="e_owner_opt" style="color:var(--text3)">（选填）</span></label><div class="member-picker" id="e_owner"></div></div>
           <div class="form-group" id="e_cc_wrap"><label>参与人</label><div class="member-picker" id="e_cc"></div></div>
+          <!-- T-267i381（用户 2026-12-11）：事项级「所属小组」——最细颗粒度，优先于板块/看板 -->
+          <div class="form-group" id="e_node_wrap"><label>所属小组<span style="color:var(--text3)">（选填，优先于板块/看板）</span></label>
+            <select class="form-input" id="e_node"><option value="0">（不指定，跟随板块/看板）</option></select></div>
         </div>
         <div class="subtask-box eg-subtask">
           <div class="subtask-head">
@@ -3505,6 +3508,9 @@ function goLogin(){
         <!-- 负责人/参与人（T-191l）：与事项编辑弹窗同款 member-picker（纵排） -->
         <div class="form-group" id="c_owner_wrap"><label>板块负责人<span id="c_owner_opt" style="color:var(--text3)">（选填）</span></label><div class="member-picker" id="c_owner"></div></div>
         <div class="form-group" id="c_parts_wrap"><label>板块参与人</label><div class="member-picker" id="c_parts"></div></div>
+        <!-- T-267i381（用户 2026-12-11）：板块级「所属小组」——优先于看板，低于事项 -->
+        <div class="form-group" id="c_node_wrap"><label>所属小组<span style="color:var(--text3)">（选填，优先于看板）</span></label>
+          <select class="form-input" id="c_node"><option value="0">（不指定，跟随看板）</option></select></div>
         <!-- 板块「完成情况」（2026-11-04 需求3）→ T-191j 移出表单：与事项状态一致，
              设置入口统一收敛到弹窗头部状态按钮（#c_status_ops），表单区内不再有下拉 -->
       </aside>
@@ -10979,6 +10985,24 @@ function poolViolation(finalNames,pool,origNames){
 }
 // 打开事项弹窗。子事项复用同一套弹窗（子事项模式）：隐藏「所属看板」，
 // 补上父事项信息与父时间范围约束，字段布局与主事项完全一致。
+/* T-267i381：小组下拉（缓存一次）+ 回填选中值 */
+var _WK_GROUPS=null;
+function _wkLoadGroups(cb){
+  if(_WK_GROUPS){if(cb)cb(_WK_GROUPS);return Promise.resolve(_WK_GROUPS);}
+  return api('/api/weekly/groups').then(function(r){
+    _WK_GROUPS=(r&&r.groups)||[];if(cb)cb(_WK_GROUPS);return _WK_GROUPS;
+  }).catch(function(){_WK_GROUPS=[];if(cb)cb(_WK_GROUPS);});
+}
+function _wkFillNodeSelect(id,val){
+  var el=document.getElementById(id);if(!el)return;
+  _wkLoadGroups(function(gs){
+    var cur=parseInt(val||0,10)||0;
+    el.innerHTML='<option value="0">（不指定，跟随板块/看板）</option>'
+      +gs.map(function(g){return '<option value="'+g.id+'">'+esc(g.name)+'</option>';}).join('');
+    el.value=String(cur);
+    if(el.value!==String(cur))el.value='0';
+  });
+}
 async function openEdit(id,preloaded){
   if(!ME.can_edit){toast('无编辑权限');return}
   // 先把弹窗亮出来（2026-11-09 #98）：点击即刻弹出，数据异步填充——
@@ -11016,6 +11040,8 @@ async function openEdit(id,preloaded){
     _inp.title=_can?'留空 = 清除完成时间；切为「已完成」时后端自动填充（已有值保留）':'仅事项负责人可修改完成时间';
   }
   document.getElementById('e_desc').value=c.description||'';
+  /* T-267i381：事项级所属小组（最细颗粒度） */
+  _wkFillNodeSelect('e_node', c.node_id||0);
   /* T-267i89：描述字数提示（n/N） */
   wklMount([{id:'e_desc',max:WKLEN.desc,label:'描述'},{id:'e_name',max:WKLEN.name,label:'标题'}]);
   // #205p：周数多选——存量单值拆进勾选集，输入框显示「、」连接串
@@ -11159,6 +11185,11 @@ async function saveEdit(){
   try{
     // T-191l：所属看板选择框已移除 → 不再支持跨看板移动，board_id 保持原值
     await api('/api/cards/'+id,{method:'PUT',body:JSON.stringify({fields})});
+    /* T-267i381：事项级小组单独写（优先于板块/看板） */
+    try{
+      var _nv=parseInt((document.getElementById('e_node')||{}).value||'0',10)||0;
+      await api('/api/cards/'+id+'/node',{method:'POST',body:JSON.stringify({node_id:_nv})});
+    }catch(e){}
     toast('已保存');closeEdit();reload(1);renderProgress();
   }catch(e){toast(e.message)}
 }
@@ -11762,6 +11793,16 @@ async function openColumnEdit(d,fromDetail){
   //（原实现在 c_due 赋值前算，会用上一次弹窗残留的截止日期）
   if(typeof colWeekAuto==='function')colWeekAuto();
   document.getElementById('c_nature').value=d.nature||'日常';
+  /* T-267i381：板块级所属小组回显（dataset 里没有就查一次） */
+  (function(){
+    var _nid=parseInt(d.node||d.node_id||'0',10)||0;
+    if(_nid){_wkFillNodeSelect('c_node',_nid);return;}
+    if(d.bid&&d.colid){
+      api('/api/columns/'+encodeURIComponent(d.bid)+'/'+encodeURIComponent(d.colid)+'/node_info')
+        .then(function(r){_wkFillNodeSelect('c_node',(r&&r.node_id)||0);})
+        .catch(function(){_wkFillNodeSelect('c_node',0);});
+    }else _wkFillNodeSelect('c_node',0);
+  })();
   // 类别回填（T-209）：存量板块缺省按默认「年度重点工作」
   document.getElementById('c_category').value=d.category||'年度重点工作';
   // 板块完成情况回填（2026-11-04 需求3）→ T-191j：头部按钮承载（与事项编辑一致）
@@ -12084,6 +12125,12 @@ async function saveColumn(){
       const descPayload={description:document.getElementById('c_desc').value.trim()};
       const duePayload={due_date:due_date,begin_date:begin_date,week_no:week_no};   // T-267i141：开始/截止/周数随编辑整包提交
       const _saveR=await api('/api/columns',{method:'PUT',body:JSON.stringify(Object.assign({col_key:COLUMN_EDIT_KEY,board_id,column_name,created_at,nature,category,year},ownerPayload,partsPayload,compPayload,descPayload,duePayload))});
+      /* T-267i381：板块级小组单独写 */
+      try{
+        var _cnv=parseInt((document.getElementById('c_node')||{}).value||'0',10)||0;
+        var _ckey=(_saveR&&_saveR.column_id)||COLUMN_EDIT_KEY;
+        if(_ckey)await api('/api/columns/'+encodeURIComponent(board_id)+'/'+encodeURIComponent(_ckey)+'/node',{method:'POST',body:JSON.stringify({node_id:_cnv})});
+      }catch(e){}
       toast('板块已保存：'+column_name+(_saveR&&_saveR.removed&&_saveR.removed.length?('（已移除超出范围人员：'+_saveR.removed.join('、')+'）'):''));
       releaseEditLock(COLUMN_LOCK_KEY);COLUMN_LOCK_KEY='';   // 保存成功释放板块编辑锁
       // 从浏览界面进来的编辑：保存后带着**最新表单值**回浏览界面（T-0183，

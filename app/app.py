@@ -13707,15 +13707,42 @@ def _wk_board_group_node(board_id, username=''):
     return int(nodes[0]['id'])
 
 
+def _wk_card_group_node(card_id, username=''):
+    """T-267i381（用户 2026-12-11）：**事项级**小组绑定（cards.node_id）。"""
+    if not card_id:
+        return 0
+    r = dbq('SELECT node_id FROM cards WHERE card_id=?', (card_id,))
+    return int(r[0]['node_id'] or 0) if r else 0
+
+
+def _wk_column_group_node(board_id, column_id, username=''):
+    """**板块级**小组绑定（board_columns.node_id）。"""
+    if not board_id or not column_id:
+        return 0
+    r = dbq('SELECT node_id FROM board_columns WHERE board_id=? AND column_id=?', (board_id, column_id))
+    return int(r[0]['node_id'] or 0) if r else 0
+
+
+def _wk_row_group_node(board_id, column_id, card_id, username=''):
+    """小组解析：**事项 → 板块 → 看板**（最细颗粒度优先，用户 2026-12-11 口径）。"""
+    nid = _wk_card_group_node(card_id, username)
+    if nid:
+        return nid
+    nid = _wk_column_group_node(board_id, column_id, username)
+    if nid:
+        return nid
+    return _wk_board_group_node(board_id, username)
+
+
 def _wk_row_target_node(row, username, fallback):
     """一行周报内容应归属的小组节点：事项 → 看板 → 绑定小组；无则回退提交节点。"""
     cards = [x.strip() for x in str(row.get('src_card') or row.get('card_id') or '').split(';') if x.strip()]
     if not cards:
         return int(fallback or 0)
-    cr = dbq('SELECT board_id FROM cards WHERE card_id=?', (cards[0],))
+    cr = dbq('SELECT board_id, column_id FROM cards WHERE card_id=?', (cards[0],))
     if not cr:
         return int(fallback or 0)
-    return _wk_board_group_node(cr[0]['board_id'], username) or int(fallback or 0)
+    return _wk_row_group_node(cr[0]['board_id'], cr[0]['column_id'], cards[0], username) or int(fallback or 0)
 
 
 _WK_ROLE_CN = {'member': '组员', 'group_leader': '组长', 'dept_clerk': '部门文书',
@@ -15122,15 +15149,64 @@ def weekly_link_cards(names: str = '', role: str = '', week: str = '', mine: int
         elif _grp_boards is None and not (owners & people) and not _in_my_col:
             continue                             # T-267i10：负责人超出角色作用域（含负责人为空）→ 不可选
         # T-267i375（用户 2026-12-11）：候选带「看板所属小组」—— 弹窗在顶级标题后显示（小组），不再显示计数
-        if (r.get('board_id') or '') not in _grp_name_cache:
-            _grp_name_cache[r.get('board_id') or ''] = _wk_node_name(_wk_board_group_node(r.get('board_id') or '', username))
+        _ck = r['card_id']
+        if _ck not in _grp_name_cache:
+            _nid_c = _wk_row_group_node(r.get('board_id') or '', r.get('column_id') or '', _ck, username)
+            _grp_name_cache[_ck] = _wk_node_name(_nid_c) if _nid_c else ''   # T-267i381：事项→板块→看板
         out.append({'card_id': r['card_id'], 'card_name': r['card_name'],
-                    'group_name': _grp_name_cache.get(r.get('board_id') or '', ''),
+                    'group_name': _grp_name_cache.get(_ck, ''),
                     'board_name': r.get('board_name') or '', 'column_name': r.get('column_name') or '',
                     'category': _category,            # T-267i247：板块类别（前端展示/校验用）
-                    'dest': _dest_map.get(r.get('board_id') or '', '') or _dest_fb,   # T-267i228：去向（绑定小组组长）
+                    'dest': _wk_dest_of_card(r['card_id'], username) or _dest_fb,   # T-267i381：事项级去向
                     'owner': r.get('owner') or ''})   # T-267i4：补 column_name——选择树按 看板→板块→事项 两级折叠
     return {'cards': out, 'scoped': bool(want), 'mine_cols': len(own_cols), 'cat': _cat_want}
+
+
+@app.get('/api/weekly/groups')
+def weekly_groups(username: str = Depends(require_auth)):
+    """T-267i381：小组候选（node_type in group/special），供事项/板块绑定「所属小组」。"""
+    rows = dbq("""SELECT id, name, node_type FROM org_nodes
+                  WHERE IFNULL(deleted,0)=0 AND node_type IN ('group','special') ORDER BY name""")
+    return {'groups': [{'id': r['id'], 'name': r['name'], 'node_type': r['node_type']} for r in rows]}
+
+
+class NodeBindReq(BaseModel):
+    node_id: int = 0
+
+
+@app.post('/api/cards/{card_id}/node')
+def set_card_node(card_id: str, req: NodeBindReq, username: str = Depends(require_writer), request: Request = None):
+    """T-267i381：事项级小组绑定（最细颗粒度，优先于板块/看板）。"""
+    check_card_access(card_id, username)
+    if _syn_write_denied(username, card_id=card_id):
+        raise HTTPException(403, '综合看板追加人员仅可查看与评论')
+    if req.node_id:
+        if not dbq('SELECT 1 FROM org_nodes WHERE id=? AND IFNULL(deleted,0)=0', (req.node_id,)):
+            raise HTTPException(400, '小组不存在')
+    dbe('UPDATE cards SET node_id=? WHERE card_id=?', (int(req.node_id or 0), card_id))
+    audit_log(username, client_ip(request), 'update', '事项 %s' % card_id, '设置所属小组 node=%s' % req.node_id, 'success')
+    return {'ok': True}
+
+
+@app.get('/api/columns/{board_id}/{column_id}/node_info')
+def get_column_node(board_id: str, column_id: str, username: str = Depends(require_auth)):
+    r = dbq('SELECT node_id FROM board_columns WHERE board_id=? AND column_id=?', (board_id, column_id))
+    return {'node_id': int((r[0]['node_id'] or 0) if r else 0)}
+
+
+@app.post('/api/columns/{board_id}/{column_id}/node')
+def set_column_node(board_id: str, column_id: str, req: NodeBindReq, username: str = Depends(require_writer), request: Request = None):
+    """T-267i381：板块级小组绑定（次优先）。"""
+    if req.node_id:
+        if not dbq('SELECT 1 FROM org_nodes WHERE id=? AND IFNULL(deleted,0)=0', (req.node_id,)):
+            raise HTTPException(400, '小组不存在')
+    n = dbe('UPDATE board_columns SET node_id=? WHERE board_id=? AND column_id=?',
+            (int(req.node_id or 0), board_id, column_id)).rowcount
+    if not n:
+        raise HTTPException(404, '板块不存在')
+    audit_log(username, client_ip(request), 'update', '板块 %s/%s' % (board_id, column_id),
+              '设置所属小组 node=%s' % req.node_id, 'success')
+    return {'ok': True}
 
 
 @app.get('/api/weekly/card_owners')
@@ -15144,7 +15220,7 @@ def weekly_card_owners(ids: str = '', username: str = Depends(require_auth)):
     _bids = set()
     _rows = {}
     for cid in {x.strip() for x in (ids or '').replace('；', ';').split(';') if x.strip()}:
-        r = dbq('SELECT card_id, owner, board_id FROM cards WHERE card_id=? AND deleted=0', (cid,))
+        r = dbq('SELECT card_id, owner, board_id, column_id FROM cards WHERE card_id=? AND deleted=0', (cid,))
         if not r:
             continue
         _rows[cid] = r[0]
@@ -15153,7 +15229,8 @@ def weekly_card_owners(ids: str = '', username: str = Depends(require_auth)):
         if r[0]['owner']:
             out[cid] = r[0]['owner']
             # T-267i368：顺带返回该卡所属小组名（来源显示「组名-姓名」用）
-            _nid = _wk_board_group_node(r[0]['board_id'], r[0]['owner'].split(';')[0].strip()) if r[0]['board_id'] else 0
+            _nid = _wk_row_group_node(r[0]['board_id'], r[0]['column_id'], cid,
+                                      r[0]['owner'].split(';')[0].strip()) if r[0]['board_id'] else 0
             if _nid:
                 grps[cid] = _wk_node_name(_nid)
             else:
@@ -15166,12 +15243,10 @@ def weekly_card_owners(ids: str = '', username: str = Depends(require_auth)):
                 if _rc:
                     roles[cid] = _rc   # 不在小组架构内 → 岗位名兜底
     # T-267i369：顺带返回该卡的去向「组名-组长」（组员【去向】列手工行也要有）
-    if _bids:
-        _dmap = _wk_dest_by_board(_bids, username)
-        for cid, rr in _rows.items():
-            _d = _dmap.get(rr['board_id'] or '', '')
-            if _d:
-                dests[cid] = _d
+    for cid in _rows:
+        _d = _wk_dest_of_card(cid, username)   # T-267i381：事项级去向
+        if _d:
+            dests[cid] = _d
     return {'owners': out, 'groups': grps, 'dest': dests, 'roles': roles}
 
 
@@ -16009,6 +16084,22 @@ def _wk_items_with_board(items):
     return items
 
 
+def _wk_dest_of_card(card_id, username):
+    """单个事项的去向「组名-组长」—— 按**事项→板块→看板**解析小组（T-267i381）。"""
+    if not card_id:
+        return ''
+    cr = dbq('SELECT board_id, column_id FROM cards WHERE card_id=?', (card_id,))
+    if not cr:
+        return ''
+    nid = _wk_row_group_node(cr[0]['board_id'], cr[0]['column_id'], card_id, username)
+    if not nid:
+        return ''
+    e = _wk_reviewer_edge('member', int(nid))
+    nm = ((e or {}).get('name') or '').strip()
+    grp = _wk_node_name(int(nid))
+    return ('%s-%s' % (grp, nm)) if (grp and nm) else nm
+
+
 def _wk_dest_by_board(board_ids, username):
     """看板 → 去向（该看板绑定小组的组长姓名），按看板去重计算（T-267i228）。"""
     out = {}
@@ -16042,7 +16133,9 @@ def _wk_items_with_dest(items, username, fallback_node=0):
         marks = ','.join('?' * len(ids))
         for r in dbq(f'SELECT card_id, board_id FROM cards WHERE card_id IN ({marks})', tuple(ids)):
             board_of[r['card_id']] = r['board_id']
-    dest_map = _wk_dest_by_board(board_of.values(), username)
+    _dest_cache = {}
+    for _cid in ids:
+        _dest_cache[_cid] = _wk_dest_of_card(_cid, username)   # T-267i381：事项级去向
     fb = ''
     if fallback_node:
         e = _wk_reviewer_edge('member', int(fallback_node))
@@ -16052,7 +16145,7 @@ def _wk_items_with_dest(items, username, fallback_node=0):
     for it in items:
         first = next((c.strip() for c in
                       str(it.get('src_card') or '').replace('；', ';').split(';') if c.strip()), '')
-        nm = dest_map.get(board_of.get(first) or '', '') if first else ''
+        nm = _dest_cache.get(first, '') if first else ''
         it['dest'] = nm or fb
     return items
 
