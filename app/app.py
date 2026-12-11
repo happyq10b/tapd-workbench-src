@@ -14782,13 +14782,33 @@ def weekly_pull(week: str = '', scope: str = '', role: str = '', groups: str = '
         for _s in dbq('SELECT parent_id, card_id, card_name, pinned, created FROM cards'
                       ' WHERE parent_id IN (%s) AND deleted=0' % _marks, tuple(_pids)):
             _subs.setdefault(_s['parent_id'], []).append(dict(_s))
+        # T-267i337（用户 2026-12-11「每周进展同步不完整」）：父/子各自带上**自己当周进展**，
+        #   否则「事项标题。进展」只在最后一行拼接，看起来只有最后一个子项有进展。
+        _all_ids = list(_pids) + [s['card_id'] for _l in _subs.values() for s in _l]
+        _wk_prog = {}
+        if _all_ids:
+            _mk2 = ','.join('?' * len(_all_ids))
+            for _p in dbq('SELECT card_id, content FROM card_week_progress'
+                          ' WHERE week=? AND card_id IN (%s)' % _mk2, tuple([week] + _all_ids)):
+                _wk_prog[_p['card_id']] = (_p['content'] or '').strip()
+
+        def _wk_line(name, prog):
+            nm = (name or '').strip()
+            if not prog:
+                return nm
+            head = nm if re.search(r'[。，、.!?！？；;]$', nm) else nm + '。'
+            return head + prog
+
         for _x in out:
             _lst = _subs.get(_x.get('src_card') or '')
             if not _lst:
                 continue
             _lst.sort(key=lambda s: (0 if s.get('pinned') else 1, -_ts(s.get('created')), s['card_id']))
-            _x['item'] = (_x.get('item') or '') + '\n' + '\n'.join(
-                '（%d）%s' % (_i + 1, (s.get('card_name') or '').strip()) for _i, s in enumerate(_lst))
+            _lines = [_wk_line(_x.get('item'), (_x.get('progress') or '').strip())]
+            for _i, _s in enumerate(_lst):
+                _lines.append('（%d）%s' % (_i + 1, _wk_line(_s.get('card_name'), _wk_prog.get(_s['card_id'], ''))))
+            _x['item'] = '\n'.join(_lines)
+            _x['progress'] = ''   # 进展已并入各行，避免「完成情况」再拼一次到末行
     out.sort(key=lambda x: (x['category'], x['board'], x['item']))
     return {'week': week, 'rows': out, 'snapshot': True, 'is_column_owner': True,
             'empty_groups': _empty_groups,
