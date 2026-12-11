@@ -20576,6 +20576,9 @@ function _wkDoneText(r){
   var pg=String(r&&r.progress||'');
   if(!it)return pg;
   if(!pg)return it;
+  /* T-267i350（用户 2026-12-11「没有子事项，为何重复这么多次标题」）：progress 里**已经含标题**
+     （历史数据/合并体/人工整段编辑）→ 直接原样展示，别再前置一次标题，否则「标题。标题。进展」。 */
+  if(pg.replace(/^[\s。，、]+/,'').indexOf(it)===0)return pg;
   var head=/[。\uff0c\u3002\.!?！？；;]$/.test(it)?it:it+'。';
   return head+pg;
 }
