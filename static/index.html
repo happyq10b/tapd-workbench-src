@@ -9521,7 +9521,7 @@ function renderBoard(cards,cols,q,colHits,allCols){
     // 标题点击 = 打开板块浏览界面（T-0183：浏览 → 编辑两级，与事项「详情 → 编辑」一致）；
     // 展开/收起只由左侧三角控制，两者互不干扰
     const titleEditable=canEditColumn(boardId);
-    const titleAttrs=`data-colkey="${esc(colKey)}" data-bid="${esc(boardId)}" data-cname="${esc(k)}" data-year="${esc(year)}" data-nature="${esc(meta?(meta.nature||'日常'):'日常')}" data-category="${esc(meta?(meta.category||'年度重点工作'):'年度重点工作')}" data-created="${esc(meta?(meta.created_at||''):'')}" data-creator="${esc(meta?(meta.creator||''):'')}" data-owner="${esc(meta?(meta.owner||''):'')}" data-parts="${esc(meta?(meta.participants||''):'')}" data-completion="${esc(meta?(meta.completion||'open'):'open')}" data-desc="${esc(meta?(meta.description||''):'')}" data-begin="${esc(meta?(meta.begin_date||''):'')}" data-due="${esc(meta?(meta.due_date||''):'')}"`;
+    const titleAttrs=`data-colkey="${esc(colKey)}" data-colid="${esc(meta?(meta.column_id||''):'')}" data-bid="${esc(boardId)}" data-cname="${esc(k)}" data-year="${esc(year)}" data-nature="${esc(meta?(meta.nature||'日常'):'日常')}" data-category="${esc(meta?(meta.category||'年度重点工作'):'年度重点工作')}" data-created="${esc(meta?(meta.created_at||''):'')}" data-creator="${esc(meta?(meta.creator||''):'')}" data-owner="${esc(meta?(meta.owner||''):'')}" data-parts="${esc(meta?(meta.participants||''):'')}" data-completion="${esc(meta?(meta.completion||'open'):'open')}" data-desc="${esc(meta?(meta.description||''):'')}" data-begin="${esc(meta?(meta.begin_date||''):'')}" data-due="${esc(meta?(meta.due_date||''):'')}"`;
     // 板块描述 tooltip（2026-11-09 #93）：有描述时悬停标题展示，否则提示可查看详情
     const colDesc=(meta&&(meta.description||'').trim())||'';
     const titleTip=colDesc?('【板块描述】'+colDesc):'点击查看板块详情';
