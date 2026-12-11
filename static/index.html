@@ -13475,7 +13475,7 @@ async function openDetail(id){
   try{
     const wp=await wp_p;
     if(WP_STATE.card!==id)WP_STATE={card:id,server:{},local:{}};
-    WP_STATE.server=wp.progress||{};
+    WP_STATE.server=wp.progress||{};WP_STATE.archived=(wp&&wp.archived)||[];   /* T-267i360：已归档周 */
   }catch(e){WP_STATE={card:id,server:{},local:{}}}
   WP_CAN_REMIND=await wpCanRemind(c);   // T-267i189：板块负责人/管理员才有【催更】
   renderWeekProgress(c);
@@ -13503,7 +13503,7 @@ async function openDetail(id){
 // 服务端按 (card_id, week) 存储全文；前端 WP_STATE.local 缓存**未保存草稿**
 //（键=周数原文）→ 编辑弹窗里改周数回来，已填内容不丢；周数减少时输入框随之
 // 减少，但对应内容仍留在服务端与草稿缓存中，重新勾选该周即恢复。
-var WP_STATE={card:'',server:{},local:{}};
+var WP_STATE={card:'',server:{},local:{},archived:[]};   /* T-267i360：archived = 已归档周（只读） */
 /* T-267i189（用户 2026-12-07）：每周进展【催更】—— 板块负责人（管理员亦可）在**当周**条目上催事项负责人更新。
    权限判定按「该事项所属板块的 owner」，结果按板块+板块名缓存（同一卡片反复打开不重复请求）。 */
 var WP_CAN_REMIND=false;
@@ -13543,6 +13543,7 @@ function renderWeekProgress(c){
   document.getElementById('d_wp_count').textContent=weeks.length+' 周';
   let html='';
   weeks.forEach(function(wk){
+    const _archW=(WP_STATE.archived||[]).indexOf(wk)>=0;   /* T-267i360：该周已归档 → 只读 + 标识 */
     const sv=WP_STATE.server[wk]||{};
     const hasLocal=WP_STATE.local[wk]!==undefined;
     const val=hasLocal?WP_STATE.local[wk]:(sv.content||'');
@@ -13556,11 +13557,11 @@ function renderWeekProgress(c){
       ?'<button class="wx-ghost wp-remind" onclick="wpRemindWeek(\''+esc(c.card_id)+'\',\''+esc(wk)+'\',this)" title="通知事项负责人更新本周进展（同一事项同一周半小时仅催一次）">催更</button>':'';
     html+='<div class="wp-item">'
       +'<div class="wp-item-top">'
-      +'<span class="wp-week" title="事项周数">'+esc(wk)+'</span>'
+      +'<span class="wp-week" title="事项周数">'+esc(wk)+(_archW?'<b class="arc-week-tag">归档</b>':'')+'</span>'
       /* T-267i89：每周进展输入框右下角字数提示（n/N）——外层 wp-cell 承载徽标定位 */
       +'<div class="wp-cell">'
       +'<textarea data-wp-week="'+esc(wk)+'" placeholder="登记'+esc(wk)+'的进展内容…" '
-      +'oninput="onWpInput(this)" rows="2">'+esc(val)+'</textarea>'
+      +(_archW?'readonly ':'')+'oninput="onWpInput(this)" rows="2">'+esc(val)+'</textarea>'
       +'<span class="wkl-cnt" data-max="'+WKLEN.wp+'" data-label="'+esc(wk)+' 进展">'+String(val||'').length+'/'+WKLEN.wp+'</span>'
       +'</div>'
       +'</div>'
@@ -13699,7 +13700,7 @@ async function saveWeekProgress(){
   try{
     await api('/api/cards/'+WP_STATE.card+'/week-progress',{method:'POST',body:JSON.stringify({items:items})});
     const r=await api('/api/cards/'+WP_STATE.card+'/week-progress');
-    WP_STATE.server=r.progress||{};
+    WP_STATE.server=r.progress||{};WP_STATE.archived=(r&&r.archived)||[];
     WP_STATE.local={};
     if(typeof DETAIL_CARD==='object'&&DETAIL_CARD)renderWeekProgress(DETAIL_CARD);
     toast('每周进展已保存');
@@ -22035,15 +22036,21 @@ function openWeeklyHist(){
     WK_H.superView=!!r.super_view;WK_H.srcs=r.srcs||{};   // T-264：超管视角标记 + 各周报来源人集合
     var set={};
     WK_H.own.concat(WK_H.children).forEach(function(x){set[x.week]=1;});
+    (r.weeks||[]).forEach(function(w){set[w]=1;});   // T-267i360：追溯到最早的板块周（周报 ∪ 每周进展）
     var d=new Date();
-    for(var i=0;i<8;i++){                       // 候选周 = 记录周 ∪ 近 8 周
+    for(var i=0;i<8;i++){                       // 候选周 = 记录周 ∪ 全部历史周 ∪ 近 8 周
       var dt=new Date(d.getTime()-i*7*86400000);dt.setHours(0,0,0,0);
       dt.setDate(dt.getDate()+3-((dt.getDay()+6)%7));
       var w1=new Date(dt.getFullYear(),0,4);
       var wk=1+Math.round(((dt-w1)/86400000-3+((w1.getDay()+6)%7))/7);
       set[dt.getFullYear()+'年第'+wk+'周']=1;
     }
-    WK_H.cands=Object.keys(set).sort().reverse();
+    /* T-267i360：周排序按「年*100+周号」数值比较 —— 字符串排序会把「第9周」排到「第51周」前面 */
+    WK_H.cands=Object.keys(set).sort(function(a,b){
+      var ka=(/^(\d{4})年第(\d+)周$/.exec(a)||[0,0,0]);
+      var kb=(/^(\d{4})年第(\d+)周$/.exec(b)||[0,0,0]);
+      return (parseInt(kb[1],10)*100+parseInt(kb[2],10))-(parseInt(ka[1],10)*100+parseInt(ka[2],10));
+    });
     if(!Object.keys(WK_H.sel).length)WK_H.cands.forEach(function(w){WK_H.sel[w]=true;});   // 默认全选
     Object.keys(WK_H.sel).forEach(function(w){if(WK_H.cands.indexOf(w)<0)delete WK_H.sel[w];});
     Object.keys(WK_H.yearSel||{}).forEach(function(y){if(_wkYearOpts().indexOf(y)<0)delete WK_H.yearSel[y];});

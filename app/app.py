@@ -6415,9 +6415,12 @@ async def get_week_progress(card_id: str, username: str = Depends(require_auth))
     check_card_access(card_id, username)
     rows = dbq('SELECT week, content, updated_by, updated_at FROM card_week_progress WHERE card_id=?',
                (card_id,))
+    # T-267i360：带上「已归档周」——前端据此锁定输入并加【归档】标识
+    _arch = [r['week'] for r in dbq('SELECT week FROM weekly_archive')]
     return {'progress': {r['week']: {'content': r['content'],
                                      'updated_by': r['updated_by'],
-                                     'updated_at': r['updated_at']} for r in rows}}
+                                     'updated_at': r['updated_at']} for r in rows},
+            'archived': _arch}
 
 @app.post('/api/cards/{card_id}/week-progress')
 async def save_week_progress(card_id: str, req: WeekProgressReq,
@@ -6448,6 +6451,13 @@ async def save_week_progress(card_id: str, req: WeekProgressReq,
         _v = (v or '').strip()
         text_check_field('wk_progress_desc', _v)   # T-267i102：原硬编码截断 2000 → 按配置校验
         items[wk] = _v
+    # T-267i360（用户 2026-12-11）：**归档周锁定** —— 该周进展已是历史快照，内容有变化才拒绝
+    #   （整表全量提交，未改动的归档周不应被误拦）
+    _cur_wp = {r['week']: (r['content'] or '') for r in
+               dbq('SELECT week, content FROM card_week_progress WHERE card_id=?', (card_id,))}
+    _locked = [wk for wk, c in items.items() if _wk_week_archived(wk) and _cur_wp.get(wk, '') != c]
+    if _locked:
+        raise HTTPException(409, '该周已归档，每周进展已锁定不可修改：%s' % '、'.join(sorted(_locked)))
     for wk, content in items.items():
         if content:
             dbe('''INSERT INTO card_week_progress (card_id, week, content, updated_by, updated_at)
@@ -14207,6 +14217,20 @@ def _wk_week_archived(week):
     return bool(dbq('SELECT week FROM weekly_archive WHERE week=?', (week,)))
 
 
+def _wk_snapshot_week(week):
+    """T-267i360（用户 2026-12-11）：归档即**历史快照** —— 把当周每份周报的展示信息
+    （姓名 / 小组名 / 角色名 / 标题）固化下来，之后人员或架构调整都不再影响历史展示。"""
+    import json as _json
+    rows = dbq('SELECT id, username, name, role_key, node_id, title FROM weekly_reports WHERE week=?', (week,))
+    for r in rows:
+        snap = {'name': _wk_member_name(r['username']) or (r['name'] or ''),
+                'node_name': _wk_node_name(int(r['node_id'] or 0)),
+                'role_key': r['role_key'] or '',
+                'title': r['title'] or ''}
+        dbe('UPDATE weekly_reports SET snap_json=? WHERE id=?', (_json.dumps(snap, ensure_ascii=False), r['id']))
+    return len(rows)
+
+
 def _wk_report_row(rid):
     """按主键取单行 dict（T-263：dbq 返回 list，取行统一走这里）"""
     rows = dbq('SELECT * FROM weekly_reports WHERE id=?', (rid,))
@@ -15714,8 +15738,28 @@ def weekly_history(role: str = '', username: str = Depends(require_auth)):
         for _x in dbq('SELECT report_id, COUNT(*) c FROM weekly_report_items WHERE report_id IN (%s) GROUP BY report_id' % _mk, tuple(_rids_all)):
             _item_cnt[_x['report_id']] = _x['c']
     _ntype = {r['id']: r['node_type'] for r in dbq('SELECT id, node_type FROM org_nodes')}
+    # T-267i360：**已归档周用快照展示** —— 归档后的历史不随人员/架构调整而变化
+    _snaps = {}
+    _arch_weeks = {r['week'] for r in dbq('SELECT week FROM weekly_archive')}
+    if _arch_weeks:
+        _ids = [r['id'] for r in own + children if int(r.get('id') or 0) > 0 and r.get('week') in _arch_weeks]
+        if _ids:
+            _mk3 = ','.join('?' * len(_ids))
+            for _x in dbq('SELECT id, snap_json FROM weekly_reports WHERE id IN (%s)' % _mk3, tuple(_ids)):
+                if _x['snap_json']:
+                    try:
+                        import json as _json
+                        _snaps[_x['id']] = _json.loads(_x['snap_json'])
+                    except Exception:
+                        pass
     for _r in own + children:
         _r['node_name'] = _wk_node_name(_r.get('node_id') or 0)
+        _sn = _snaps.get(_r.get('id'))
+        if _sn:
+            _r['name'] = _sn.get('name') or _r.get('name') or ''
+            _r['node_name'] = _sn.get('node_name') or _r.get('node_name') or ''
+            if _sn.get('title'):
+                _r['title'] = _sn['title']
         if not _r.get('placeholder'):
             _r['no_items'] = (_item_cnt.get(_r.get('id'), 0) == 0)
         # T-267i309（用户 2026-12-10）：本人行也要区分小组（常规/专项），与下级行同款展示
@@ -15774,6 +15818,10 @@ def weekly_history(role: str = '', username: str = Depends(require_auth)):
     except Exception:
         pass
     archives = {r['week']: r['archived_at'] for r in dbq('SELECT week, archived_at FROM weekly_archive')}
+    # T-267i360：周列表追溯到**最早的板块周**（周报 + 事项每周进展 两条数据源取并集）
+    _allweeks = {r['week'] for r in dbq('SELECT DISTINCT week FROM weekly_reports')}
+    _allweeks |= {r['week'] for r in dbq('SELECT DISTINCT week FROM card_week_progress')}
+    all_weeks = sorted(_allweeks, key=week_sort_key)
     # T-264：各周报的来源人集合（历史页来源人筛选用；src_name 行内「;」分隔）
     ids = [r['id'] for r in own] + [r['id'] for r in children]
     srcs = {}
@@ -15799,7 +15847,7 @@ def weekly_history(role: str = '', username: str = Depends(require_auth)):
         if r['status'] == 'rejected':
             r['reject_comment'] = rej.get(r['id'], '')
     return {'ctx': ctx, 'own': own, 'children': children, 'archives': archives,
-            'super_view': super_view, 'srcs': srcs}
+            'super_view': super_view, 'srcs': srcs, 'weeks': all_weeks}
 
 
 def _wk_board_name_map(src_cards):
@@ -16041,6 +16089,7 @@ def weekly_flow_action(req: WeeklyFlowActionReq, username: str = Depends(require
             (week, _wk_now(), username))
         dbe("UPDATE weekly_reports SET status='archived', updated_at=? WHERE week=? AND status IN ('submitted','reviewed')",
             (_wk_now(), week))
+        _wk_snapshot_week(week)   # T-267i360：归档即快照，后续人员/架构调整不影响历史
         audit_log(username, client_ip(request), 'weekly_archive', week, '流程环节：归档（整周封存）')
     else:
         # 发布 / 整合：骨架期仅登记状态与留痕（具体规则待用户配置后实现）
@@ -16072,6 +16121,7 @@ def weekly_archive_week(req: WeeklyArchiveReq, username: str = Depends(require_a
     # 归档周只读由 weekly_archive 周级标记统一保证
     dbe("UPDATE weekly_reports SET status='archived', updated_at=? WHERE week=? AND status IN ('submitted','reviewed')",
         (_wk_now(), week))
+    _wk_snapshot_week(week)   # T-267i360：归档即快照
     audit_log(username, client_ip(request), 'weekly_archive', week, '一键归档当周全部周报（中心文书）')
     return {'ok': True, 'week': week}
 
