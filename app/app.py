@@ -13718,6 +13718,22 @@ def _wk_row_target_node(row, username, fallback):
     return _wk_board_group_node(cr[0]['board_id'], username) or int(fallback or 0)
 
 
+_WK_ROLE_CN = {'member': '组员', 'group_leader': '组长', 'dept_clerk': '部门文书',
+               'dept_head': '部门长', 'center_clerk': '中心文书', 'center_head': '中心负责人',
+               'center_backbone': '中心骨干', 'gm': '总经理'}
+
+
+def _wk_role_cn(account):
+    """账号 → 岗位中文名（不在小组架构内的：中心骨干 / 总经理 / 部门长 等，T-267i379）"""
+    if not account:
+        return ''
+    r = dbq('''SELECT a.role_key FROM org_appointments a JOIN team_members m ON m.id=a.member_id
+               WHERE m.account=? ORDER BY a.id DESC LIMIT 1''', (account,))
+    if r and r[0]['role_key']:
+        return _WK_ROLE_CN.get(r[0]['role_key'], '')
+    return ''
+
+
 def _wk_backfill_src_label(items, owner):
     """T-267i366：老数据没有 src_label 时，按「来源人所在小组」补出「组名-姓名」用于展示。
     来源人按姓名反查账号；查不到或非单人名则退回报告所属节点。"""
@@ -13733,6 +13749,10 @@ def _wk_backfill_src_label(items, owner):
         _acc = _nm2acc.get(nm)
         _nid = _wk_row_target_node(it, _acc or owner, 0) if _acc else 0
         _grp = _wk_node_name(_nid) if _nid else ''
+        # T-267i379（用户 2026-12-11）：取不到「事项所属小组」（人不在小组架构内）→ 用**岗位名**：
+        #   中心骨干-郭柳红 / 总经理-余河 / 部门长-王伟娜
+        if not _grp:
+            _grp = _wk_role_cn(_acc or owner)
         it['src_label'] = ('%s-%s' % (_grp, nm)) if _grp else nm
     return items
 
@@ -15120,7 +15140,7 @@ def weekly_card_owners(ids: str = '', username: str = Depends(require_auth)):
     前端 _cardIdx 由 /api/cards 预载（分页可能漏卡）与行数据合并（无 owner）构建，
     两处都可能出现「链接已在、owner 缺失」→ 回填落空显示「—」。此处按 card_id 精确
     直查补齐（owner 为空或不存在的卡不返回，前端保持空来源）。"""
-    out, grps, dests = {}, {}, {}
+    out, grps, dests, roles = {}, {}, {}, {}
     _bids = set()
     _rows = {}
     for cid in {x.strip() for x in (ids or '').replace('；', ';').split(';') if x.strip()}:
@@ -15136,6 +15156,15 @@ def weekly_card_owners(ids: str = '', username: str = Depends(require_auth)):
             _nid = _wk_board_group_node(r[0]['board_id'], r[0]['owner'].split(';')[0].strip()) if r[0]['board_id'] else 0
             if _nid:
                 grps[cid] = _wk_node_name(_nid)
+            else:
+                # T-267i379：owner 存的是**姓名**，先换成账号再查岗位
+                _onm = r[0]['owner'].split(';')[0].strip()
+                _oacc = (_onm if dbq('SELECT 1 FROM team_members WHERE account=?', (_onm,)) else
+                         (dbq('SELECT account FROM team_members WHERE name=?', (_onm,))[0]['account']
+                          if dbq('SELECT account FROM team_members WHERE name=?', (_onm,)) else ''))
+                _rc = _wk_role_cn(_oacc)
+                if _rc:
+                    roles[cid] = _rc   # 不在小组架构内 → 岗位名兜底
     # T-267i369：顺带返回该卡的去向「组名-组长」（组员【去向】列手工行也要有）
     if _bids:
         _dmap = _wk_dest_by_board(_bids, username)
@@ -15143,7 +15172,7 @@ def weekly_card_owners(ids: str = '', username: str = Depends(require_auth)):
             _d = _dmap.get(rr['board_id'] or '', '')
             if _d:
                 dests[cid] = _d
-    return {'owners': out, 'groups': grps, 'dest': dests}
+    return {'owners': out, 'groups': grps, 'dest': dests, 'roles': roles}
 
 
 def _wk_member_parts_state(week, username, level=1):

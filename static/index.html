@@ -20828,6 +20828,8 @@ function _wkSyncSrcFromLinks(i,done){
   if(ids.length===1){
     var _c0=WK._cardIdx&&WK._cardIdx[ids[0]];
     _grpNm=(_c0&&(_c0.node_name||_c0.node))||'';
+    /* T-267i379：不在小组架构内的事项 → 用岗位名（中心骨干/总经理/部门长…） */
+    if(!_grpNm)_grpNm=(_c0&&_c0.role_name)||'';
   }
   /* T-267i378（用户 2026-12-11「明明是统筹组的，为什么显示内控组」）：
      组名**只认事项所属小组**；取不到就留空，交给后端按「来源人所在小组」补 ——
@@ -20855,11 +20857,12 @@ function _wkSyncSrcFromLinks(i,done){
   api('/api/weekly/card_owners?ids='+encodeURIComponent(miss.join(';'))).then(function(res){
     var om=res.owners||{},got=false;
     WK._cardIdx=WK._cardIdx||{};
-    var gm=res.groups||{};
+    var gm=res.groups||{}, rm=res.roles||{};
     Object.keys(om).forEach(function(id){
       WK._cardIdx[id]=WK._cardIdx[id]||{};
       if(om[id]&&!WK._cardIdx[id].owner){WK._cardIdx[id].owner=om[id];got=true;}
       if(gm[id]&&!WK._cardIdx[id].node_name){WK._cardIdx[id].node_name=gm[id];got=true;}
+      if(rm[id]&&!WK._cardIdx[id].role_name){WK._cardIdx[id].role_name=rm[id];got=true;}   /* T-267i379：岗位名兜底 */
     });
     if(got){_wkSyncSrcFromLinks(i);if(typeof wkRefreshRows==='function')wkRefreshRows();}
     if(done)done();
