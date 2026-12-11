@@ -2350,7 +2350,19 @@ def perm_pass(row: dict, boards, columns) -> bool:
     return True
 
 def filter_rows(rows, boards, columns):
-    return [dict(r) for r in rows if perm_pass(dict(r), boards, columns)]
+    """按看板/板块可见性过滤。T-267i334（用户 2026-12-11「子事项创建完后什么都没有」）：
+    子事项落库时 column_id 为空（板块挂在父事项上，历史 356/358 如此）→
+    过滤前先在**本批数据内**用父事项的 column_id 补齐，否则板块收紧后子事项整片不可见
+    （列表看不到、展开树为空、sub_count 也算成 0 → 连箭头都不出现）。"""
+    _rows = [dict(r) for r in rows]
+    if columns is not None:
+        _by = {r.get('card_id'): r for r in _rows}
+        for r in _rows:
+            if r.get('parent_id') and not r.get('column_id'):
+                p = _by.get(r['parent_id'])
+                if p and p.get('column_id'):
+                    r['column_id'] = p['column_id']
+    return [r for r in _rows if perm_pass(r, boards, columns)]
 
 # ---------------- 板块（看板内的分组，如「成本组（第1周）」）----------------
 # 板块此前只隐含在 cards.column_name 中，没有独立记录，导致「创建日期 / 性质 /
