@@ -13976,11 +13976,11 @@ function switchPage(name){
     wxDialogN('还没保存哦',
       '虽然返回撰写页可继续编辑，但你确定不先保存一下吗！',
       [{text:'返回撰写'},
-       {text:'仍然离开', cls:'d', onClick:function(){
+       {text:'说走就走', cls:'d', onClick:function(){
           if(typeof wkStashEdit==='function')wkStashEdit();
           _wkGotoPage(name);
        }},
-       {text:'保存并离开', cls:'p', onClick:function(){
+       {text:'保存再走', cls:'p', onClick:function(){
           if(typeof wkSave==='function')wkSave(function(){
             if(typeof wkStashEdit==='function')wkStashEdit();
             _wkGotoPage(name);
