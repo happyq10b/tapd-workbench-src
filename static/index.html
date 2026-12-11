@@ -13971,9 +13971,26 @@ var CUR_PAGE='workbench';
 function switchPage(name){
   if(CUR_PAGE===name)return;
   if(CUR_PAGE==='weekly'&&name!=='weekly'&&typeof _wkDirty==='function'&&_wkDirty()){
-    if(!confirm('周报撰写页有未保存内容——离开前将自动暂存，返回撰写页可继续编辑。确定离开？'))return;   // T-263 提醒 + T-267i8 暂存语义
-    if(typeof wkStashEdit==='function')wkStashEdit();
+    /* T-267i336（用户 2026-12-11）：离开撰写页的提醒改成**自定义弹窗**（原生 confirm 太生硬），
+       文案也按用户口径改写；确认后仍走「自动暂存 → 返回可继续编辑」。 */
+    wxDialogN('还没保存哦',
+      '虽然返回撰写页可继续编辑，但你确定不先保存一下吗！',
+      [{text:'返回撰写'},
+       {text:'仍然离开', cls:'d', onClick:function(){
+          if(typeof wkStashEdit==='function')wkStashEdit();
+          _wkGotoPage(name);
+       }},
+       {text:'保存并离开', cls:'p', onClick:function(){
+          if(typeof wkSave==='function')wkSave(function(){
+            if(typeof wkStashEdit==='function')wkStashEdit();
+            _wkGotoPage(name);
+          });
+       }}]);
+    return;
   }
+  _wkGotoPage(name);
+}
+function _wkGotoPage(name){
   CUR_PAGE=name;
   var wb=document.getElementById('pageWorkbench'), wk=document.getElementById('pageWeekly');
   if(wb)wb.style.display=(name==='workbench')?'':'none';
