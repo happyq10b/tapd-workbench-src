@@ -10997,7 +10997,8 @@ async function openEdit(id,preloaded){
   // T-216 完成时间：仅事项负责人（或管理员）可改，其余禁用提示
   {
     const _inp=document.getElementById('e_completed');
-    const _can=ME&&(isCardOwnerOf(c.owner)||ME.is_admin||ME.username==='admin');
+    /* T-267i332：板块负责人对自己板块下的事项也有全部权限（含完成时间） */
+    const _can=ME&&(isCardOwnerOf(c.owner)||isColOwnerOfCard(c)||ME.is_admin||ME.username==='admin');
     _inp.value=(c.completed||'').slice(0,10);   // T-222：完成时间到日
     _inp.disabled=!_can;
     _inp.title=_can?'留空 = 清除完成时间；切为「已完成」时后端自动填充（已有值保留）':'仅事项负责人可修改完成时间';
@@ -11412,10 +11413,11 @@ function colRenderOwner(){
 }
 // 当前编辑上下文能否指定板块负责人（架构负责人及以上 —— 与后端 min_level 同口径）
 function colCanAssignOwner(){
-  if(ME&&ME.is_admin)return true;
+  if(ME&&(ME.is_admin||ME.is_super))return true;
+  /* T-267i332（用户 2026-12-11「板块负责人只能是部门长设定，这个要例外处理」）：
+     板块负责人的改派权**只归本部门长** —— 后端下发的 dept_head_boards 之外一律只读。 */
   const bid=COLUMN_MODE==='edit'?COLUMN_EDIT_BOARD:((document.getElementById('c_board')||{}).value||'');
-  const b=((ME&&ME.boards)||[]).find(function(x){return x.board_id===bid});
-  return !!(b&&b.can_assign_owner);
+  return (((ME&&ME.dept_head_boards)||[]).indexOf(bid) >= 0);
 }
 // ---------- 板块参与人（2026-11-03）----------
 function colPartsLabel(acc){
@@ -12396,6 +12398,14 @@ function canManageCardTodos(c){
 // ---------- 事项负责人判定（2026-11-10 #130）----------
 // cards.owner 存**姓名**（分号分隔，可多人）；与后端 identity_names 的双口径对齐，
 // 前端用「显示名 + 登录账号」双字段比对。管理员/超管直通（后端同样直通，永不打架）。
+/* T-267i332（用户 2026-12-11）：板块负责人判定 —— 自己负责的板块下的事项，权限等同事项负责人 */
+function isColOwnerOfCard(c){
+  if(!ME)return false;
+  if(ME.is_admin||ME.is_super)return true;
+  var bid=(c&&c.board_id)||curBoard||'';
+  var key=bid+'::'+((c&&c.column_name)||'');
+  return !!(ME.managed_columns&&ME.managed_columns.indexOf(key)>=0);
+}
 function isCardOwnerOf(ownerStr){
   if(ME&&(ME.is_admin||ME.is_super))return true;
   const owners=(ownerStr||'').split(';').map(function(s){return s.trim();}).filter(Boolean);

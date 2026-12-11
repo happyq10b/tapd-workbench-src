@@ -1008,6 +1008,20 @@ def _dept_head_board_in_scope(board_id: str, account: str) -> bool:
         return False
 
 
+def _can_set_column_owner(username: str, board_id: str) -> bool:
+    """T-267i332（用户 2026-12-11「板块负责人只能是部门长设定，这个要例外处理」）：
+    板块负责人的任命权**只归本部门长**（看板归属节点在其管辖架构内）+ 管理员/超管。
+    看板负责人、板块负责人本人都不能自行改派（例外规则，高于常规层级判定）。"""
+    if not username:
+        return False
+    if username == SUPER_ADMIN or is_admin(username):
+        return True
+    try:
+        return _dept_head_board_in_scope(board_id, username)
+    except Exception:
+        return False
+
+
 def _dept_head_board_error(board_id: str, account: str) -> str:
     """T-267i184：看板负责人 = 部门长且看板在其架构下 → 拒绝文案（空=通过）。"""
     return BOARD_HEAD_CANNOT_OWN_MSG if _dept_head_board_in_scope(board_id, account) else ''
@@ -3506,6 +3520,11 @@ def me(username: str = Depends(require_auth)):
     syn_depts = sorted(_syn_edit | _sm_active | (_cm_legacy - _sm_any) | _clerk_nodes_me)
     return {'username': username, 'display_name': display_name, 'boards': boards_out, 'role': user_role(username),
             'can_edit': can_edit(username), 'is_admin': is_admin(username),
+            # T-267i332：可改派板块负责人的看板（部门长专属；管理员=全部）——前端据此禁/启用负责人字段
+            'dept_head_boards': ([] if not (is_admin(username) or username == SUPER_ADMIN) else
+                                 [r['board_id'] for r in dbq('SELECT board_id FROM boards')])
+                                or [r['board_id'] for r in dbq('SELECT board_id FROM boards')
+                                    if _can_set_column_owner(username, r['board_id'])],
             'is_super': username == SUPER_ADMIN,   # #111 在线用户管理：前端按此显隐入口
             'arch_owner': arch_owner,              # #205ad 封存/启用看板入口显隐
             'can_create_board': can_create_board,  # #205ad-cis 新建看板入口显隐（部门负责人及以上）
@@ -4303,6 +4322,10 @@ async def _update_column_locked(req: ColumnUpdate, username: str, request=None):
                 new_owner = ''
             # T-267i154：板块负责人必须与看板负责人同组（仅当负责人**实际变更**时校验 ——
             # 存量违规板块改名称/描述等字段不被历史配置卡死，规则从下一次显式改派生效）
+            if new_owner != ((old['owner'] if old else '') or ''):
+                # T-267i332：板块负责人改派 = 部门长专属（管理员除外）
+                if not _can_set_column_owner(username, board_id):
+                    raise HTTPException(403, '板块负责人只能由本部门长设定（管理员除外），如需调整请联系部门长')
             if new_owner and new_owner != ((old['owner'] if old else '') or ''):
                 _grp_err = _column_owner_reject_error(board_id, new_owner)
                 if _grp_err:
@@ -11180,6 +11203,9 @@ async def set_column_acl(col_key: str, req: AclReq, username: str = Depends(requ
     # 分级权限（2026-11-02）：指派板块负责人 = 看板负责人及以上
     perm_check(username, perm_chain(board_id=row[0]['board_id'], column_id=row[0]['column_id']),
                OP_ASSIGN_OWNER, LV_COLUMN_OWNER, 'column:' + key, min_level=LV_BOARD_OWNER)
+    # T-267i332：板块负责人改派 = 部门长专属（管理员除外）
+    if not _can_set_column_owner(username, row[0]['board_id']):
+        raise HTTPException(403, '板块负责人只能由本部门长设定（管理员除外），如需调整请联系部门长')
     # 范围剔除（2026-11-17 用户要求）：板块负责人候选 = 上级看板负责人+参与人
     # （继承链），池外直接除名（响应带回 removed）
     _allowed = _column_allowed_accounts(row[0]['board_id'], username)
