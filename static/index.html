@@ -1260,7 +1260,7 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 /* T-215-bis 弹窗本体不滚：header 固定、内容区各自滚动 */
 .modal-detail .modal-header{flex-shrink:0;margin-bottom:12px}
 /* 头部倒计时（T-216）：紧贴【状态】按钮左侧，沿用行内倒计时配色（fcol-cd/-over） */
-.d-cd{font-size:12.5px;color:var(--text2);white-space:nowrap;display:inline-flex;align-items:center}
+.d-cd{font-size:12.5px;color:var(--text2);white-space:nowrap;display:inline-flex;align-items:center;gap:4px}   /* T-267i389：flex 下空格会被吞 —— 用 gap 保证「倒计时 20」有间距 */
 .d-cd .fcol-cd{font-weight:600}
 .d-cd .fcol-cd-over{color:var(--danger)}
 /* ===== 编辑事项弹窗（T-218 2026-11-24 排版优化）=====
@@ -3552,6 +3552,7 @@ function goLogin(){
   <div class="modal modal-detail">
     <div class="modal-header"><h2 id="cd_title"></h2>
       <div style="display:flex;gap:8px;align-items:center;margin-left:auto">
+        <span id="cd_cd" class="d-cd" title="倒计时"></span>
         <span id="cd_ops" style="display:flex;gap:6px;align-items:center"></span>
         <button class="modal-close" onclick="closeModal('columnDetailModal')">✕</button>
       </div>
@@ -12022,7 +12023,15 @@ function renderColumnDetail(d){
     // T-267i246（用户 2026-12-09）：板块已有独立开始时间（board_columns.begin_date，T-267i141 起必填）——
     //   原实现写死「开始时间 = 创建时间」，导致 12-04 创建、09-30 截止的板块被显示成「开始晚于截止」；
     //   现改为 begin_date，存量无值才回退创建日期（与板块目录「开始」列同口径）。
-    +`创建人：<b>${esc(bcMemberName(d.creator)||d.creator||'—')}</b>　创建时间：<b>${esc((d.created||'').slice(0,10)||'—')}</b>　开始时间：<b>${esc((d.begin||'').slice(0,10)||(d.created||'').slice(0,10)||'—')}</b>　截止时间：<b>${esc(_due||'—')}</b>　倒计时：${_cdHtml}`;
+    +`创建人：<b>${esc(bcMemberName(d.creator)||d.creator||'—')}</b>　创建时间：<b>${esc((d.created||'').slice(0,10)||'—')}</b>　开始时间：<b>${esc((d.begin||'').slice(0,10)||(d.created||'').slice(0,10)||'—')}</b>　截止时间：<b>${esc(_due||'—')}</b>`;
+  /* T-267i389（用户 2026-12-11）：板块预览头部补倒计时，模式与事项详情一致 ——
+     「倒计时 20」带文案；已完成走结算文案。元信息里的「倒计时：」随之移除，避免重复。 */
+  (function(){
+    var el=document.getElementById('cd_cd'); if(!el)return;
+    el.innerHTML=_settle?('<span class="d-cd-label">倒计时</span> '+_settle)
+      :(_comp==='done'?('<span class="d-cd-label">倒计时</span> <b>已完成 · 倒计时停用</b>')
+      :('<span class="d-cd-label">倒计时</span> '+(_cd?('<b><span class="fcol-cd'+(cdOver(_due)?' fcol-cd-over':'')+'">'+esc(_cd)+'</span></b>'):'<b>—</b>')));
+  })();
   metaClampTitles('cd_meta');
   _fitDetailModal('columnDetailModal','cd_meta');   /* T-267i387：板块预览同样按内容自适应拉宽 */
   /* T-267i385：板块所属小组（已完成走快照；未完成跟随最新绑定）—— 异步补到【看板】前面 */
