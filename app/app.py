@@ -4336,6 +4336,13 @@ async def _update_column_locked(req: ColumnUpdate, username: str, request=None):
         # —— 改名换 key 必须随迁，否则数据失联
         dbe('UPDATE column_comments SET col_key=? WHERE col_key=?', (new_key, req.col_key))
         dbe('UPDATE column_actions SET col_key=? WHERE col_key=?', (new_key, req.col_key))
+    # T-267i382：板块完成 → 锁定基本信息；撤销完成 → 解锁
+    if new_completion is not None and old:
+        _old_comp = (old['completion'] if 'completion' in old.keys() else '') or ''
+        if new_completion == 'done' and _old_comp != 'done':
+            _snap_lock_column(board_id, old['column_id'], username)
+        elif new_completion != 'done' and _old_comp == 'done':
+            _snap_unlock_column(board_id, old['column_id'], username)
     if old:
         if new_owner is not None:
             # 范围剔除（2026-11-17）：板块负责人候选 = 上级看板 ACL（继承链），
@@ -4896,6 +4903,14 @@ async def update_card(card_id: str, req: CardUpdate, username: str = Depends(req
             and not (cur[0]['completed'] or ''):
         dbe('UPDATE cards SET completed=? WHERE card_id=?',
             (time.strftime('%Y-%m-%d'), card_id))
+    # T-267i382：完成 → 锁定基本信息；撤销完成 → 解锁（恢复跟随组织架构）
+    if 'status' in fields:
+        _st = dbq('SELECT status FROM cards WHERE card_id=?', (card_id,))
+        _now_st = (_st[0]['status'] if _st else '')
+        if _now_st == 'done' and (cur[0]['status'] or '') != 'done':
+            _snap_lock_card(card_id, username)
+        elif _now_st != 'done' and (cur[0]['status'] or '') == 'done':
+            _snap_unlock_card(card_id, username)
     log_action(card_id, username, 'update', json.dumps(fields, ensure_ascii=False)[:500])
     audit_log(username, client_ip(request), 'update', f'卡片 {card_id}', '更新字段：' + '、'.join(fields.keys()), 'success')
     # 释放锁 + 广播
@@ -7481,6 +7496,47 @@ def _check_child_boards(parent_id: int, boards: str):
     if not sub <= pset:
         raise HTTPException(400, '子级板块超出上级部门的绑定范围')
 
+def _wg_node_id(gid):
+    """工作组 → 其下小组节点（group/special，取第一个）。"""
+    r = dbq("""SELECT id FROM org_nodes WHERE wg_id=? AND node_type IN ('group','special')
+                  AND IFNULL(deleted,0)=0 ORDER BY id LIMIT 1""", (gid,))
+    return int(r[0]['id']) if r else 0
+
+
+def _sync_board_bind(gid: int, new_boards: str, by: str = 'system', old_boards: str = None):
+    """T-267i382：看板绑定**关联迭代** —— 保存工作组时做 diff：
+       · 新加入的看板：若已被别的小组占用 → **终止旧区间**（移组），再开新区间；
+       · 从本组移除的看板：终止本组区间。
+    同一时刻每条看板最多一条 `end_at IS NULL` 的记录（唯一索引兜底）。"""
+    nid = _wg_node_id(gid)
+    if not nid:
+        return {'moved': [], 'ended': []}
+    want = {x.strip() for x in (new_boards or '').split(',') if x.strip()}
+    now = time.strftime('%Y-%m-%d %H:%M:%S')
+    moved, ended = [], []
+    # 本组当前绑定
+    cur = {r['board_id']: r for r in dbq(
+        'SELECT board_id, node_id FROM board_group_bind WHERE node_id=? AND end_at IS NULL', (nid,))}
+    for b in want:
+        if b in cur:
+            continue
+        old = dbq('SELECT id, node_id FROM board_group_bind WHERE board_id=? AND end_at IS NULL', (b,))
+        if old:
+            dbe('UPDATE board_group_bind SET end_at=?, reason=? WHERE id=?',
+                (now, '移组至 node=%s（%s）' % (nid, by), old[0]['id']))
+            moved.append((b, old[0]['node_id'], nid))
+        dbe('''INSERT INTO board_group_bind (board_id, node_id, start_at, end_at, created_by, reason)
+               VALUES (?,?,?,NULL,?,?)''', (b, nid, now, by, '看板挂载/移组'))
+    # ⚠️ 只有明确给了**旧列表**才终止解绑，避免调用方传部分列表时误伤本组其它看板
+    _old = None if old_boards is None else {x.strip() for x in (old_boards or '').split(',') if x.strip()}
+    for b, r in cur.items():
+        if b not in want and (_old is None or b in _old):
+            dbe('UPDATE board_group_bind SET end_at=?, reason=? WHERE board_id=? AND node_id=? AND end_at IS NULL',
+                (now, '从工作组移除（%s）' % by, b, nid))
+            ended.append(b)
+    return {'moved': moved, 'ended': ended}
+
+
 def _cascade_boards(gid: int, new_boards: str):
     """父工作组板块权限变更后的级联清理：后代中超出新父范围的看板同步移除。
     new_boards 为 '*' 或 ''（不限制）时后代保持不变；否则后代的 '*' 降级为新父范围、
@@ -7584,6 +7640,7 @@ def update_wg_node(gid: int, req: WgNodeReq, username: str = Depends(require_adm
     # 父级板块收缩 → 级联清理后代超范围看板
     cascade = _cascade_boards(gid, boards)
     _apply_binding_side_effects(gid, _old_boards, boards)   # T-267i238：解绑清人员 / 绑定同步负责人
+    _sync_board_bind(gid, boards, username, _old_boards)    # T-267i382：绑定表关联迭代（移组/解绑）
     audit_log(username, client_ip(request), 'group_update', f'工作组 {name} (id={gid})',
               '更新工作组信息/上级/板块绑定' + (f'；级联调整 {len(cascade)} 个子级板块' if cascade else ''), 'success')
     return {'ok': True}
@@ -9922,6 +9979,7 @@ def update_node_boards(nid: int, req: NodeBoardsReq, username: str = Depends(req
     dbe('UPDATE workgroups SET boards=? WHERE id=?', (boards, node['wg_id']))
     cascade = _cascade_boards(node['wg_id'], boards)
     _apply_binding_side_effects(node['wg_id'], ','.join(existing), boards)   # T-267i238：解绑清人员 / 绑定同步负责人
+    _sync_board_bind(node['wg_id'], boards, username, ','.join(existing))    # T-267i382：绑定表关联迭代
     audit_log(username, client_ip(request), 'org_node_bind', f'节点 {node["name"]} (id={nid})',
               '修改看板绑定 → [' + boards + ']' + (f'；级联调整 {len(cascade)} 个子级' if cascade else ''),
               'success')
@@ -13675,6 +13733,10 @@ def _wk_board_group_node(board_id, username=''):
     """
     if not board_id:
         return 0
+    # T-267i382：**唯一绑定表**优先（同一时点一条生效记录，不按人分支）
+    _b = dbq('SELECT node_id FROM board_group_bind WHERE board_id=? AND end_at IS NULL', (board_id,))
+    if _b:
+        return int(_b[0]['node_id'] or 0)
     wg = [r['id'] for r in dbq("SELECT id, boards FROM workgroups WHERE IFNULL(boards,'')<>''")
           if board_id in [x.strip() for x in (r['boards'] or '').split(',') if x.strip()]]
     if not wg:
@@ -13707,6 +13769,46 @@ def _wk_board_group_node(board_id, username=''):
     return int(nodes[0]['id'])
 
 
+def _snap_lock_card(card_id, by='system'):
+    """T-267i382（用户 2026-12-11）：事项**完成即锁定** —— 固化 小组/负责人/参与人/时点。"""
+    r = dbq('SELECT board_id, column_id, owner, cc, node_id, snap_json FROM cards WHERE card_id=?', (card_id,))
+    if not r:
+        return
+    c = r[0]
+    if c['snap_json']:
+        return                                   # 已锁定，不重复写（保留首次锁定的值）
+    nid = _wk_row_group_node(c['board_id'], c['column_id'], card_id, '')
+    snap = {'node_id': int(nid or 0), 'node_name': _wk_node_name(int(nid or 0)) if nid else '',
+            'owner': c['owner'] or '', 'cc': c['cc'] or '',
+            'locked_at': time.strftime('%Y-%m-%d %H:%M:%S'), 'by': by}
+    dbe('UPDATE cards SET snap_json=? WHERE card_id=?', (json.dumps(snap, ensure_ascii=False), card_id))
+
+
+def _snap_unlock_card(card_id, by='system'):
+    """撤销完成 → 解除锁定（清空快照，回到跟随组织架构）。"""
+    dbe("UPDATE cards SET snap_json='' WHERE card_id=?", (card_id,))
+    audit_log(by, '', 'update', f'卡片 {card_id}', '撤销完成，解除基本信息锁定', 'success')
+
+
+def _snap_lock_column(board_id, column_id, by='system'):
+    r = dbq('SELECT owner, participants, node_id, snap_json FROM board_columns WHERE board_id=? AND column_id=?',
+            (board_id, column_id))
+    if not r or r[0]['snap_json']:
+        return
+    c = r[0]
+    nid = _wk_row_group_node(board_id, column_id, '', '')
+    snap = {'node_id': int(nid or 0), 'node_name': _wk_node_name(int(nid or 0)) if nid else '',
+            'owner': c['owner'] or '', 'cc': c['participants'] or '',
+            'locked_at': time.strftime('%Y-%m-%d %H:%M:%S'), 'by': by}
+    dbe('UPDATE board_columns SET snap_json=? WHERE board_id=? AND column_id=?',
+        (json.dumps(snap, ensure_ascii=False), board_id, column_id))
+
+
+def _snap_unlock_column(board_id, column_id, by='system'):
+    dbe("UPDATE board_columns SET snap_json='' WHERE board_id=? AND column_id=?", (board_id, column_id))
+    audit_log(by, '', 'update', f'板块 {board_id}/{column_id}', '撤销完成，解除基本信息锁定', 'success')
+
+
 def _wk_card_group_node(card_id, username=''):
     """T-267i381（用户 2026-12-11）：**事项级**小组绑定（cards.node_id）。"""
     if not card_id:
@@ -13724,7 +13826,30 @@ def _wk_column_group_node(board_id, column_id, username=''):
 
 
 def _wk_row_group_node(board_id, column_id, card_id, username=''):
-    """小组解析：**事项 → 板块 → 看板**（最细颗粒度优先，用户 2026-12-11 口径）。"""
+    """小组解析（T-267i382 定稿）：
+      ① **已锁定快照**（事项完成 / 板块完成）→ 用历史值，组织调整不再影响；
+      ② 事项级 `cards.node_id`；
+      ③ 板块级 `board_columns.node_id`；
+      ④ 看板级 `board_group_bind`（唯一绑定表）→ 兼容期回退 workgroups.boards。
+    """
+    if card_id:
+        _sn = dbq('SELECT snap_json FROM cards WHERE card_id=?', (card_id,))
+        if _sn and _sn[0]['snap_json']:
+            try:
+                _n = int((json.loads(_sn[0]['snap_json']) or {}).get('node_id') or 0)
+                if _n:
+                    return _n
+            except Exception:
+                pass
+    if board_id and column_id:
+        _cs = dbq('SELECT snap_json FROM board_columns WHERE board_id=? AND column_id=?', (board_id, column_id))
+        if _cs and _cs[0]['snap_json']:
+            try:
+                _n = int((json.loads(_cs[0]['snap_json']) or {}).get('node_id') or 0)
+                if _n:
+                    return _n
+            except Exception:
+                pass
     nid = _wk_card_group_node(card_id, username)
     if nid:
         return nid
