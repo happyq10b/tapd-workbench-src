@@ -1681,6 +1681,12 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-special-tag{margin-left:0;padding:0 5px;border:1px solid #dcccf8;background:#f6f1ff;color:#7c3aed;border-radius:7px;font-size:9.5px;line-height:14px;font-weight:600;vertical-align:1px}   /* T-267i282：专项小组标记（浅紫，参考看板管理 .bc-attr-pill.special） */
 .wk-hrow .hk-c[style]{white-space:nowrap}   /* T-267i249-bis：当前节点列「节点（负责人）」不换行 */
 .wk-hrow .hk-acts{display:flex;gap:8px;justify-content:flex-end}
+/* T-267i328（用户 2026-12-11）：本周显著提示 —— 周数下拉与周分组标题用琥珀色 + 「本周」标记 */
+.cur-week-tag{display:inline-block;margin-left:6px;padding:0 5px;border-radius:7px;font-size:10.5px;font-weight:600;
+  color:#8a5a00;background:#fff4d6;border:1px solid #ffd591;line-height:15px}
+.hk-dd-list label.cur-week>span{color:#b07a00;font-weight:600}
+.wk-cat.cur-week{color:#b07a00}
+.wk-cat.cur-week .wk-foldico{color:#d48806}
 /* T-267i324（用户 2026-12-10）：无事项行不体现「当前节点 / 时间 / 操作」，只留人员与状态 */
 .wk-hrow.ni .hk-node,.wk-hrow.ni .hk-time,.wk-hrow.ni .hk-acts{visibility:hidden}
 .wk-hrow .wk-remark-inline,.wk-hrow .wk-reject-inline{margin-right:14px}
@@ -19446,6 +19452,8 @@ function _wkWeekLabels(n){
 }
 /* T-265：短周显示「第49周」（仅展示层；DB/API 仍用全格式「2026年第49周」） */
 function _wkShortWeek(lab){return String(lab||'').replace(/^\d{4}年第/,'第');}
+/* T-267i328（用户 2026-12-11「周报历史中本周要显著提示」）：当前周判定（与撰写页默认周同口径） */
+function _wkIsCurWeek(lab){return !!lab&&lab===_wkWeekLabels(1)[0];}
 /* 某年的周标签（降序）：**该年全部 ISO 周**（1..52/53）。
    T-267i204（用户 2026-12-07「周数筛选应该支持全年的」）：原实现当年只取近 12 周、
    往年只取最后 6 周 → 年初的周根本选不到（截图里下拉只到第39周就到底了）。
@@ -21932,7 +21940,8 @@ function wkHistPaintFilter(){
     +'<button class="wk-btn" style="padding:2px 8px" onclick="hkDDAll(true)">全选</button>'
     +'<button class="wk-btn" style="padding:2px 8px" onclick="hkDDAll(false)">清空</button></div>'
     +'<div class="hk-dd-list">'+WK_H.cands.map(function(w){
-      return '<label><input type="checkbox" '+(WK_H.sel[w]?'checked':'')+' onchange="hkDDCheck(\''+w+'\',this.checked)"><span>'+wkEsc(_wkShortWeek(w))+'</span></label>';
+      var _cur=_wkIsCurWeek(w);
+      return '<label'+(_cur?' class="cur-week"':'')+'><input type="checkbox" '+(WK_H.sel[w]?'checked':'')+' onchange="hkDDCheck(\''+w+'\',this.checked)"><span>'+wkEsc(_wkShortWeek(w))+'</span>'+(_cur?'<b class="cur-week-tag">本周</b>':'')+'</label>';
     }).join('')+'</div></div></div>';
   /* T-267i65：来源筛选渲染到**周报历史卡片右上角**（卡片头右侧，非顶栏） */
   var src=document.getElementById('histSrcSlot');
@@ -22070,8 +22079,8 @@ function wkHistRender(){
     /* T-267i226：本周当前节点按**全部可见行**计算（状态/来源筛选不影响链状态） */
 
     var fold=!!WK_H.foldWeeks[w];
-    inner+='<div class="wk-cat" style="cursor:pointer;display:flex;align-items:center" onclick="wkFoldWeek(\''+w+'\')" title="点击折叠 / 展开该周记录">'
-      +'<span class="wk-foldico">'+(fold?'▸':'▾')+'</span>'+wkEsc(_wkShortWeek(w))
+    inner+='<div class="wk-cat'+(_wkIsCurWeek(w)?' cur-week':'')+'" style="cursor:pointer;display:flex;align-items:center" onclick="wkFoldWeek(\''+w+'\')" title="点击折叠 / 展开该周记录">'
+      +'<span class="wk-foldico">'+(fold?'▸':'▾')+'</span>'+wkEsc(_wkShortWeek(w))+(_wkIsCurWeek(w)?'<b class="cur-week-tag">本周</b>':'')
       +(arch?'<span class="arc">已归档 · 只读</span>':'')
       +'<span style="flex:1"></span><span style="font-size:11.5px;color:var(--text3);font-weight:400">'+(mine.length+subs.length)+' 条'+(fold?'（已折叠）':'')+'</span></div>';
     if(fold)return;
