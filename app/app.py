@@ -15120,9 +15120,10 @@ def _wk_submit_leader_split(week, username, ctx, req, request):
     for nid in pending:
         rows = parts[nid]
         off = _wk_official_of_node(week, username, 2, nid) or _wk_editable_of_node(week, username, 2, nid)
-        # T-267i348-bis（用户 2026-12-11「你搞什么鬼」）：该组**已有报告**但本次没有它的内容 →
-        #   保持原样，不能被「空周报」覆盖（这是把统筹2 内容清空的直接原因）。
-        if off and not rows:
+        # T-267i348-bis：该组**已有报告**但本次没有它的内容 → 保持原样，不能被空周报覆盖。
+        # T-267i352（用户 2026-12-11「空稿要显示未提交」）：没有任何内容的组**一律不建空周报** ——
+        #   建了就会变成「已提交/已审核但 0 行」，既不该算提交也不该显示无事项。
+        if not rows:
             continue
         if off:
             _wk_replace_items(off['id'], rows)
