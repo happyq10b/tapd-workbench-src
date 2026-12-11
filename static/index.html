@@ -1564,6 +1564,8 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 /* T-267i62：姓名紧贴勾选框（左对齐），与职位徽标之间留宽松间距 */
 .wk-child.wk-grid>.wk-name{justify-self:start;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .wk-child.wk-grid>.wk-badge{justify-self:start;margin-left:0}
+/* T-267i388：详情头部倒计时前缀（与外部目录「倒计时 20」同文案） */
+.d-cd-label{font-size:12px;color:var(--text3);font-weight:400}
 /* T-267i385：详情元信息【小组】后的「锁定」小标（已完成固化） */
 .wk-lock-tag{display:inline-block;margin-left:4px;padding:0 5px;border-radius:8px;font-size:10.5px;font-weight:500;
   color:#ad6800;background:#fffbe6;border:1px solid #ffe58f;vertical-align:1px}
@@ -13595,7 +13597,11 @@ async function openDetail(id){
   const _dCd=_dSettle?_dSettle:(c.status==='done'?'已完成 · 倒计时停用':`<span class="${cdText(c.due)?('fcol-cd'+(cdOver(c.due)?' fcol-cd-over':'')):''}">${esc(cdText(c.due)||'—')}</span>`);
   // T-216：倒计时上移到头部【状态】按钮左侧；元信息第三行原位改「完成时间」
   //（编辑入口在【编辑事项】弹窗，此处仅展示）
-  document.getElementById('d_cd').innerHTML=_dCd;
+  /* T-267i388（用户 2026-12-11）：与外部目录同文案 —— 数字前补「倒计时 」，
+     不再只显示 -164 / 20；已完成态沿用结算文案（逾期n天/提前n天/按时完成）不加前缀 */
+  document.getElementById('d_cd').innerHTML=_dSettle?_dCd
+      :(c.status==='done'?_dCd
+      :('<span class="d-cd-label">倒计时</span> '+_dCd));
   // T-216 完成时间：无值时切为「已完成」由后端自动填充；已有值保留
   const _dComp=fmtDate(c.completed)||'';
   const _dCompHtml=_dComp
