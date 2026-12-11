@@ -15080,12 +15080,16 @@ def weekly_card_owners(ids: str = '', username: str = Depends(require_auth)):
     前端 _cardIdx 由 /api/cards 预载（分页可能漏卡）与行数据合并（无 owner）构建，
     两处都可能出现「链接已在、owner 缺失」→ 回填落空显示「—」。此处按 card_id 精确
     直查补齐（owner 为空或不存在的卡不返回，前端保持空来源）。"""
-    out = {}
+    out, grps = {}, {}
     for cid in {x.strip() for x in (ids or '').replace('；', ';').split(';') if x.strip()}:
-        r = dbq('SELECT card_id, owner FROM cards WHERE card_id=? AND deleted=0', (cid,))
+        r = dbq('SELECT card_id, owner, board_id FROM cards WHERE card_id=? AND deleted=0', (cid,))
         if r and r[0]['owner']:
             out[cid] = r[0]['owner']
-    return {'owners': out}
+            # T-267i368：顺带返回该卡所属小组名（来源显示「组名-姓名」用）
+            _nid = _wk_board_group_node(r[0]['board_id'], r[0]['owner'].split(';')[0].strip()) if r[0]['board_id'] else 0
+            if _nid:
+                grps[cid] = _wk_node_name(_nid)
+    return {'owners': out, 'groups': grps}
 
 
 def _wk_member_parts_state(week, username, level=1):

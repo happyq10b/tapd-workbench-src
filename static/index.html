@@ -20820,14 +20820,26 @@ function _wkSyncSrcFromLinks(i,done){
     else miss.push(id);                            // 索引缺卡或缺 owner（分页遗漏/行数据合并无 owner）
   });
   r.src_name=out.join(';');
+  /* T-267i368（用户 2026-12-11「新增的来源怎么没有小组」）：手工行/新链行的来源同样带「组名-」
+     —— 组名取当前视角的小组（手工行的看板属于本人当前小组）；多人来源先留空，保存后由后端兜底补。 */
+  var _grpNm='';
+  if(ids.length===1){
+    var _c0=WK._cardIdx&&WK._cardIdx[ids[0]];
+    _grpNm=(_c0&&(_c0.node_name||_c0.node))||'';
+  }
+  if(!_grpNm)_grpNm=(WK.info&&WK.info.ctx&&WK.info.ctx.node_name)||'';
+  if(out.length===1&&_grpNm)r.src_label=_grpNm+'-'+out[0];
+  else r.src_label='';
   if(!miss.length){if(done)done();return}
   /* T-267i7：后端兜底查负责人 → 回填索引 → 重算来源并刷新（否则回填落空显示「—」） */
   api('/api/weekly/card_owners?ids='+encodeURIComponent(miss.join(';'))).then(function(res){
     var om=res.owners||{},got=false;
     WK._cardIdx=WK._cardIdx||{};
+    var gm=res.groups||{};
     Object.keys(om).forEach(function(id){
       WK._cardIdx[id]=WK._cardIdx[id]||{};
       if(om[id]&&!WK._cardIdx[id].owner){WK._cardIdx[id].owner=om[id];got=true;}
+      if(gm[id]&&!WK._cardIdx[id].node_name){WK._cardIdx[id].node_name=gm[id];got=true;}
     });
     if(got){_wkSyncSrcFromLinks(i);if(typeof wkRefreshRows==='function')wkRefreshRows();}
     if(done)done();
