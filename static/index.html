@@ -1566,9 +1566,18 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-child.wk-grid>.wk-badge{justify-self:start;margin-left:0}
 .wk-week{padding:5px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);font-size:13px;background:#fff;color:var(--text)}
 /* T-267i329（用户 2026-12-11「关键是颜色呀」）：写周报页选中本周时，整只下拉用琥珀色醒目呈现 */
-#wkWeek.is-cur{color:#b07a00;font-weight:600;background:#fffaf0;border-color:#ffd591}
-#wkWeek.is-cur:focus{outline:2px solid #ffe0a3;outline-offset:0}
-#wkWeek option.cur-opt{color:#b07a00;font-weight:700}   /* 部分浏览器下拉列表内生效 */
+/* T-267i330（用户 2026-12-11「你在搞笑吗」）：原生 select 无法只给某一项上色（整只都会染），
+   改成**自定义下拉**：只有「本周」那一项琥珀色，其余正常；当前选中项淡蓝底。 */
+.wk-week-dd{position:relative;display:inline-block}
+.wk-week-dd>select{position:absolute;opacity:0;pointer-events:none;width:1px;height:1px;left:0;top:0}
+.wk-week-btn{display:inline-flex;align-items:center;gap:6px}
+.wk-week-btn.is-cur{color:#b07a00;border-color:#ffd591;background:#fffaf0}
+.wk-week-panel{position:absolute;top:calc(100% + 6px);left:0;z-index:60;min-width:170px;max-height:320px;overflow:auto;
+  background:#fff;border:1px solid var(--border);border-radius:var(--radius-sm);box-shadow:0 8px 24px rgba(30,60,120,.14);padding:6px}
+.wk-week-panel label{display:flex;align-items:center;gap:6px;padding:4px 8px;border-radius:5px;cursor:pointer;font-size:12.5px;color:var(--text)}
+.wk-week-panel label:hover{background:#f0f5fd}
+.wk-week-panel label[data-sel]{background:#eef4ff}
+.wk-week-panel label.cur-week>span{color:#b07a00;font-weight:600}   /* 只有本周这一项是琥珀色 */
 .wk-tabs{display:flex;gap:4px}
 .wk-tab{padding:6px 16px;border:1px solid var(--border);border-radius:var(--radius-sm);background:#fff;color:var(--text2);font-size:13px;cursor:pointer}
 .wk-tab.on{background:var(--primary,#2563eb);border-color:var(--primary,#2563eb);color:#fff}
@@ -19458,6 +19467,44 @@ function _wkWeekLabels(n){
 function _wkShortWeek(lab){return String(lab||'').replace(/^\d{4}年第/,'第');}
 /* T-267i328（用户 2026-12-11「周报历史中本周要显著提示」）：当前周判定（与撰写页默认周同口径） */
 function _wkIsCurWeek(lab){return !!lab&&lab===_wkWeekLabels(1)[0];}
+/* T-267i330：撰写页周数自定义下拉（原生 select 保留做取值，仅隐藏） */
+function wkWeekRenderDD(){
+  var sel=document.getElementById('wkWeek');if(!sel)return;
+  var btn=document.getElementById('wkWeekBtn');var list=document.getElementById('wkWeekList');
+  if(!btn||!list)return;
+  var cur=_wkIsCurWeek(sel.value);
+  btn.innerHTML=wkEsc(_wkShortWeek(sel.value))+(cur?'<b class="cur-week-tag">本周</b>':'')+'<span class="wk-foldico">▾</span>';
+  btn.classList.toggle('is-cur',cur);
+  btn.title=cur?'当前为本周':'切换周数';
+  list.innerHTML=[].slice.call(sel.options).map(function(o){
+    var c=_wkIsCurWeek(o.value);
+    return '<label'+(c?' class="cur-week"':'')+(o.value===sel.value?' data-sel="1"':'')
+      +' onclick="wkWeekPick(\''+o.value+'\')"><span>'+wkEsc(_wkShortWeek(o.value))+'</span>'
+      +(c?'<b class="cur-week-tag">本周</b>':'')+'</label>';
+  }).join('');
+}
+function wkWeekToggle(e){
+  if(e&&e.stopPropagation)e.stopPropagation();
+  var p=document.getElementById('wkWeekPanel');if(!p)return;
+  var open=p.style.display!=='none';
+  if(open){p.style.display='none';return;}
+  wkWeekRenderDD();p.style.display='block';
+  setTimeout(function(){document.addEventListener('mousedown',wkWeekOutside,true);},0);
+}
+function wkWeekOutside(e){
+  var p=document.getElementById('wkWeekPanel'),b=document.getElementById('wkWeekBtn');
+  if(p&&p.style.display!=='none'&&!p.contains(e.target)&&!(b&&b.contains(e.target))){
+    p.style.display='none';document.removeEventListener('mousedown',wkWeekOutside,true);
+  }
+}
+function wkWeekPick(w){
+  var sel=document.getElementById('wkWeek');if(!sel)return;
+  sel.value=w;
+  var p=document.getElementById('wkWeekPanel');if(p)p.style.display='none';
+  document.removeEventListener('mousedown',wkWeekOutside,true);
+  wkReload();          // 走原有切周流程（脏检查/重载）
+  wkWeekRenderDD();
+}
 /* 某年的周标签（降序）：**该年全部 ISO 周**（1..52/53）。
    T-267i204（用户 2026-12-07「周数筛选应该支持全年的」）：原实现当年只取近 12 周、
    往年只取最后 6 周 → 年初的周根本选不到（截图里下拉只到第39周就到底了）。
@@ -19506,7 +19553,7 @@ function wkFillWeekSel(){
     sel.insertBefore(o,sel.firstChild);
   }
   if(WK.week&&[].some.call(sel.options,function(o){return o.value===WK.week;}))sel.value=WK.week;
-  sel.classList.toggle('is-cur',_wkIsCurWeek(sel.value));   // 本周 → 琥珀色
+  wkWeekRenderDD();   // T-267i330：同步自定义下拉（按钮文字/列表）
 }
 /* T-265：年份切换——重建该年周选项并跳到该年最新一周 */
 function wkYearChange(){
@@ -19576,7 +19623,7 @@ function wkShow(v){
 }
 function closeWeekly(){switchPage('workbench')}   // T-250c：✕ = 回到事项工作台页签
 function wkReload(){
-  (function(){var _ws=document.getElementById('wkWeek');if(_ws)_ws.classList.toggle('is-cur',_wkIsCurWeek(_ws.value));})();   // T-267i329：本周琥珀色随选择变化
+  wkWeekRenderDD();   // T-267i330：切周后同步下拉显示
   var w=document.getElementById('wkWeek').value;
   if(w!==WK.week&&_wkDirty()){
     document.getElementById('wkWeek').value=WK.week;   // 先还原周显示，确认后再切
@@ -19660,7 +19707,9 @@ function wkLoadPage(){
     /* T-267i46：年份/周数与流程条移入页面顶栏（截图标注位） */
     var ts=document.getElementById('wkTopSel');
     if(ts)ts.innerHTML='<select id="wkYearSel" class="wk-week" onchange="wkYearChange()" title="年份筛选（切换年份，周数选项随年份变化）"></select>'
-      +'<select id="wkWeek" class="wk-week" onchange="wkReload()" title="周数筛选"></select>';
+      +'<span class="wk-week-dd"><select id="wkWeek" class="wk-week" onchange="wkReload()" title="周数筛选"></select>'
+      +'<button type="button" class="wk-week wk-week-btn" id="wkWeekBtn" onclick="wkWeekToggle(event)" title="切换周数">—<span class="wk-foldico">▾</span></button>'
+      +'<div class="wk-week-panel" id="wkWeekPanel" style="display:none"><div id="wkWeekList"></div></div></span>';
     /* T-267i211（用户 2026-12-08）：顶栏「视角」下拉与流程条的角色切换重复 → 已移除；
        组长带多个组时在集成列表里**直接合并展示两组成员**（行上带小组名称）。 */
     var tf=document.getElementById('wkTopFlow');
