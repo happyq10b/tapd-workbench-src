@@ -10450,8 +10450,8 @@ function cardItem(c,seq){
       <span class="slot-ops"><button class="ops-btn" onclick="event.stopPropagation();rowOpsShow(event,'${opsId}')" title="置顶 / 复制 / 子事项">⋯</button></span>
     </span>
   </div>
-  ${hasSubs?`<div class="sub-tree" id="subtree_${c.card_id}" style="display:none"></div>`:''}   /* T-267i327：无子事项不生成容器，彻底不可展开 */
-  </div>`;
+  ${hasSubs?`<div class="sub-tree" id="subtree_${c.card_id}" style="display:none"></div>`:''}
+  </div>`;   // T-267i327：无子事项不生成子事项目录容器，彻底不可展开（注释必须写在这里——模板字符串内会被当成正文渲染）
 }
 // ---------- 子事项目录（树形）----------
 const SUBTREE_CACHE={};   // card_id -> 子事项树
