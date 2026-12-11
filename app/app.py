@@ -14416,12 +14416,16 @@ def _wk_children(username, ctx, week):
             except Exception:
                 no_items = False
         elif rk == 'group_leader':
-            # T-267i293（用户 2026-12-10）：该小组当周**没有任何看板有事项** → 组长无需汇报，
-            #   列表显示「该小组当周无汇报事项」并隐藏【催促】。
+            # T-267i351（用户 2026-12-11「为何状态不一致」）：组长分片也按**自身行数**判定 ——
+            #   与周报历史（`no_items = 事项数==0`）统一口径，避免「集成列表=已审核、历史=无事项」两处打架。
+            #   未成稿时才退回「该小组当周有没有看板事项」（T-267i293）。
             try:
-                no_items = int(cand_nid or 0) not in _nodes_with_items
-            except Exception:
-                no_items = False
+                if rep:
+                    _cnt = dbq('SELECT COUNT(*) c FROM weekly_report_items WHERE report_id=?',
+                               (rep['id'],))[0]['c']
+                    no_items = (_cnt == 0)
+                else:
+                    no_items = int(cand_nid or 0) not in _nodes_with_items
             except Exception:
                 no_items = False
         if collab:
