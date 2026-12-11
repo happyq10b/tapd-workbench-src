@@ -3017,6 +3017,18 @@ function goLogin(){
             <button id="bandSelAllBtn" class="syn-band-btn" onclick="bandSelAllToggle()"
               title="一键选中当前全部可见看板；再点取消全部选择">全选</button>
           </span>
+          <!-- T-267i383（用户 2026-12-11）：小组筛选 —— 按看板归属的小组过滤看板，可多选 -->
+          <span class="tb-band-head-entry" id="bandGroupEntry" style="display:none;position:relative">
+            <button id="bandGroupBtn" class="syn-band-btn" onclick="bandGroupToggle(event)"
+              title="按看板所属小组筛选（可多选；不选=全部）">小组（<span id="bandGroupCnt">0</span>）<span class="wk-foldico">▾</span></button>
+            <div class="hk-dd-panel" id="bandGroupPanel" style="display:none;right:0;left:auto;top:100%;margin-top:4px;min-width:190px;max-height:320px;overflow:auto;z-index:60">
+              <div style="display:flex;gap:8px;align-items:center;padding:2px 4px 6px">
+                <span class="wk-hint" style="flex:1">按看板所属小组筛选</span>
+                <button class="wk-btn" style="padding:2px 8px" onclick="bandGroupAll(false)">清空</button>
+              </div>
+              <div class="hk-dd-list" id="bandGroupList"></div>
+            </div>
+          </span>
           <!-- 归属年份筛选已移入下方筛选工具栏（2026-11-06 #81 用户需求）：
                改为与周数同款的 combo 多选下拉，与本栏解耦。 -->
           <!-- 【看板管理】入口已按 2026-11-10 需求移除：单看板配置由看板卡片上的
@@ -5279,6 +5291,7 @@ function renderPermissionEntries(){
   const saE=document.getElementById('selAllEntry');
   if(saE)saE.style.display=((ME.boards||[]).length||(typeof SYN_MODE!=='undefined'&&SYN_MODE))?'':'none';
   syncSelAllBtn();
+  bandGroupRender();   // T-267i383：小组筛选（有分组才显示）
 }
 
 // ── 综合看板模式（T-211 2026-11-24）────────────────────────────
@@ -6376,6 +6389,8 @@ function groupBoardsByDept(){
   const map={}; depts.forEach(d=>{map[d]=[];});
   const unassigned=[];
   (ME.boards||[]).forEach(b=>{
+    /* T-267i383：按【小组筛选】过滤（不选=全部） */
+    if(GROUP_SEL.size && !GROUP_SEL.has(String(b.group_name||''))) return;
     const d=b.dept||'';
     if(d&&Object.prototype.hasOwnProperty.call(map,d)) map[d].push(b);
     else unassigned.push(b);
@@ -8037,6 +8052,53 @@ function syncSelAllBtn(){
   btn.textContent=all?'取消':'全选';
   btn.title=all?'取消当前全部看板选择':'一键选中当前全部可见看板（'+ids.length+' 个）';
 }
+/* ---------- T-267i383：看板【小组筛选】（多选；不选=全部） ---------- */
+var GROUP_SEL=new Set();
+function bandGroupOptions(){
+  var u={};
+  (ME.boards||[]).forEach(function(b){var g=String(b.group_name||'');if(g)u[g]=1;});
+  return Object.keys(u).sort();
+}
+function bandGroupRender(){
+  var entry=document.getElementById('bandGroupEntry'), list=document.getElementById('bandGroupList');
+  if(!entry||!list)return;
+  var opts=bandGroupOptions();
+  entry.style.display=opts.length?'':'none';
+  /* 选项变化后剔除失效勾选 */
+  Object.keys(GROUP_SEL).forEach(function(g){if(opts.indexOf(g)<0)GROUP_SEL.delete(g);});
+  list.innerHTML=opts.map(function(g){
+    return '<label><input type="checkbox" '+(GROUP_SEL.has(g)?'checked':'')+' onchange="bandGroupCheck(this.dataset.g,this.checked)" data-g="'+esc(g)+'"><span>'+esc(g)+'</span></label>';
+  }).join('')||'<div class="wk-hint">暂无可选小组</div>';
+  var cnt=document.getElementById('bandGroupCnt');
+  if(cnt)cnt.textContent=GROUP_SEL.size?GROUP_SEL.size:'0';
+  var btn=document.getElementById('bandGroupBtn');
+  if(btn)btn.classList.toggle('on',GROUP_SEL.size>0);
+}
+function bandGroupToggle(ev){
+  if(ev)ev.stopPropagation();
+  var p=document.getElementById('bandGroupPanel');if(!p)return;
+  var open=p.style.display!=='none';
+  p.style.display=open?'none':'block';
+  if(!open)bandGroupRender();
+}
+function bandGroupCheck(g,on){
+  if(on)GROUP_SEL.add(g);else GROUP_SEL.delete(g);
+  bandGroupRender();renderTabs();
+  if(typeof syncTabCounts==='function')syncTabCounts();
+}
+function bandGroupAll(on){
+  GROUP_SEL=new Set();
+  bandGroupRender();renderTabs();
+  if(typeof syncTabCounts==='function')syncTabCounts();
+}
+/* 点击面板外部关闭 */
+document.addEventListener('click',function(e){
+  var p=document.getElementById('bandGroupPanel');
+  if(!p||p.style.display==='none')return;
+  var btn=document.getElementById('bandGroupBtn');
+  if(p.contains(e.target)||(btn&&btn.contains(e.target)))return;
+  p.style.display='none';
+});
 function bandSelAllToggle(){
   var ids=selAllCandidates();
   if(!ids.length){toast('当前没有可选看板');return}

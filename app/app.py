@@ -3406,6 +3406,10 @@ def me(username: str = Depends(require_auth)):
         dn, dnode = dept_map.get(b['board_id'], ('', 0))
         item['dept'] = dn
         item['dept_node_id'] = dnode or 0
+        # T-267i383（用户 2026-12-11）：看板所属**小组**下发（看板 tab 的小组筛选用）
+        _bnid = _wk_board_group_node(b['board_id'])
+        item['group_node_id'] = int(_bnid or 0)
+        item['group_name'] = _wk_node_name(_bnid) if _bnid else ''
         item['owner'], item['participants'] = _acl_map.get(b['board_id'], ('', ''))
         item['owner'] = board_owner(b['board_id'])   # 实时负责人（绑定小组的组长）
         # T-267i280（用户 2026-12-10「板块的筛选来源于看板，为何要频繁同步」）：
