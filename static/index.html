@@ -22186,12 +22186,15 @@ function hkYearToggle(ev){
 }
 /* T-267i362：年份筛选**限制**周数筛选 —— 改年份后重算候选周，勾选被裁掉时回落到默认 4 周窗口 */
 function _hkYearChanged(){
+  var _sc=_hkPanelScroll('hkYearPanel');
   WK_H.cands=_wkYearFilteredWeeks();
   /* 每次改年份都回到「本周 + 前 3 周」的默认窗口（该年没有本周时取该年最新 4 周），
      符合「默认勾选 4 周、受年份筛选扣减」的口径；用户之后仍可自行增删。 */
   WK_H.sel={};
   _wkDefaultSel().forEach(function(w){WK_H.sel[w]=true;});
   wkHistRender();
+  var _p=document.getElementById('hkYearPanel');
+  if(_p){_p._keepScroll=_sc;_hkKeepPanelOpen('hkYearPanel');}   // T-267i363：年份面板不关闭
 }
 function hkYearCheck(y,on){if(on)WK_H.yearSel[y]=true;else delete WK_H.yearSel[y];_hkYearChanged();}
 function hkYearAll(on){WK_H.yearSel={};_hkYearChanged();}
@@ -22218,13 +22221,34 @@ function hkDDToggle(ev){
 }
 function hkDDCount(){return WK_H.cands.filter(function(w){return WK_H.sel[w];}).length;}
 function hkDDSyncBtn(){var el=document.getElementById('hkDDCnt');if(el)el.textContent=hkDDCount();}
-function hkDDCheck(w,on){if(on)WK_H.sel[w]=true;else delete WK_H.sel[w];hkDDSyncBtn();wkHistRender();}   // 面板保持打开，仅更新计数
+/* T-267i363（用户 2026-12-11「勾选完不要闪退，要允许连续勾选」）：
+   wkHistRender 会重绘整块筛选区（面板 DOM 被重建 → 看起来"闪退"关闭）。
+   这里在重绘后把面板重新打开，并恢复滚动位置。 */
+function _hkKeepPanelOpen(panelId){
+  var p=document.getElementById(panelId);
+  if(!p)return;
+  p.style.display='block';
+  var l=p.querySelector('.hk-dd-list');
+  if(l&&typeof p._keepScroll==='number')l.scrollTop=p._keepScroll;
+}
+function _hkPanelScroll(panelId){
+  var p=document.getElementById(panelId);
+  var l=p&&p.querySelector('.hk-dd-list');
+  return l?l.scrollTop:0;
+}
+function hkDDCheck(w,on){
+  var sc=_hkPanelScroll('hkDDPanel');
+  if(on)WK_H.sel[w]=true;else delete WK_H.sel[w];
+  hkDDSyncBtn();
+  wkHistRender();
+  var p=document.getElementById('hkDDPanel');
+  if(p){p._keepScroll=sc;_hkKeepPanelOpen('hkDDPanel');}
+}
 function hkDDAll(on){
   WK_H.cands.forEach(function(w){if(on)WK_H.sel[w]=true;else delete WK_H.sel[w];});
   hkDDSyncBtn();
-  var p=document.getElementById('hkDDPanel');
-  if(p)p.querySelectorAll('input[type=checkbox]').forEach(function(cb){cb.checked=!!on;});
   wkHistRender();
+  _hkKeepPanelOpen('hkDDPanel');   // T-267i363：全选/清空后面板同样保持打开
 }
 document.addEventListener('click',function(ev){
   var btnMap={hkDDPanel:'hkDDBtn',hkStPanel:'hkStBtn',hkSrcPanel:'hkSrcBtn',hkYearPanel:'hkYearBtn'};
