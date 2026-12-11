@@ -15626,27 +15626,27 @@ def weekly_history(role: str = '', username: str = Depends(require_auth)):
     if ctx and not super_view and children:
         try:
             _weeks = sorted({r['week'] for r in own + children}, key=week_sort_key)
-            _have = {(r['week'], r['username']) for r in children}
+            # T-267i353（用户 2026-12-11「未提交也要显示，历史里要有全量下级」）：
+            #   去重键带上节点 —— 同人多个小组分片时，某个组没提交也要补一行（原来按账号去重，
+            #   只要有一个组有记录，其他组就被「吃掉」不显示）。
+            _have = {(r['week'], r['username'], int(r.get('node_id') or 0)) for r in children}
             _ph = -1
-            # 一个角色可能管多个节点（如组长兼管多个小组）——按 children 里出现过的节点逐个取名单再合并
-            _nids_ctx = {int(r.get('node_id') or 0) for r in (own + children)} - {0}
             for _w in _weeks:
-                _ros = []
-                for _nid_c in (_nids_ctx or {int(ctx.get('node_id') or 0)}):
-                    try:
-                        _c2 = dict(ctx)
-                        _c2['node_id'] = _nid_c
-                        _ros.extend(_wk_children(username, _c2, _w))
-                    except Exception:
-                        pass
+                # T-267i353：直接用**当前视角的完整下级名单**（含没有任何记录的分片）——
+                #   原来按「已出现过的节点」反推，没提交的组根本不在候选里，占位永远补不上。
+                try:
+                    _ros = _wk_children(username, ctx, _w)
+                except Exception:
+                    _ros = []
                 _seen_acc = set()
                 for _m in _ros:
-                    if _m['account'] in _seen_acc:
+                    _k2 = (_m['account'], int(_m.get('node_id') or 0))
+                    if _k2 in _seen_acc:
                         continue
-                    _seen_acc.add(_m['account'])
-                    if (_w, _m['account']) in _have:
+                    _seen_acc.add(_k2)
+                    if (_w, _m['account'], int(_m.get('node_id') or 0)) in _have:
                         continue
-                    _have.add((_w, _m['account']))
+                    _have.add((_w, _m['account'], int(_m.get('node_id') or 0)))
                     children.append({
                         'id': _ph, 'week': _w, 'username': _m['account'], 'name': _m['name'],
                         'level': _m.get('level', 0), 'role_key': _m.get('role_key', ''),
