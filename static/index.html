@@ -20838,17 +20838,21 @@ function _wkSyncSrcFromLinks(i,done){
   else r.src_label='';
   /* T-267i369（用户 2026-12-11）：手工行的【去向】也要有「组名-组长」—— 本地行没有后端快照，
      按首个链接卡实时取一次（同一接口顺带返回 dest）。 */
-  if(ids.length&&!r.dest){
+  if(ids.length&&(!r.dest||!r.src_label)){
     (function(_cid,_row){
       api('/api/weekly/card_owners?ids='+encodeURIComponent(_cid)).then(function(res){
         var _d=(res.dest||{})[_cid];
-        if(_d){
-          _row.dest=_d;
-          WK._cardIdx=WK._cardIdx||{};
-          WK._cardIdx[_cid]=WK._cardIdx[_cid]||{};
-          WK._cardIdx[_cid].dest=_d;
-          if(typeof wkRefreshRows==='function')wkRefreshRows();
+        var _g=(res.groups||{})[_cid]||(res.roles||{})[_cid]||'';
+        var _ch=false;
+        WK._cardIdx=WK._cardIdx||{};
+        WK._cardIdx[_cid]=WK._cardIdx[_cid]||{};
+        if(_d&&!_row.dest){_row.dest=_d;WK._cardIdx[_cid].dest=_d;_ch=true;}
+        /* T-267i380（用户 2026-12-11）：本地新增行取不到小组时，靠这次回包补「组名-姓名」，
+           否则来源只显示光名字（统筹的行显示「杜诗煜」）。 */
+        if(_g&&!_row.src_label&&_row.src_name&&String(_row.src_name).indexOf(';')<0){
+          _row.src_label=_g+'-'+_row.src_name;_ch=true;
         }
+        if(_ch&&typeof wkRefreshRows==='function')wkRefreshRows();
       }).catch(function(){});
     })(ids[0],r);
   }
