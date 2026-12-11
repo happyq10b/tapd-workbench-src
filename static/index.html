@@ -21164,7 +21164,7 @@ function _wkBlockByPending(s){
   var names=pend.map(function(c){return c.name;}).join('、');
   wxConfirm('有周报待审核',
     names+' 的周报已提交但还没审核。\n审核通过后才能集成到你的周报。',
-    function(){ wkViewChild(pend[0].account); }, {okText:'去审核'});
+    function(){ wkViewChild(pend[0].account,(pend[0].node_id||0)); }, {okText:'去审核'});
   return true;
 }
 function wkIntegrate(){
@@ -21630,9 +21630,9 @@ function wkChildrenBrief(info){
     var btns='', menu='';
     /* T-267i182（用户 2026-12-07）：该成员当周无汇报事项 → 不显示【催促】（一键催促同样剔除） */
     if(pending&&!arch&&!isSelf&&!c.no_items)btns+='<button class="wx-ghost" onclick="wkRemind(\''+wkEsc(c.account)+'\')" title="提醒对方尽快提交">催促</button>';
-    if(!arch&&c.status==='submitted')btns+='<button class="wk-btn p" id="wkvbtn_'+wkEsc(c.account)+'" data-label="审核" onclick="wkViewChild(\''+wkEsc(c.account)+'\')" title="展开查看内容并审核（通过 / 打回）；再点【搁置】收回">审核</button>';
-    else if(c.status==='submitted'||c.status==='reviewed'||c.status==='archived')btns+='<button class="wx-ghost" id="wkvbtn_'+wkEsc(c.account)+'" data-label="查看内容" onclick="wkViewChild(\''+wkEsc(c.account)+'\')" title="展开查看内容；再点【搁置】收回">查看内容</button>';
-    if(!arch&&c.status==='reviewed')menu+='<button class="wx-ghost" onclick="wkUnreview(\''+wkEsc(c.account)+'\')" title="反审核打回，对方可重新提交">反审核</button>';   // T-267i11：风格统一(原 dg 红色与行内按钮不一致)
+    if(!arch&&c.status==='submitted')btns+='<button class="wk-btn p" id="wkvbtn_'+wkEsc(c.account)+'_'+(c.node_id||0)+'" data-label="审核" onclick="wkViewChild(\''+wkEsc(c.account)+'\','+(c.node_id||0)+')" title="展开查看内容并审核（通过 / 打回）；再点【搁置】收回">审核</button>';
+    else if(c.status==='submitted'||c.status==='reviewed'||c.status==='archived')btns+='<button class="wx-ghost" id="wkvbtn_'+wkEsc(c.account)+'_'+(c.node_id||0)+'" data-label="查看内容" onclick="wkViewChild(\''+wkEsc(c.account)+'\','+(c.node_id||0)+')" title="展开查看内容；再点【搁置】收回">查看内容</button>';
+    if(!arch&&c.status==='reviewed')menu+='<button class="wx-ghost" onclick="wkUnreview(\''+wkEsc(c.account)+'\','+(c.node_id||0)+')" title="反审核打回，对方可重新提交">反审核</button>';   // T-267i345：带节点定位分片
     /* T-267i265（用户 2026-12-09）：行内「剔除集成」按钮去掉 —— 已有勾选 + 卡片右上角【剔除】，重复入口 */
     if(menu)btns+=menu;   // T-267i30：全部平铺不再折叠——反审核样式与查看内容一致(wx-ghost)
     return '<div class="wk-child wk-grid">'
@@ -21652,7 +21652,7 @@ function wkChildrenBrief(info){
       +'</span>'   /* T-267i73：状态与【我】行同构（hk-c包装）——未提交左边缘跨行严格对齐 */
       +(c.extras?'<span class="wk-remark-inline" onclick="this.classList.toggle(\'open\')" title="点击展开 / 收起备注">'+wkEsc(c.extras)+'</span>':'<span></span>')
       +'<span style="display:flex;gap:8px;flex:none;justify-content:flex-end">'+btns+'</span></div>'
-      +'<div id="wkv_'+wkEsc(c.account)+'"></div>';
+      +'<div id="wkv_'+wkEsc(c.account)+'_'+(c.node_id||0)+'"></div>';
   }).join(''):'');
   /* T-267i275：全选按钮文案随勾选状态切换 */
   var _sb=document.getElementById('wkSelAllBtn');
@@ -21695,21 +21695,21 @@ function wkSelAll(){
   }
   wkChildrenBrief(WK.info);
 }
-function wkViewChild(acc){
-  var el=document.getElementById('wkv_'+acc);
-  var btn=document.getElementById('wkvbtn_'+acc);   // T-267i294：展开后按钮变【搁置】，再点收回
+function wkViewChild(acc,nid){
+  var el=document.getElementById('wkv_'+acc+'_'+(nid||0));
+  var btn=document.getElementById('wkvbtn_'+acc+'_'+(nid||0));   // T-267i294：展开后按钮变【搁置】，再点收回
   if(el.innerHTML){el.innerHTML='';if(btn)btn.textContent=btn.getAttribute('data-label')||'审核';return}
   if(btn)btn.textContent='搁置';
-  var ch=(WK.info&&WK.info.children||[]).find(function(c){return c.account===acc;});
+  var ch=_wkChildAt(acc,nid);
   api('/api/weekly/view?week='+encodeURIComponent(WK.week)+'&target='+encodeURIComponent(acc)+'&level='+(ch?ch.level:0)+'&node='+(ch?(ch.node_id||0):0)).then(function(r){   // T-267i41：按层级定位；T-267i210：+节点（专项组行）
-    var ch=(WK.info&&WK.info.children||[]).find(function(c){return c.account===acc;});
+    var ch=_wkChildAt(acc,nid);
     var mine=(ME.role==='admin')||(ch&&ch.is_chain);
     var iAmReviewer=mine&&r.report.status==='submitted';
     /* T-267i：表格与历史页共用 _hkItemsTable——补齐全部字段（类别/板块/事项/每周进展/来源/事项链接），
        事项链接渲染为 chip，点击打开事项详情（与历史页查看内容完全一致） */
     el.innerHTML='<div class="wk-view">'+_hkItemsTable(r.items,r.report,r.flows)
       +(r.report.extras?'<div style="margin-top:6px"><b>附加说明：</b>'+wkEsc(r.report.extras)+'</div>':'')
-      +(iAmReviewer?'<div style="margin-top:8px;display:flex;gap:8px"><input id="wkc_'+acc+'" placeholder="驳回意见（驳回必填）" style="flex:1;padding:4px 8px;border:1px solid var(--border);border-radius:4px">'
+      +(iAmReviewer?'<div style="margin-top:8px;display:flex;gap:8px"><input id="wkc_'+acc+'_'+(ch?(ch.node_id||0):0)+'" placeholder="驳回意见（驳回必填）" style="flex:1;padding:4px 8px;border:1px solid var(--border);border-radius:4px">'
         +'<button class="wk-btn p" onclick="wkReview(\''+acc+'\',\'approve\')">通过</button>'
         +'<button class="wk-btn d" onclick="wkReview(\''+acc+'\',\'reject\')">↩ 驳回</button></div>':'')
       /* T-250m：上部展开区不放反审核按钮——该操作统一在下方「状态看板」已审核行进行；审核通过后内容仍在此展示 */
@@ -21892,20 +21892,28 @@ function _wkSubmitDo(onlyUnsub){
     .then(function(sr){doSubmit(sr.report_id,sr.title||'');})
     .catch(function(e){wkErrPrompt(e,'保存失败');sgFinish();});
 }
-function wkUnreview(acc){
+/* T-267i345（用户 2026-12-11「反审核要区分分流后的不同部分」）：按 (账号,节点) 精确定位分片 ——
+   原来只按账号取第一条，同人多个小组分片时永远打到第一片，其余分片「不允许反审核」。 */
+function _wkChildAt(acc,nid){
+  var list=(WK.info&&WK.info.children)||[];
+  var n=parseInt(nid||0,10)||0;
+  return list.filter(function(c){return c.account===acc&&(!n||(c.node_id||0)===n);})[0]
+      || list.filter(function(c){return c.account===acc;})[0];
+}
+function wkUnreview(acc,nid){
   // T-250e：反审核 → 打回草稿，对方可修改后重新提交
-  var ch=(WK.info&&WK.info.children||[]).find(function(c){return c.account===acc;});
+  var ch=_wkChildAt(acc,nid);
   wxPrompt('反审核','反审核说明（可空，将随打回通知对方）：',function(cmt){
     api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:WK.week,target:acc,action:'unreview',comment:cmt,role:WK.role||'',level:ch?ch.level:0,node:ch?(ch.node_id||0):0})})   // T-267i41：精确定位被审核行层级；T-267i210：+节点
       .then(function(){toast('已反审核并打回，对方可修改后重新提交');wkReload()})
       .catch(function(e){toast(e.message||'操作失败')});
   },{okText:'反审核'});
 }
-function wkReview(acc,action){
-  var c=document.getElementById('wkc_'+acc);
+function wkReview(acc,action,nid){
+  var c=document.getElementById('wkc_'+acc+'_'+nid);
   var comment=c?c.value:'';
   if(action==='reject'&&!comment){toast('驳回必须填写意见');return}
-  var ch=(WK.info&&WK.info.children||[]).find(function(c){return c.account===acc;});
+  var ch=_wkChildAt(acc,nid);
   api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:WK.week,target:acc,action:action,comment:comment,role:WK.role||'',level:ch?ch.level:0,node:ch?(ch.node_id||0):0})})   // T-267i41：精确定位被审核行层级；T-267i210：+节点
     .then(function(){toast(action==='approve'?'已通过':'已驳回');wkReload()}).catch(function(e){toast(e.message||'操作失败')});
 }
