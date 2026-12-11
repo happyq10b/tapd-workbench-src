@@ -14643,7 +14643,10 @@ def _wk_replace_items(rid, content):
              (it.get('src_card') or it.get('card_id') or '')[:_wfm['src_card']],   # T-250u：多链接「;」拼接
              (it.get('src_name') or '')[:_wfm['src_name']],                        # T-250u：多来源人「;」拼接
              (it.get('src_grp') or it.get('_grp') or '')[:8],                      # T-250z：行来源组标记
-             (it.get('src_label') or '')[:60]))                                    # T-267i357：来源展示（组名-姓名）
+             # T-267i378：带事项链接的行，来源组名以**服务端按看板/来源人**解析为准 ——
+             #   前端可能按当前视角小组算错（组长跨组时把统筹的行标成内控组），这里丢弃前端值，
+             #   读取时由 `_wk_backfill_src_label` 重新补。
+             ('' if (it.get('src_card') or it.get('card_id')) else (it.get('src_label') or ''))[:60]))
 
 
 _WK_PROCESS_ROLES = ('dept_clerk', 'center_clerk')   # 文书 = 加工环节

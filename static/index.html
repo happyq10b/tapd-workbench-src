@@ -20829,7 +20829,9 @@ function _wkSyncSrcFromLinks(i,done){
     var _c0=WK._cardIdx&&WK._cardIdx[ids[0]];
     _grpNm=(_c0&&(_c0.node_name||_c0.node))||'';
   }
-  if(!_grpNm)_grpNm=(WK.info&&WK.info.ctx&&WK.info.ctx.node_name)||'';
+  /* T-267i378（用户 2026-12-11「明明是统筹组的，为什么显示内控组」）：
+     组名**只认事项所属小组**；取不到就留空，交给后端按「来源人所在小组」补 ——
+     不能回退当前视角小组（组长跨组时会把统筹的行标成内控组）。 */
   if(out.length===1&&_grpNm)r.src_label=_grpNm+'-'+out[0];
   else r.src_label='';
   /* T-267i369（用户 2026-12-11）：手工行的【去向】也要有「组名-组长」—— 本地行没有后端快照，
