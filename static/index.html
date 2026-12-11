@@ -22065,7 +22065,7 @@ function wkSetRole(rk,selEl){
 }
 /* ---------- 待办（T-250j2：单页整合——去填报/去审核改为页内锚点滚动） ---------- */
 // ---------- 周报历史独立界面（T-250k / T-263 改版）：本人（按角色隔离）+ 链上下级正式件，角色/周数/状态筛选 ----------
-var WK_H={cands:[],sel:{},stSel:{},yearSel:{},srcSel:{},srcCands:[],own:[],children:[],ctx:null,archives:{},srcs:{},superView:false,foldWeeks:{},arcSel:'arch',allWeeks:[],selInit:0};   /* T-267i359：归档筛选，默认只显示已归档周 */
+var WK_H={cands:[],sel:{},stSel:{},yearSel:{},srcSel:{},srcCands:[],own:[],children:[],ctx:null,archives:{},srcs:{},superView:false,foldWeeks:{},arcSel:'all',allWeeks:[],selInit:0};   /* T-267i359/i372：归档筛选，默认【全部】（用户 2026-12-11 改） */
 var HK_STS=['draft','rejected','submitted','reviewed','archived'];
 function openWeeklyHist(){
   api('/api/weekly/history?role='+encodeURIComponent(WK.role||'')).then(function(r){
