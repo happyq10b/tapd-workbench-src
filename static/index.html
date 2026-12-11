@@ -1695,6 +1695,8 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-hrow .hk-c[style]{white-space:nowrap}   /* T-267i249-bis：当前节点列「节点（负责人）」不换行 */
 .wk-hrow .hk-acts{display:flex;gap:8px;justify-content:flex-end}
 /* T-267i328（用户 2026-12-11）：本周显著提示 —— 周数下拉与周分组标题用琥珀色 + 「本周」标记 */
+.arc-week-tag{display:inline-block;margin-left:6px;padding:0 5px;border-radius:7px;font-size:10.5px;font-weight:600;
+  color:#1d5fbf;background:#eaf2ff;border:1px solid #bcd6ff;line-height:15px}
 .cur-week-tag{display:inline-block;margin-left:6px;padding:0 5px;border-radius:7px;font-size:10.5px;font-weight:600;
   color:#8a5a00;background:#fff4d6;border:1px solid #ffd591;line-height:15px}
 .hk-dd-list label.cur-week>span{color:#b07a00;font-weight:600}
@@ -22025,7 +22027,7 @@ function wkSetRole(rk,selEl){
 }
 /* ---------- 待办（T-250j2：单页整合——去填报/去审核改为页内锚点滚动） ---------- */
 // ---------- 周报历史独立界面（T-250k / T-263 改版）：本人（按角色隔离）+ 链上下级正式件，角色/周数/状态筛选 ----------
-var WK_H={cands:[],sel:{},stSel:{},yearSel:{},srcSel:{},srcCands:[],own:[],children:[],ctx:null,archives:{},srcs:{},superView:false,foldWeeks:{}};
+var WK_H={cands:[],sel:{},stSel:{},yearSel:{},srcSel:{},srcCands:[],own:[],children:[],ctx:null,archives:{},srcs:{},superView:false,foldWeeks:{},arcSel:'arch'};   /* T-267i359：归档筛选，默认只显示已归档周 */
 var HK_STS=['draft','rejected','submitted','reviewed','archived'];
 function openWeeklyHist(){
   api('/api/weekly/history?role='+encodeURIComponent(WK.role||'')).then(function(r){
@@ -22072,6 +22074,8 @@ function _hkOwnTitle(x,n){
   if(x.status==='rejected')return '我的周报 · 打回'+(n||1);
   return '我的周报';
 }
+/* T-267i359（用户 2026-12-11）：归档筛选切换 —— 本周始终可见，不受影响 */
+function hkArcChange(v){WK_H.arcSel=v||'arch';wkHistRender();}
 function wkFoldWeek(w){
   var cur=(typeof WK_H.foldWeeks[w]==='boolean')?WK_H.foldWeeks[w]:!_wkIsCurWeek(w);
   WK_H.foldWeeks[w]=!cur;                       // T-267i356：以「当前生效态」取反，默认折叠的周点一下能展开
@@ -22114,13 +22118,18 @@ function wkHistPaintFilter(){
     }).join('')+'</div></div></div>';
   /* T-267i65：来源筛选渲染到**周报历史卡片右上角**（卡片头右侧，非顶栏） */
   var src=document.getElementById('histSrcSlot');
-  if(src)src.innerHTML=WK_H.srcCands.length?'<div class="hk-dd"><button class="wk-btn" id="hkSrcBtn" onclick="hkSrcToggle(event)" title="按来源筛选周报记录（可多选，即时生效）">来源（<span id="hkSrcCnt">'+(WK_H.srcSel?Object.keys(WK_H.srcSel).length:0)+'</span>）<span class="wk-foldico">▾</span></button>'
+  /* T-267i359：归档筛选（默认「归档」） */
+  var _arcHtml='<select id="hkArcSel" class="wk-btn" style="padding:3px 8px;font-size:12px" onchange="hkArcChange(this.value)" title="按归档状态筛选周（本周始终显示）">'
+    +'<option value="arch"'+(WK_H.arcSel==='arch'?' selected':'')+'>归档</option>'
+    +'<option value="noarch"'+(WK_H.arcSel==='noarch'?' selected':'')+'>未归档</option>'
+    +'<option value="all"'+(WK_H.arcSel==='all'?' selected':'')+'>全部</option></select>';
+  if(src)src.innerHTML=_arcHtml+(WK_H.srcCands.length?'<div class="hk-dd"><button class="wk-btn" id="hkSrcBtn" onclick="hkSrcToggle(event)" title="按来源筛选周报记录（可多选，即时生效）">来源（<span id="hkSrcCnt">'+(WK_H.srcSel?Object.keys(WK_H.srcSel).length:0)+'</span>）<span class="wk-foldico">▾</span></button>'
     +'<div class="hk-dd-panel" id="hkSrcPanel" style="display:none;right:0;left:auto">'
     +'<div style="display:flex;gap:8px;align-items:center"><span class="wk-hint" style="flex:1">按来源筛选（可多选；不选=不过滤）</span>'
     +'<button class="wk-btn" style="padding:2px 8px" onclick="hkSrcAll(false)">清空</button></div>'
     +'<div class="hk-dd-list">'+WK_H.srcCands.map(function(n){
       return '<label><input type="checkbox" '+(WK_H.srcSel[n]?'checked':'')+' onchange="hkSrcCheck(\''+n+'\',this.checked)"><span>'+wkEsc(n)+'</span></label>';
-    }).join('')+'</div></div></div>':'';
+    }).join('')+'</div></div></div>':'');
 }
 /* T-267i57：筛选面板互斥——同一时刻只允许一个下拉展开（打开一个前先关其余） */
 function _hkClosePanels(except){
@@ -22237,6 +22246,13 @@ function wkHistRender(){
     var subs=WK_H.children.filter(function(x){return x.week===w&&_hkPass(x);})
       .sort(function(a,b){return (a.sort_idx||0)-(b.sort_idx||0);});
     if(!mine.length&&!subs.length)return;
+    /* T-267i359（用户 2026-12-11）：按【归档】筛选 —— 默认只看已归档周；
+       **带「本周」标识的那一周不受筛选影响，始终可见**。 */
+    if(!_wkIsCurWeek(w)){
+      var _as=WK_H.arcSel||'arch';
+      if(_as==='arch'&&!arch)return;
+      if(_as==='noarch'&&arch)return;
+    }
     /* T-267i15：打回件编号——同周内按提交时间升序「打回1/打回2…」，完整展示不截断 */
     function _rejSeq(rows){
       var seq={},arr=rows.filter(function(x){return x.status==='rejected'&&!/-草稿\d+\s*$/.test(String(x.title||''));})
@@ -22252,7 +22268,7 @@ function wkHistRender(){
     var fold=(typeof WK_H.foldWeeks[w]==='boolean')?WK_H.foldWeeks[w]:!_wkIsCurWeek(w);
     inner+='<div class="wk-cat'+(_wkIsCurWeek(w)?' cur-week':'')+'" style="cursor:pointer;display:flex;align-items:center" onclick="wkFoldWeek(\''+w+'\')" title="点击折叠 / 展开该周记录">'
       +'<span class="wk-foldico">'+(fold?'▸':'▾')+'</span>'+wkEsc(_wkShortWeek(w))+(_wkIsCurWeek(w)?'<b class="cur-week-tag">本周</b>':'')
-      +(arch?'<span class="arc">已归档 · 只读</span>':'')
+      +(arch?'<b class="arc-week-tag">归档</b>':'')   /* T-267i359：该周已归档 → 标题后追加【归档】标识 */
       +'<span style="flex:1"></span><span style="font-size:11.5px;color:var(--text3);font-weight:400">'+(mine.length+subs.length)+' 条'+(fold?'（已折叠）':'')+'</span></div>';
     if(fold)return;
     /* T-267i40：周内分组——「下级提交的」在前、「自己的」在后，各组内保持更新时间降序；
