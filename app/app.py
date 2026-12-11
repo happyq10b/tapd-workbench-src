@@ -13718,6 +13718,25 @@ def _wk_row_target_node(row, username, fallback):
     return _wk_board_group_node(cr[0]['board_id'], username) or int(fallback or 0)
 
 
+def _wk_backfill_src_label(items, owner):
+    """T-267i366：老数据没有 src_label 时，按「来源人所在小组」补出「组名-姓名」用于展示。
+    来源人按姓名反查账号；查不到或非单人名则退回报告所属节点。"""
+    _nm2acc = None
+    for it in items or []:
+        if it.get('src_label'):
+            continue
+        nm = str(it.get('src_name') or '').strip()
+        if not nm or ';' in nm:
+            continue
+        if _nm2acc is None:
+            _nm2acc = {r['name']: r['account'] for r in dbq('SELECT name, account FROM team_members')}
+        _acc = _nm2acc.get(nm)
+        _nid = _wk_row_target_node(it, _acc or owner, 0) if _acc else 0
+        _grp = _wk_node_name(_nid) if _nid else ''
+        it['src_label'] = ('%s-%s' % (_grp, nm)) if _grp else nm
+    return items
+
+
 def _wk_split_by_node(rows, username, fallback):
     """按目标小组节点把行分组（保持原顺序）。"""
     out = {}
@@ -14685,6 +14704,7 @@ def weekly_info(week: str = '', role: str = '', username: str = Depends(require_
         items = [dict(r) for r in dbq('SELECT seq, category, board, item, progress, src_card, src_name, src_grp, src_label'
                                       ' FROM weekly_report_items WHERE report_id=? ORDER BY seq', (my['id'],))]
         _wk_items_with_board(items)     # T-267i223：组员编辑表格【看板】列
+        _wk_backfill_src_label(items, my['username'])   # T-267i366：老数据补「组名-姓名」
         if ctx and ctx['level'] == 1:
             _wk_items_with_dest(items, username, ctx.get('node_id') or 0)   # T-267i228：组员【去向】列
     # 仅组员视角需要【拉取】可用性（组长及以上走勾选集成，不做无谓查询）
@@ -14938,9 +14958,14 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', username
                 _skip_idle += 1
                 continue
             # T-267i278：不再按看板范围过滤（见上），保留 _skip_scope 计数为 0 兼容前端
+            # T-267i366（用户 2026-12-11「来源要加组名，怎么没加」）：集成行同样带「组名-姓名」标签
+            _nm_src = r['src_name'] or c['name']
+            _nid_row = _wk_row_target_node(r, c['account'], int(c.get('node_id') or 0))
+            _grp_row = _wk_node_name(_nid_row) if _nid_row else (c.get('node_name') or '')
             rows.append({'category': r['category'] or COLUMN_CATEGORY_DEFAULT, 'board': r['board'],
                          'item': r['item'], 'progress': r['progress'],
-                         'src_card': r['src_card'] or '', 'src_name': r['src_name'] or c['name'],
+                         'src_card': r['src_card'] or '', 'src_name': _nm_src,
+                         'src_label': (('%s-%s' % (_grp_row, _nm_src)) if _grp_row else _nm_src),
                          'board_name': _wk_join_board_names(r['src_card'], _bn_map)})
             n += 1
         sources.append({'account': c['account'], 'name': c['name'], 'status': c['status'], 'rows': n})
@@ -15407,8 +15432,8 @@ def weekly_view(week: str = '', target: str = '', level: int = 0, node: int = 0,
         if (not edge or edge['account'] != username) and not (
                 rep['level'] == 1 and _wk_special_leader_covers(username, target)):
             raise HTTPException(403, '您不是该成员的周报审核人，无权查看')
-    items = [dict(r) for r in dbq('SELECT seq, category, board, item, progress, src_card, src_name, src_grp, src_label FROM weekly_report_items'
-                                  ' WHERE report_id=? ORDER BY seq', (rep['id'],))]
+    items = _wk_backfill_src_label([dict(r) for r in dbq('SELECT seq, category, board, item, progress, src_card, src_name, src_grp, src_label FROM weekly_report_items'
+                                  ' WHERE report_id=? ORDER BY seq', (rep['id'],))], rep['username'])
     flows = [dict(r) for r in dbq('SELECT reviewer, action, comment, created_at FROM weekly_report_flows'
                                   ' WHERE report_id=? ORDER BY id DESC LIMIT 10', (rep['id'],))]
     return {'report': rep, 'items': items, 'flows': flows}
@@ -15969,9 +15994,10 @@ def weekly_items(report_id: int = 0, username: str = Depends(require_auth)):
         raise HTTPException(404, '该周报记录不存在（或已删除）')
     if row['username'] != username and not is_admin(username):
         raise HTTPException(403, '仅可读取本人的周报内容')
-    items = [dict(r) for r in dbq('''SELECT seq, category, board, item, progress, src_card, src_name, src_grp
+    items = [dict(r) for r in dbq('''SELECT seq, category, board, item, progress, src_card, src_name, src_grp, src_label
                                      FROM weekly_report_items WHERE report_id=? ORDER BY seq''', (report_id,))]
     _wk_items_with_board(items)     # T-267i223：组员编辑表格【看板】列
+    _wk_backfill_src_label(items, row['username'])   # T-267i366：老数据补「组名-姓名」
     if (row['level'] or 0) == 1:
         _wk_items_with_dest(items, username, row['node_id'])   # T-267i228：组员【去向】列
     flows = [dict(r) for r in dbq('''SELECT reviewer, action, comment, created_at FROM weekly_report_flows

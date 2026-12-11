@@ -21020,7 +21020,7 @@ function wkToggleCat(cat){
   wkRefreshRows();
 }
 /* T-250o2：集成完全手动——先勾选下级（仅✅已审核可勾），单击按钮才执行 */
-function _wkItemRow(x){return {category:x.category,board:x.board,item:x.item,progress:x.progress,src_card:x.src_card||'',src_name:x.src_name||'',board_name:x.board_name||'',dest:x.dest||'',_grp:x.src_grp||''}}
+function _wkItemRow(x){return {category:x.category,board:x.board,item:x.item,progress:x.progress,src_card:x.src_card||'',src_name:x.src_name||'',src_label:x.src_label||'',board_name:x.board_name||'',dest:x.dest||'',_grp:x.src_grp||''}}   /* T-267i366：带上来源展示标签 */
 function wkAsmSel(acc,on){WK.asmSel[acc]=on}
 /* T-267i45：wkAsmBtns 已移除——拉取/集成按钮迁入【周报集成】卡常显，按勾选调度（wkIntegrate/wkIntegrateAppend/wkIntegrateClear） */
 /* T-250t/u：拉取行=有事项链接且来源含本人（或旧数据无来源）；集成行=来源为下级他人 */
