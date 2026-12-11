@@ -15601,11 +15601,12 @@ def weekly_history(role: str = '', username: str = Depends(require_auth)):
         own = _own2
     # T-267i354（用户 2026-12-11「统筹组的未提交在哪里」）：**我的提交**同样补齐全部分片 ——
     #   组长带多个小组时，某组没提交也要有一行「未提交」，不能只剩已提交的那两个组。
-    if ctx and not super_view and own:
+    if ctx and not super_view:
         _my_nodes = [(int(r.get('node_id') or 0), r.get('node_name') or '')
                      for r in (ctx.get('my_roles') or []) if r.get('role_key') == ctx['role_key']]
         _my_nodes = [n for n in _my_nodes if n[0]] or [(int(ctx.get('node_id') or 0), '')]
-        _weeks_own = sorted({r['week'] for r in own}, key=week_sort_key)
+        # T-267i355：即便本人一条记录都没有，也要有「本周 + 未提交」这一行（各角色一致）
+        _weeks_own = sorted({r['week'] for r in own} | {_wk_default_week()}, key=week_sort_key)
         _have_own = {(r['week'], int(r.get('node_id') or 0)) for r in own}
         _ph2 = -1000
         for _w in _weeks_own:
@@ -15642,9 +15643,9 @@ def weekly_history(role: str = '', username: str = Depends(require_auth)):
     #   按本行 (role_key, node_id) 的审核边取下一节点负责人（链末无上级 → 空）。
     # T-267i318（用户 2026-12-10）：周报历史**人员齐全** —— 每周按当前角色链的成员补齐占位行，
     #   当周没有提交的成员也出现（状态显示「无事项」或「未提交」），不再是「只列有记录的人」。
-    if ctx and not super_view and children:
+    if ctx and not super_view:
         try:
-            _weeks = sorted({r['week'] for r in own + children}, key=week_sort_key)
+            _weeks = sorted({r['week'] for r in own + children} | {_wk_default_week()}, key=week_sort_key)
             # T-267i353（用户 2026-12-11「未提交也要显示，历史里要有全量下级」）：
             #   去重键带上节点 —— 同人多个小组分片时，某个组没提交也要补一行（原来按账号去重，
             #   只要有一个组有记录，其他组就被「吃掉」不显示）。
