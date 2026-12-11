@@ -15686,13 +15686,15 @@ def weekly_history(role: str = '', username: str = Depends(require_auth)):
             #   只要有一个组有记录，其他组就被「吃掉」不显示）。
             _have = {(r['week'], r['username'], int(r.get('node_id') or 0)) for r in children}
             _ph = -1
+            # T-267i364（用户 2026-12-11「进入周报历史明显卡顿」）：下级名单**只算一次**。
+            #   原来每个周都调一次 `_wk_children`（71 周 × 十几次查询 → 接口 1.4s），
+            #   占位行只需要「身份信息」（账号/姓名/节点/岗位），与周无关，复用即可。
+            try:
+                _kids_once = _wk_children(username, ctx, _wk_default_week())   # 用**本周**的名单（最新人员）
+            except Exception:
+                _kids_once = []
             for _w in _weeks:
-                # T-267i353：直接用**当前视角的完整下级名单**（含没有任何记录的分片）——
-                #   原来按「已出现过的节点」反推，没提交的组根本不在候选里，占位永远补不上。
-                try:
-                    _ros = _wk_children(username, ctx, _w)
-                except Exception:
-                    _ros = []
+                _ros = _kids_once
                 _seen_acc = set()
                 for _m in _ros:
                     _k2 = (_m['account'], int(_m.get('node_id') or 0))
