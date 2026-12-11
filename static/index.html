@@ -22069,7 +22069,11 @@ function _hkOwnTitle(x,n){
   if(x.status==='rejected')return '我的周报 · 打回'+(n||1);
   return '我的周报';
 }
-function wkFoldWeek(w){WK_H.foldWeeks[w]=!WK_H.foldWeeks[w];wkHistRender();}   // T-267i14：周折叠（重渲染保留）
+function wkFoldWeek(w){
+  var cur=(typeof WK_H.foldWeeks[w]==='boolean')?WK_H.foldWeeks[w]:!_wkIsCurWeek(w);
+  WK_H.foldWeeks[w]=!cur;                       // T-267i356：以「当前生效态」取反，默认折叠的周点一下能展开
+  wkHistRender();                               // T-267i14：周折叠（重渲染保留）
+}
 /* T-267i16：历史行尾菜单——仅一项操作时直接平铺按钮（样式统一为 wx-ghost），两项及以上才折叠进 ⋯ */
 function _hkMenuHtml(menu){
   if(!menu)return '';
@@ -22240,7 +22244,9 @@ function wkHistRender(){
     var rejN=_rejSeq(mine),rejN2=_rejSeq(subs);
     /* T-267i226：本周当前节点按**全部可见行**计算（状态/来源筛选不影响链状态） */
 
-    var fold=!!WK_H.foldWeeks[w];
+    /* T-267i356（用户 2026-12-11）：默认**只展开本周**，其他周默认折叠；
+       用户点过的那一周以用户选择为准（foldWeeks 一旦写入就不再用默认值）。 */
+    var fold=(typeof WK_H.foldWeeks[w]==='boolean')?WK_H.foldWeeks[w]:!_wkIsCurWeek(w);
     inner+='<div class="wk-cat'+(_wkIsCurWeek(w)?' cur-week':'')+'" style="cursor:pointer;display:flex;align-items:center" onclick="wkFoldWeek(\''+w+'\')" title="点击折叠 / 展开该周记录">'
       +'<span class="wk-foldico">'+(fold?'▸':'▾')+'</span>'+wkEsc(_wkShortWeek(w))+(_wkIsCurWeek(w)?'<b class="cur-week-tag">本周</b>':'')
       +(arch?'<span class="arc">已归档 · 只读</span>':'')
