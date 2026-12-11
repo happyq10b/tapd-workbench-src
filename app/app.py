@@ -14593,13 +14593,30 @@ def _wk_replace_items(rid, content):
     _wfm = _wk_field_max()          # T-267i91：读配置（一次取值，供本函数内所有行复用）
     dbe('DELETE FROM weekly_report_items WHERE report_id=?', (rid,))
     for i, it in enumerate(content or []):
-        dbe('''INSERT INTO weekly_report_items (report_id, seq, category, board, item, progress, src_card, src_name, src_grp)
-               VALUES (?,?,?,?,?,?,?,?,?)''',
+        dbe('''INSERT INTO weekly_report_items (report_id, seq, category, board, item, progress, src_card, src_name, src_grp, src_label)
+               VALUES (?,?,?,?,?,?,?,?,?,?)''',
             (rid, i, (it.get('category') or '')[:40], (it.get('board') or '')[:_wfm['board']],
              (it.get('item') or '')[:_wfm['item']], (it.get('progress') or '')[:_wfm['progress']],
              (it.get('src_card') or it.get('card_id') or '')[:_wfm['src_card']],   # T-250u：多链接「;」拼接
              (it.get('src_name') or '')[:_wfm['src_name']],                        # T-250u：多来源人「;」拼接
-             (it.get('src_grp') or it.get('_grp') or '')[:8]))        # T-250z：行来源组标记
+             (it.get('src_grp') or it.get('_grp') or '')[:8],                      # T-250z：行来源组标记
+             (it.get('src_label') or '')[:60]))                                    # T-267i357：来源展示（组名-姓名）
+
+
+_WK_PROCESS_ROLES = ('dept_clerk', 'center_clerk')   # 文书 = 加工环节
+
+
+def _wk_stamp_src(rid, username, role_key, node_id):
+    """T-267i357（用户 2026-12-11）：周报**提交并进入下一个节点**时，来源统一重置为「上一用户」，
+    展示为「组名-姓名」；且**只改本次提交的这份报告**——下级自己的原件与历史记录原样不动。
+    文书（部门文书 / 中心文书）提交只是加工动作，不参与来源迭代。"""
+    if (role_key or '') in _WK_PROCESS_ROLES:
+        return False
+    nm = _wk_member_name(username)
+    grp = _wk_node_name(int(node_id or 0)) if node_id else ''
+    label = ('%s-%s' % (grp, nm)) if grp else nm
+    dbe('UPDATE weekly_report_items SET src_label=? WHERE report_id=?', (label, rid))
+    return True
 
 
 def _wk_notify(receiver, sender, kind, week, content, popup=False):
@@ -14641,7 +14658,7 @@ def weekly_info(week: str = '', role: str = '', username: str = Depends(require_
         rej = next((f for f in flows if f['action'] == 'reject'), None)
         reject = rej['comment'] if rej else ''
         # T-250d：已保存的快照行（含 src_card 跳转来源）随 info 下发，前端恢复表格
-        items = [dict(r) for r in dbq('SELECT seq, category, board, item, progress, src_card, src_name, src_grp'
+        items = [dict(r) for r in dbq('SELECT seq, category, board, item, progress, src_card, src_name, src_grp, src_label'
                                       ' FROM weekly_report_items WHERE report_id=? ORDER BY seq', (my['id'],))]
         _wk_items_with_board(items)     # T-267i223：组员编辑表格【看板】列
         if ctx and ctx['level'] == 1:
@@ -14659,7 +14676,7 @@ def weekly_info(week: str = '', role: str = '', username: str = Depends(require_
                           FROM weekly_reports WHERE week=? AND username=? AND level=1 ORDER BY id''',
                       (week, username)):
             _items = [dict(x) for x in dbq(
-                'SELECT seq, category, board, item, progress, src_card, src_name, src_grp'
+                'SELECT seq, category, board, item, progress, src_card, src_name, src_grp, src_label'
                 ' FROM weekly_report_items WHERE report_id=? ORDER BY seq', (_r['id'],))]
             _wk_items_with_board(_items)
             _wk_items_with_dest(_items, username, _r['node_id'])   # T-267i228：组员【去向】列（按分片节点回退）
@@ -14753,12 +14770,16 @@ def weekly_pull(week: str = '', scope: str = '', role: str = '', groups: str = '
         if not ci:
             continue
         pr = dbq('SELECT content FROM card_week_progress WHERE card_id=? AND week=?', (r['card_id'], week))
+        # T-267i357：来源展示统一「组名-姓名」（组 = 该行归属的小组）
+        _rnid = _wk_row_target_node(r, username, int((_ctx or {}).get('node_id') or 0))
+        _rgrp = _wk_node_name(_rnid) if _rnid else ''
         out.append({'category': ci['category'] or '其他重点工作', 'board': ci['column_name'],
                     'column_name': ci['column_name'], 'board_name': ci['board_name'], 'item': r['item'],
                     'progress': pr[0]['content'] if pr else '',
                     'src_card': r['card_id'],          # T-250d：来源 id 仅作跳转导航（快照仍零回写）
                     'dest': _dest_map.get(r['board_id'], '') or _dest_fb,   # T-267i228：去向（绑定小组组长）
-                    'src_name': nm})                   # T-250t：拉取行来源=本人姓名
+                    'src_name': nm,                     # T-250t：拉取行来源=本人姓名
+                    'src_label': (('%s-%s' % (_rgrp, nm)) if _rgrp else nm)})
     # T-267i261（用户 2026-12-09）：组员按勾选小组拉取 —— 只保留事项归属在该组的分片；
     #   勾选但当周无事项的小组 → empty_groups（前端提示「该组当周无汇报事项」）。
     _empty_groups = []
@@ -15137,6 +15158,7 @@ def _wk_submit_leader_split(week, username, ctx, req, request):
             _wk_replace_items(rid, rows)
             dbe('UPDATE weekly_reports SET extras=?, submitted_at=?, updated_at=? WHERE id=?',
                 (req.extras or '', _wk_now(), _wk_now(), rid))
+        _wk_stamp_src(rid, username, 'group_leader', nid)   # T-267i357：来源重置为本组「组名-姓名」
         if not _wk_auto_approve_self(week, rid, username, 'group_leader', nid):
             edge = _wk_reviewer_edge('group_leader', nid)
             if edge:
@@ -15198,6 +15220,7 @@ def _wk_submit_member_split(week, username, ctx, req, request):
             if int(r['node_id']) == nid and r['status'] in ('draft', 'rejected') and r['id'] != rid:
                 dbe('DELETE FROM weekly_report_items WHERE report_id=?', (r['id'],))
                 dbe('DELETE FROM weekly_reports WHERE id=?', (r['id'],))
+        _wk_stamp_src(rid, username, 'member', nid)   # T-267i357：来源重置为本组「组名-姓名」
         if not _wk_auto_approve_self(week, rid, username, 'member', nid):
             edge = _wk_reviewer_edge('member', nid)
             if edge:
@@ -15324,6 +15347,8 @@ def weekly_submit(req: WeeklySaveReq, username: str = Depends(require_auth), req
         _wk_replace_items(rid, eff)
         dbe('UPDATE weekly_reports SET extras=?, submitted_at=?, updated_at=? WHERE id=?',
             (req.extras or '', _wk_now(), _wk_now(), rid))
+    # T-267i357：进入下一节点 → 来源重置为上一用户（文书提交不改）
+    _wk_stamp_src(rid, username, ctx.get('role_key') or '', ctx.get('node_id') or 0)
     _self_ok = _wk_auto_approve_self(week, rid, username, ctx.get('role_key') or '', ctx.get('node_id') or 0)
     if ctx.get('reviewer') and not _self_ok:
         rv = ctx['reviewer']
@@ -15358,7 +15383,7 @@ def weekly_view(week: str = '', target: str = '', level: int = 0, node: int = 0,
         if (not edge or edge['account'] != username) and not (
                 rep['level'] == 1 and _wk_special_leader_covers(username, target)):
             raise HTTPException(403, '您不是该成员的周报审核人，无权查看')
-    items = [dict(r) for r in dbq('SELECT seq, category, board, item, progress, src_card, src_name, src_grp FROM weekly_report_items'
+    items = [dict(r) for r in dbq('SELECT seq, category, board, item, progress, src_card, src_name, src_grp, src_label FROM weekly_report_items'
                                   ' WHERE report_id=? ORDER BY seq', (rep['id'],))]
     flows = [dict(r) for r in dbq('SELECT reviewer, action, comment, created_at FROM weekly_report_flows'
                                   ' WHERE report_id=? ORDER BY id DESC LIMIT 10', (rep['id'],))]
@@ -15872,7 +15897,7 @@ def weekly_parts(week: str = '', level: int = 1, username: str = Depends(require
                     FROM weekly_reports WHERE week=? AND username=? AND level=? ORDER BY id""",
                  (week, username, level)):
         items = [dict(x) for x in dbq(
-            "SELECT seq, category, board, item, progress, src_card, src_name, src_grp"
+            "SELECT seq, category, board, item, progress, src_card, src_name, src_grp, src_label"
             " FROM weekly_report_items WHERE report_id=? ORDER BY seq", (r['id'],))]
         _wk_items_with_board(items)
         _wk_items_with_dest(items, username, r['node_id'])   # T-267i228：组员【去向】列

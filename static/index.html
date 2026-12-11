@@ -20529,6 +20529,9 @@ function wkSortRows(catArg){
 }
 /* T-267i84：行来源名（显示口径统一）——集成行=下级归属；合并行=存储来源；其余=链接事项负责人 */
 function _wkRowSrcNames(r){
+  /* T-267i357（用户 2026-12-11）：提交进入下一节点后，来源统一为「组名-姓名」——
+     有这个标记就以它为准展示（原 src_name/责任人反查不再覆盖）。 */
+  if(r&&r.src_label)return [String(r.src_label)];
   var nms=String(r.src_name||'').split(';').filter(Boolean);
   if(r._grp==='mg')return nms;
   if(_wkIsAsmRow(r))return nms;
