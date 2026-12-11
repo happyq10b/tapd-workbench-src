@@ -14456,11 +14456,7 @@ def _wk_children(username, ctx, week):
                WHERE m.account=? AND a.role_key='group_leader' AND IFNULL(n.deleted,0)=0
                ORDER BY CASE n.node_type WHEN 'group' THEN 0 WHEN 'special' THEN 1 ELSE 2 END, n.id''',
             (username,))]
-        # T-267i346（用户 2026-12-11「组长编辑要按分流后的部分，不要全量」）：
-        #   视角已锚定某个组（group_leader@node）→ **只取该组**；未锚定（无 node）才合并全部组。
-        if nid and nid in _lead:
-            _lead = [nid]
-        elif nid not in _lead:
+        if nid not in _lead:
             _lead.insert(0, nid)
         _added_members = set()
         for _lnid in _lead:
@@ -15104,11 +15100,7 @@ def _wk_submit_leader_split(week, username, ctx, req, request):
     eff = _wk_validate_content(req.content)
     lead = _wk_leader_nodes(username) or [ctx['node_id']]
     primary = ctx['node_id'] if ctx['node_id'] in lead else lead[0]
-    # T-267i348（用户 2026-12-11「你搞什么鬼」）：视角**已锚定某组**时只提交该组 ——
-    #   T-267i346 把编辑区按组收口后，编辑 A 组却把 B/C 组按「空周报」一起提交，
-    #   直接把 B/C 组原有内容覆盖成 0 行（用户数据被清）。
-    _scope = ctx['node_id'] if (ctx.get('node_id') or 0) in lead else 0
-    parts = {_scope: []} if _scope else {nid: [] for nid in lead}
+    parts = {nid: [] for nid in lead}      # T-267i287：他带的每个小组都要有一份（无事项=空周报）
     for r in eff:
         nid = _wk_row_target_node(r, username, primary)
         if nid not in lead:
@@ -15124,6 +15116,10 @@ def _wk_submit_leader_split(week, username, ctx, req, request):
     for nid in pending:
         rows = parts[nid]
         off = _wk_official_of_node(week, username, 2, nid) or _wk_editable_of_node(week, username, 2, nid)
+        # T-267i348-bis（用户 2026-12-11「你搞什么鬼」）：该组**已有报告**但本次没有它的内容 →
+        #   保持原样，不能被「空周报」覆盖（这是把统筹2 内容清空的直接原因）。
+        if off and not rows:
+            continue
         if off:
             _wk_replace_items(off['id'], rows)
             dbe('UPDATE weekly_reports SET extras=?, status=?, title=?, submitted_at=?, updated_at=?'
