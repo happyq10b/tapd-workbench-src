@@ -1778,7 +1778,6 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wkt-tbl .col-rs{position:absolute;top:0;right:-3px;width:9px;height:100%;cursor:col-resize;user-select:none;z-index:5}
 .wkt-tbl .col-rs::after{content:'';position:absolute;top:15%;right:3px;width:2px;height:70%;background:#c6d4ec;border-radius:2px}
 .wkt-tbl .col-rs:hover::after{background:#2563eb}
-.
 
 /* ---------- T-266 UI 改版：wx* 组件层（周报区统一视觉：色点徽章/Alert/幽灵按钮/菜单/对话框/步骤条） ---------- */
 .wx-badge{display:inline-flex;align-items:center;gap:6px;padding:1px 9px;border-radius:9px;font-size:11.5px;border:1px solid var(--border);background:#f4f6fa;color:var(--text3);white-space:nowrap}
@@ -1787,16 +1786,19 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wx-badge.ni{background:#fff;color:#b0b6bd;border:1px solid #e5e7eb;padding:1px 9px;font-weight:400}
 .wx-badge.ni i{display:none}   /* 无事项：空心幽灵胶囊（对勾选「区分未提交」） */
 /* T-267i341（用户 2026-12-11）：未提交/补提交 与无事项**同款胶囊尺寸**（原来未提交是裸文字，和下面的胶囊对不齐） */
-.wx-badge.b0{background:#eef0f4;color:#5a6572;border:0;padding:1px 9px;font-weight:400}
+.wx-badge.b0{background:#e6e9ef;color:#556070;border:1px solid transparent;padding:1px 9px;font-weight:400}   /* 透明边框=与其他胶囊等高 */
 .wx-badge.b0 i{background:#98a2b3}
-.wx-badge.late{background:#fff4e6;color:#d46b08;border:0;padding:1px 9px;font-weight:500}
+.wx-badge.late{background:#ffe8cc;color:#c2560a;border:1px solid transparent;padding:1px 9px;font-weight:500}
 .wx-badge.late i{background:#f08c00}
+/* T-267i344（用户 2026-12-11「所有胶囊都要一样宽」）：状态胶囊统一宽度、内容居中 ——
+   两个字（打回）/三个字（已审核）/四个字（无事项）视觉宽度一致，表格里整列对得齐 */
+.wx-badge.st{min-width:74px;justify-content:center}
 /* T-267i342（用户 2026-12-11「若无法对齐，那就所有状态都加上胶囊」）：
    各状态底色调深一档，让「胶囊」形态在白色行底上清晰可见（原来 #f6ffed 几乎与白底同色） */
-.wx-badge.b1{background:#fff1f0;color:#cf1322;border-color:#ffccc7}.wx-badge.b1 i{background:#f5222d}   /* 打回=红，与补提交的橘区分 */
-.wx-badge.b2{background:#e9f2ff;color:#0958d9;border-color:#bfdcff}.wx-badge.b2 i{background:#378add}
-.wx-badge.b3{background:#e9f7df;color:#2f7d0f;border-color:#bfe3a0}.wx-badge.b3 i{background:#4f9c28}
-.wx-badge.b4{background:#f4f0ff;color:#6b46c1;border-color:#ddd0ff}.wx-badge.b4 i{background:#7c5cd6}
+.wx-badge.b1{background:#ffe4e0;color:#c81e1e;border-color:#ffc2b8}.wx-badge.b1 i{background:#f04438}   /* 打回=红，与补提交的橘区分 */
+.wx-badge.b2{background:#dceaff;color:#0b4fc4;border-color:#aecdfa}.wx-badge.b2 i{background:#2f7ce0}
+.wx-badge.b3{background:#d7f0c2;color:#2b7310;border-color:#a9dc86}.wx-badge.b3 i{background:#3f8c1d}
+.wx-badge.b4{background:#eae3ff;color:#6440b8;border-color:#cdbdff}.wx-badge.b4 i{background:#7857d9}
 .wx-alert{display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:var(--radius-sm);font-size:12.5px;margin:6px 0;line-height:1.55}
 .wx-alert.warn{background:#fffbe6;border:1px solid #ffe58f;color:#8c5a00}
 .wx-alert.info{background:#f0f7ff;border:1px solid #bfdcff;color:#0958d9}
@@ -19764,7 +19766,7 @@ function wkLoadPage(){
 }
 function wkStBadge(st){
   var m=WK_ST[st]||WK_ST.draft;
-  return '<span class="wx-badge b'+m[1]+'"><i></i>'+m[0]+'</span>';
+  return '<span class="wx-badge st b'+m[1]+'"><i></i>'+m[0]+'</span>';
 }
 /* T-267i318（用户 2026-12-10）：当周无事项的成员，状态直接显示【无事项】，不再另起提示；
    一旦手工加了事项并按流程提交，走正常状态。 */
@@ -19782,12 +19784,12 @@ function wkErrPrompt(e,fallback){
 function wkStBadgeC(c){
   /* T-267i341：本级已提交后，下级才提交的 → 【补提交】（橘色），区别于正常已提交 */
   if(c && c.late){
-    return '<span class="wx-badge late"><i></i>补提交</span>';
+    return '<span class="wx-badge st late"><i></i>补提交</span>';
   }
   /* T-267i323：只要**没有事项**就显示【无事项】——与提交与否无关（空周报已提交也显示无事项）；
      占位行 status='none' 同样归到这里。 */
   if(c && c.no_items){
-    return '<span class="wx-badge ni"><i></i>无事项</span>';
+    return '<span class="wx-badge st ni"><i></i>无事项</span>';
   }
   var st=c?c.status:'';
   if(st==='none')st='';
