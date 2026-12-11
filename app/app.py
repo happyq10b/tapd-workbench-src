@@ -4015,6 +4015,13 @@ def cards(board_id: Optional[str] = None, status: Optional[str] = None,
         d['subtask_done'] = st.get(r['card_id'], {}).get('done', 0)
         d['subtask_total'] = st.get(r['card_id'], {}).get('total', 0)
         d['sub_count'] = sub_count.get(r['card_id'], 0)
+        # T-267i385（用户 2026-12-11）：详情页要显示【小组】——单卡查询时下发（跟随/固化由
+        #   `_wk_row_group_node` 统一处理：已完成走快照，未完成跟随最新绑定）
+        if card_id:
+            _gn = _wk_row_group_node(r['board_id'], r.get('column_id'), r['card_id'], username)
+            d['group_node_id'] = int(_gn or 0)
+            d['group_name'] = _wk_node_name(_gn) if _gn else ''
+            d['group_locked'] = bool(r.get('snap_json'))
         out.append(d)
     return {'total': total, 'page': page, 'size': size, 'cards': out,
             'columns': cols_meta, 'column_hits': col_hits, 'q': q,
@@ -15319,8 +15326,11 @@ def set_card_node(card_id: str, req: NodeBindReq, username: str = Depends(requir
 
 @app.get('/api/columns/{board_id}/{column_id}/node_info')
 def get_column_node(board_id: str, column_id: str, username: str = Depends(require_auth)):
-    r = dbq('SELECT node_id FROM board_columns WHERE board_id=? AND column_id=?', (board_id, column_id))
-    return {'node_id': int((r[0]['node_id'] or 0) if r else 0)}
+    r = dbq('SELECT node_id, snap_json FROM board_columns WHERE board_id=? AND column_id=?', (board_id, column_id))
+    _nid = _wk_row_group_node(board_id, column_id, '', username) if r else 0
+    return {'node_id': int((r[0]['node_id'] or 0) if r else 0),
+            'group_node_id': int(_nid or 0), 'group_name': _wk_node_name(_nid) if _nid else '',
+            'locked': bool(r[0]['snap_json']) if r else False}
 
 
 @app.post('/api/columns/{board_id}/{column_id}/node')

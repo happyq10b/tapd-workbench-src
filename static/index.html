@@ -1564,6 +1564,9 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 /* T-267i62：姓名紧贴勾选框（左对齐），与职位徽标之间留宽松间距 */
 .wk-child.wk-grid>.wk-name{justify-self:start;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .wk-child.wk-grid>.wk-badge{justify-self:start;margin-left:0}
+/* T-267i385：详情元信息【小组】后的「锁定」小标（已完成固化） */
+.wk-lock-tag{display:inline-block;margin-left:4px;padding:0 5px;border-radius:8px;font-size:10.5px;font-weight:500;
+  color:#ad6800;background:#fffbe6;border:1px solid #ffe58f;vertical-align:1px}
 .wk-week{padding:5px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);font-size:13px;background:#fff;color:var(--text)}
 /* T-267i329（用户 2026-12-11「关键是颜色呀」）：写周报页选中本周时，整只下拉用琥珀色醒目呈现 */
 /* T-267i330（用户 2026-12-11「你在搞笑吗」）：原生 select 无法只给某一项上色（整只都会染），
@@ -11975,7 +11978,7 @@ function renderColumnDetail(d){
                   :(_cd?`<b><span class="fcol-cd${cdOver(_due)?' fcol-cd-over':''}">${esc(_cd)}</span></b>`
                   :'<b>—</b>'));
   document.getElementById('cd_meta').innerHTML=
-    `看板：<b>${esc(_detail_board_name(d.bid,d.board_name))}</b>　归属年份：<b>${esc(d.year?d.year+'年':'—')}</b>　性质：<b>${esc(d.nature||'日常')}</b>　类别：<b>${esc(d.category||'年度重点工作')}</b><br>`
+    `<span id="cd_group_wrap"></span>看板：<b>${esc(_detail_board_name(d.bid,d.board_name))}</b>　归属年份：<b>${esc(d.year?d.year+'年':'—')}</b>　性质：<b>${esc(d.nature||'日常')}</b>　类别：<b>${esc(d.category||'年度重点工作')}</b><br>`
     // T-191j 界面统一：完成情况不再在元信息里重复呈现 —— 由头部完成情况按钮统一承载（与事项状态同范式）
     +`负责人：<b>${esc(ownerName||'—')}</b>　参与人：<span class="wxc" data-wxc-items="${esc(parts.join(WXC.SEP))}" onclick="toggleMetaNames(this)">${esc(parts.length?parts.join('、'):'—')}</span><br>`
     // #205r（2026-11-18 用户需求3）：末行统一为「创建人、创建时间、开始时间、截止时间、倒计时」；
@@ -11985,6 +11988,17 @@ function renderColumnDetail(d){
     //   现改为 begin_date，存量无值才回退创建日期（与板块目录「开始」列同口径）。
     +`创建人：<b>${esc(bcMemberName(d.creator)||d.creator||'—')}</b>　创建时间：<b>${esc((d.created||'').slice(0,10)||'—')}</b>　开始时间：<b>${esc((d.begin||'').slice(0,10)||(d.created||'').slice(0,10)||'—')}</b>　截止时间：<b>${esc(_due||'—')}</b>　倒计时：${_cdHtml}`;
   metaClampTitles('cd_meta');
+  /* T-267i385：板块所属小组（已完成走快照；未完成跟随最新绑定）—— 异步补到【看板】前面 */
+  (function(_bid,_col){
+    if(!_bid||!_col)return;
+    api('/api/columns/'+encodeURIComponent(_bid)+'/'+encodeURIComponent(_col)+'/node_info').then(function(r){
+      var el=document.getElementById('cd_group_wrap');
+      if(!el)return;
+      var nm=(r&&r.group_name)||'—';
+      el.innerHTML='小组：<b'+(r&&r.locked?' title="已完成，基本信息已锁定为历史数据"':'')+'>'+esc(nm)+'</b>'
+        +((r&&r.locked)?'<span class="wk-lock-tag" title="已完成，小组/负责人/参与人已固化">锁定</span>':'')+'　';
+    }).catch(function(){});
+  })(d.bid, d.colid||d.column_id);
   const dd=document.getElementById('cd_desc');
   if((d.desc||'').trim()){dd.style.display='';dd.textContent=d.desc}else{dd.style.display='none'}
   // 待办 + 评论 + 操作记录（T-0188/T-204b）：三者互不依赖 → 并行拉取；
@@ -13565,7 +13579,7 @@ async function openDetail(id){
     // 周数值占剩余空间：超宽 → 「…」折叠（不换到下一行）；点击展开 → 允许换行显示全部。
     // ⚠️ display:inline-flex（flex 块级化会让 <br> 多出一行空行——实测踩坑）
     `<span style="display:inline-flex;min-width:0;max-width:100%">`
-      +`<span style="white-space:nowrap;flex-shrink:0">看板：<b>${esc(c.board_name)}</b>　${scopeLabel}：<b>${scopeVal}</b>　周数：</span>`
+      +`<span style="white-space:nowrap;flex-shrink:0">小组：<b${c.group_locked?' title="已完成，基本信息已锁定为历史数据"':''}>${esc(c.group_name||'—')}</b>${c.group_locked?'<span class="wk-lock-tag" title="已完成，小组/负责人/参与人已固化">锁定</span>':''}　看板：<b>${esc(c.board_name)}</b>　${scopeLabel}：<b>${scopeVal}</b>　周数：</span>`
       +`<span class="wxc" style="flex:0 1 auto;min-width:0" data-wxc-items="${esc(String(c.week_no||'').split(';').filter(Boolean).join(WXC.SEP))}"${_wkSum?` data-wxc-summary="${esc(_wkSum)}"`:''} onclick="toggleMetaNames(this)">${esc(_wkSum||String(c.week_no||'').split(';').filter(Boolean).join('、')||'—')}</span>`
     +`</span><br>`+
     // T-216-c（用户口径）：参与人与周数同策略 —— 前缀（创建人/负责人）固定，
