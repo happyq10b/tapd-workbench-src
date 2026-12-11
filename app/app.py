@@ -15624,26 +15624,6 @@ def weekly_history(role: str = '', username: str = Depends(require_auth)):
             _seen_k.add(_k)
             _own2.append(_r)
         own = _own2
-    # T-267i354（用户 2026-12-11「统筹组的未提交在哪里」）：**我的提交**同样补齐全部分片 ——
-    #   组长带多个小组时，某组没提交也要有一行「未提交」，不能只剩已提交的那两个组。
-    if ctx and not super_view:
-        _my_nodes = [(int(r.get('node_id') or 0), r.get('node_name') or '')
-                     for r in (ctx.get('my_roles') or []) if r.get('role_key') == ctx['role_key']]
-        _my_nodes = [n for n in _my_nodes if n[0]] or [(int(ctx.get('node_id') or 0), '')]
-        # T-267i355：即便本人一条记录都没有，也要有「本周 + 未提交」这一行（各角色一致）
-        _weeks_own = sorted({r['week'] for r in own} | {_wk_default_week()}, key=week_sort_key)
-        _have_own = {(r['week'], int(r.get('node_id') or 0)) for r in own}
-        _ph2 = -1000
-        for _w in _weeks_own:
-            for _nid, _nnm in _my_nodes:
-                if (_w, _nid) in _have_own:
-                    continue
-                _have_own.add((_w, _nid))
-                own.append({'id': _ph2, 'week': _w, 'username': username, 'name': _wk_member_name(username),
-                            'level': ctx['level'], 'role_key': ctx['role_key'], 'node_id': _nid,
-                            'status': 'none', 'extras': '', 'title': '', 'submitted_at': '', 'updated_at': '',
-                            'is_collab': False, 'no_items': False, 'placeholder': True})
-                _ph2 -= 1
     # T-267i227：只保留「审核边=我×当前角色」的分片 —— 拆分后同一成员有多份，
     #   其他组的分片不归我审，不能出现在我的历史列表里（否则会显示可审核但实际 403）
     if ctx and not super_view:
@@ -15701,6 +15681,28 @@ def weekly_history(role: str = '', username: str = Depends(require_auth)):
                         'placeholder': True,
                     })
                     _ph -= 1
+        except Exception:
+            pass
+    # T-267i358（用户 2026-12-11「我的周报也要提前列清」）：**我的提交**同样按这些周补全分片 ——
+    #   与下级占位共用同一套周集合（own ∪ children ∪ 本周），否则「下级有记录、自己没记录」的周
+    #   会一条我的提交都不显示。
+    if ctx and not super_view:
+        try:
+            _my_nodes = [(int(r.get('node_id') or 0), r.get('node_name') or '')
+                         for r in (ctx.get('my_roles') or []) if r.get('role_key') == ctx['role_key']]
+            _my_nodes = [n for n in _my_nodes if n[0]] or [(int(ctx.get('node_id') or 0), '')]
+            _have_own = {(r['week'], int(r.get('node_id') or 0)) for r in own}
+            _ph2 = -1000
+            for _w in _weeks:
+                for _nid, _nnm in _my_nodes:
+                    if (_w, _nid) in _have_own:
+                        continue
+                    _have_own.add((_w, _nid))
+                    own.append({'id': _ph2, 'week': _w, 'username': username, 'name': _wk_member_name(username),
+                                'level': ctx['level'], 'role_key': ctx['role_key'], 'node_id': _nid,
+                                'status': 'none', 'extras': '', 'title': '', 'submitted_at': '', 'updated_at': '',
+                                'is_collab': False, 'no_items': False, 'placeholder': True})
+                    _ph2 -= 1
         except Exception:
             pass
     # T-267i323（用户 2026-12-10「这两行没按无事项显示」）：真实记录也标注「有没有事项」——
