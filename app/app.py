@@ -15104,7 +15104,11 @@ def _wk_submit_leader_split(week, username, ctx, req, request):
     eff = _wk_validate_content(req.content)
     lead = _wk_leader_nodes(username) or [ctx['node_id']]
     primary = ctx['node_id'] if ctx['node_id'] in lead else lead[0]
-    parts = {nid: [] for nid in lead}      # T-267i287：**他带的每个小组都要有一份**（无事项=空周报）
+    # T-267i348（用户 2026-12-11「你搞什么鬼」）：视角**已锚定某组**时只提交该组 ——
+    #   T-267i346 把编辑区按组收口后，编辑 A 组却把 B/C 组按「空周报」一起提交，
+    #   直接把 B/C 组原有内容覆盖成 0 行（用户数据被清）。
+    _scope = ctx['node_id'] if (ctx.get('node_id') or 0) in lead else 0
+    parts = {_scope: []} if _scope else {nid: [] for nid in lead}
     for r in eff:
         nid = _wk_row_target_node(r, username, primary)
         if nid not in lead:
