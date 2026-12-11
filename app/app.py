@@ -15052,13 +15052,23 @@ def weekly_link_cards(names: str = '', role: str = '', week: str = '', mine: int
     _grp_name_cache = {}
     # T-267i374：组长 → 本组看板集合（None 表示不适用该规则）
     _grp_boards = None
-    if ctx and ctx['role_key'] == 'group_leader' and ctx.get('node_id'):
-        _wgrow = dbq('SELECT wg_id FROM org_nodes WHERE id=?', (int(ctx['node_id']),))
-        _bstr = ''
-        if _wgrow and _wgrow[0]['wg_id']:
-            _brow = dbq('SELECT boards FROM workgroups WHERE id=?', (_wgrow[0]['wg_id'],))
-            _bstr = (_brow[0]['boards'] or '') if _brow else ''
-        _grp_boards = {x.strip() for x in _bstr.split(',') if x.strip()}
+    if ctx and ctx['role_key'] == 'group_leader':
+        # T-267i377（用户 2026-12-11「为何没有统筹2组的事项」）：组长可能带**多个小组**，
+        #   审批范围 = 其全部组长节点的看板并集（只取当前节点会漏掉别的小组）。
+        _grp_boards = set()
+        _nids_lead = [int(r.get('node_id') or 0) for r in (ctx.get('my_roles') or [])
+                      if r.get('role_key') == 'group_leader' and int(r.get('node_id') or 0)]
+        if not _nids_lead:
+            _nids_lead = [int(ctx.get('node_id') or 0)]
+        _wgids = set()
+        for _nid in _nids_lead:
+            _wgrow = dbq('SELECT wg_id FROM org_nodes WHERE id=?', (_nid,))
+            if _wgrow and _wgrow[0]['wg_id']:
+                _wgids.add(_wgrow[0]['wg_id'])
+        for _wg in _wgids:
+            _brow = dbq('SELECT boards FROM workgroups WHERE id=?', (_wg,))
+            if _brow and _brow[0]['boards']:
+                _grp_boards |= {x.strip() for x in _brow[0]['boards'].split(',') if x.strip()}
     # T-267i247：类别限制 —— 板块类别映射（board_columns.category；未登记按默认「年度重点工作」）
     _cat_want = (cat or '').strip()
     _cat_map = {}
@@ -15071,8 +15081,10 @@ def weekly_link_cards(names: str = '', role: str = '', week: str = '', mine: int
         if _cat_want and _category != _cat_want:
             continue                             # 类别不符 → 不进候选
         owners = {x.strip() for x in (r.get('owner') or '').replace('；', ';').replace(',', ';').split(';') if x.strip()}
-        if want and not (owners & want):
-            continue                             # 来源锁定（T-250v）
+        # T-267i377：**组长不做来源锁定** —— 组长的候选已经是「本组看板」范围，
+        #   再按行来源人锁会让本组其他成员的事项选不到（用户 2026-12-11「为何没有统筹2组的事项」）。
+        if want and _grp_boards is None and not (owners & want):
+            continue                             # 来源锁定（T-250v，组员/文书保留）
         _in_my_col = (r.get('board_id'), r.get('column_id')) in own_cols
         # T-267i374（用户 2026-12-11「组长的范围要符合自身需要审批的范围」）：
         #   **组长**的可选范围 = 本组看板下的事项（按看板绑定小组判定，与提交分流/审批同源），
