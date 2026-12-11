@@ -14297,6 +14297,15 @@ def _wk_official_of_node(week, username, level, node_id):
     return dict(rows[0]) if rows else None
 
 
+def _wk_editable_of_node(week, username, level, node_id):
+    """T-267i347（用户 2026-12-11「为什么会有两个重复的」）：该节点上的**草稿/打回**行 ——
+    拆分提交时优先复用它，别新建一份（原逻辑只找正式件，打回行找不到 → 每次重交都多一条）。"""
+    rows = dbq("SELECT * FROM weekly_reports WHERE week=? AND username=? AND level=? AND node_id=?"
+               " AND status IN ('draft','rejected') ORDER BY id DESC",
+               (week, username, level, int(node_id or 0)))
+    return dict(rows[0]) if rows else None
+
+
 def _wk_new_draft(week, username, ctx):
     """T-263：新建一份草稿行，显示名 = 周-草稿N（同人同周按存量草稿数递增）"""
     r = dbq("SELECT COUNT(*) AS n FROM weekly_reports WHERE week=? AND username=? AND status IN ('draft','rejected')",
@@ -15110,7 +15119,7 @@ def _wk_submit_leader_split(week, username, ctx, req, request):
     results = []
     for nid in pending:
         rows = parts[nid]
-        off = _wk_official_of_node(week, username, 2, nid)
+        off = _wk_official_of_node(week, username, 2, nid) or _wk_editable_of_node(week, username, 2, nid)
         if off:
             _wk_replace_items(off['id'], rows)
             dbe('UPDATE weekly_reports SET extras=?, status=?, title=?, submitted_at=?, updated_at=?'
@@ -15162,7 +15171,8 @@ def _wk_submit_member_split(week, username, ctx, req, request):
     parts = {n: rows for n, rows in parts.items() if n in _pending}
     results = []
     for nid, rows in parts.items():
-        off = _wk_official_of_node(week, username, 1, nid)   # T-267i248-bis：严格按节点，禁止跨组兜底
+        off = (_wk_official_of_node(week, username, 1, nid)
+               or _wk_editable_of_node(week, username, 1, nid))   # T-267i248-bis：严格按节点；T-267i347：优先复用打回行
         if off and off['status'] in ('submitted', 'reviewed', 'archived'):
             continue                      # 已提交分片不可覆盖（上面已对「全部分片已提交」拦截）
         resub = False
@@ -15568,6 +15578,21 @@ def weekly_history(role: str = '', username: str = Depends(require_auth)):
                                                      AND status IN ('submitted','reviewed','archived','rejected') ORDER BY id DESC''', accs)]
                 for _r in children:
                     _r['is_collab'] = bool((_kid_map.get(_r['username']) or {}).get('is_collab'))
+    # T-267i347（用户 2026-12-11「为什么会有两个重复的」）：同周/同层/同节点只留一条非草稿行
+    #   （历史上「打回后重交」曾多建一条 → 列表出现两条一模一样的「我的提交」）；
+    #   草稿仍允许多份（T-263 多草稿），不受影响。
+    if own:
+        _seen_k, _own2 = set(), []
+        for _r in own:                      # 查询已按 id DESC，新的在前
+            if _r.get('status') == 'draft':
+                _own2.append(_r)
+                continue
+            _k = (_r['week'], _r['level'], _r.get('node_id') or 0)
+            if _k in _seen_k:
+                continue
+            _seen_k.add(_k)
+            _own2.append(_r)
+        own = _own2
     # T-267i227：只保留「审核边=我×当前角色」的分片 —— 拆分后同一成员有多份，
     #   其他组的分片不归我审，不能出现在我的历史列表里（否则会显示可审核但实际 403）
     if ctx and not super_view:
@@ -15577,6 +15602,16 @@ def weekly_history(role: str = '', username: str = Depends(require_auth)):
             if _e and _e['account'] == username and _e['role_key'] == ctx['role_key']:
                 _keep.append(_r)
         children = _keep
+    # T-267i347：下级列表同样「同周/同人/同层/同节点只留最新一条」—— 历史重交产生的重复行不再重复展示
+    if children:
+        _seen_c, _ch2 = set(), []
+        for _r in children:
+            _k = (_r['week'], _r['username'], _r['level'], _r.get('node_id') or 0)
+            if _k in _seen_c:
+                continue
+            _seen_c.add(_k)
+            _ch2.append(_r)
+        children = _ch2
     # T-267i227：历史行补小组名（同周拆分后多份，需区分是哪个组的分片）
     # T-267i249-bis（用户 2026-12-09）：「当前节点」列要显示**该节点负责人姓名**（如 组长（贺凡成））——
     #   按本行 (role_key, node_id) 的审核边取下一节点负责人（链末无上级 → 空）。
