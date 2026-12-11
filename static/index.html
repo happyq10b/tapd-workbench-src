@@ -19624,7 +19624,10 @@ function wkYearChange(){
 function openWeekly(){
   // T-250l/z9：周报工作台装载（周数条随 wkFillHtml 渲染，选项在渲染后填充）
   if(!WK.week)WK.week=_wkWeekLabels(6)[0];
-  WK.role='';                                    // 进入工作台不预设角色——由首个响应按「最低层级岗位」改锚（T-267i9b）
+  /* T-267i349（用户 2026-12-11「切换前是部门文书，回来变成中心文书」）：
+     不再每次进入都清空角色 —— 记住上次选择的视角；只有**首次进入**（WK.role 为空）才由
+     首个响应按「最低层级岗位」改锚（T-267i9b 保留）。 */
+  if(!WK.role)WK.role='';
   wkEnsureCardIndex();                           // T-250u：预载卡片索引（链接显示事项名称）
   if(WK_VIEW==='his')openWeeklyHist();
   else if(!WK.pendingBackfill&&!WK.rows.length){
