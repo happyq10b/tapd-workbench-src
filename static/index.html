@@ -20830,6 +20830,22 @@ function _wkSyncSrcFromLinks(i,done){
   if(!_grpNm)_grpNm=(WK.info&&WK.info.ctx&&WK.info.ctx.node_name)||'';
   if(out.length===1&&_grpNm)r.src_label=_grpNm+'-'+out[0];
   else r.src_label='';
+  /* T-267i369（用户 2026-12-11）：手工行的【去向】也要有「组名-组长」—— 本地行没有后端快照，
+     按首个链接卡实时取一次（同一接口顺带返回 dest）。 */
+  if(ids.length&&!r.dest){
+    (function(_cid,_row){
+      api('/api/weekly/card_owners?ids='+encodeURIComponent(_cid)).then(function(res){
+        var _d=(res.dest||{})[_cid];
+        if(_d){
+          _row.dest=_d;
+          WK._cardIdx=WK._cardIdx||{};
+          WK._cardIdx[_cid]=WK._cardIdx[_cid]||{};
+          WK._cardIdx[_cid].dest=_d;
+          if(typeof wkRefreshRows==='function')wkRefreshRows();
+        }
+      }).catch(function(){});
+    })(ids[0],r);
+  }
   if(!miss.length){if(done)done();return}
   /* T-267i7：后端兜底查负责人 → 回填索引 → 重算来源并刷新（否则回填落空显示「—」） */
   api('/api/weekly/card_owners?ids='+encodeURIComponent(miss.join(';'))).then(function(res){

@@ -14805,7 +14805,9 @@ def weekly_pull(week: str = '', scope: str = '', role: str = '', groups: str = '
     _dest_fb = ''
     if _ctx:
         _e = _wk_reviewer_edge('member', int(_ctx.get('node_id') or 0))
-        _dest_fb = ((_e or {}).get('name') or '').strip()
+        _fnm0 = ((_e or {}).get('name') or '').strip()
+        _fgrp0 = _wk_node_name(int((_ctx or {}).get('node_id') or 0))
+        _dest_fb = ('%s-%s' % (_fgrp0, _fnm0)) if (_fgrp0 and _fnm0) else _fnm0
     for r in rows:
         if r['card_id'] in seen:
             continue
@@ -15044,7 +15046,9 @@ def weekly_link_cards(names: str = '', role: str = '', week: str = '', mine: int
     _dest_fb = ''
     if ctx:
         _e = _wk_reviewer_edge('member', int(ctx.get('node_id') or 0))
-        _dest_fb = ((_e or {}).get('name') or '').strip()
+        _fnm0 = ((_e or {}).get('name') or '').strip()
+        _fgrp0 = _wk_node_name(int((ctx or {}).get('node_id') or 0))
+        _dest_fb = ('%s-%s' % (_fgrp0, _fnm0)) if (_fgrp0 and _fnm0) else _fnm0
     # T-267i247：类别限制 —— 板块类别映射（board_columns.category；未登记按默认「年度重点工作」）
     _cat_want = (cat or '').strip()
     _cat_map = {}
@@ -15080,16 +15084,30 @@ def weekly_card_owners(ids: str = '', username: str = Depends(require_auth)):
     前端 _cardIdx 由 /api/cards 预载（分页可能漏卡）与行数据合并（无 owner）构建，
     两处都可能出现「链接已在、owner 缺失」→ 回填落空显示「—」。此处按 card_id 精确
     直查补齐（owner 为空或不存在的卡不返回，前端保持空来源）。"""
-    out, grps = {}, {}
+    out, grps, dests = {}, {}, {}
+    _bids = set()
+    _rows = {}
     for cid in {x.strip() for x in (ids or '').replace('；', ';').split(';') if x.strip()}:
         r = dbq('SELECT card_id, owner, board_id FROM cards WHERE card_id=? AND deleted=0', (cid,))
-        if r and r[0]['owner']:
+        if not r:
+            continue
+        _rows[cid] = r[0]
+        if r[0]['board_id']:
+            _bids.add(r[0]['board_id'])
+        if r[0]['owner']:
             out[cid] = r[0]['owner']
             # T-267i368：顺带返回该卡所属小组名（来源显示「组名-姓名」用）
             _nid = _wk_board_group_node(r[0]['board_id'], r[0]['owner'].split(';')[0].strip()) if r[0]['board_id'] else 0
             if _nid:
                 grps[cid] = _wk_node_name(_nid)
-    return {'owners': out, 'groups': grps}
+    # T-267i369：顺带返回该卡的去向「组名-组长」（组员【去向】列手工行也要有）
+    if _bids:
+        _dmap = _wk_dest_by_board(_bids, username)
+        for cid, rr in _rows.items():
+            _d = _dmap.get(rr['board_id'] or '', '')
+            if _d:
+                dests[cid] = _d
+    return {'owners': out, 'groups': grps, 'dest': dests}
 
 
 def _wk_member_parts_state(week, username, level=1):
@@ -15930,8 +15948,12 @@ def _wk_dest_by_board(board_ids, username):
     """看板 → 去向（该看板绑定小组的组长姓名），按看板去重计算（T-267i228）。"""
     out = {}
     for bid in {b for b in (board_ids or []) if b}:
-        e = _wk_reviewer_edge('member', int(_wk_board_group_node(bid, username) or 0))
-        out[bid] = ((e or {}).get('name') or '').strip()
+        _nid = int(_wk_board_group_node(bid, username) or 0)
+        e = _wk_reviewer_edge('member', _nid)
+        _nm = ((e or {}).get('name') or '').strip()
+        _grp = _wk_node_name(_nid) if _nid else ''
+        # T-267i369（用户 2026-12-11）：去向与来源同款 —— 「组名-组长姓名」
+        out[bid] = ('%s-%s' % (_grp, _nm)) if (_grp and _nm) else _nm
     return out
 
 
@@ -15959,7 +15981,9 @@ def _wk_items_with_dest(items, username, fallback_node=0):
     fb = ''
     if fallback_node:
         e = _wk_reviewer_edge('member', int(fallback_node))
-        fb = ((e or {}).get('name') or '').strip()
+        _fnm = ((e or {}).get('name') or '').strip()
+        _fgrp = _wk_node_name(int(fallback_node))
+        fb = ('%s-%s' % (_fgrp, _fnm)) if (_fgrp and _fnm) else _fnm
     for it in items:
         first = next((c.strip() for c in
                       str(it.get('src_card') or '').replace('；', ';').split(';') if c.strip()), '')
