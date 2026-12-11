@@ -20451,13 +20451,7 @@ function wkMergeRows(catArg){
     /* T-267i96：③ 合并前先剥离各行原有序号（避免「1. 1. xxx」叠加），
        再按勾选顺序统一编号【1. 】【2. 】…；序号是普通文本（可编辑）。
        合并体（已合并过的行）内部的多行**各自**占一个连续序号。 */
-    progress:(function(){
-      var n=0,buf=[];
-      sel.forEach(function(r){
-        _wkTextLines(_wkPlainBody(r)).forEach(function(ln){ n++; buf.push(n+'. '+ln); });
-      });
-      return buf.join('\n');
-    })(),
+    progress:_wkMergeProgress(sel),   // T-267i339：合并编号按**事项**计，保留公文层级缩进
     src_card:cards.join(';'),
     src_name:names.join(';'),
     /* T-267i225：合并行的看板 = 各行看板去重后**换行**拼接（与【看板】列渲染一致） */
@@ -20728,6 +20722,31 @@ function wkEnsureCardIndex(refresh){
 }
 function wkCardName(id){var c=WK._cardIdx&&WK._cardIdx[id];return c?(c.card_name||''):'';}
 /* T-250u：从行数据合并 链接id→事项名（下级专属板块的卡对上级 /api/cards 不可见，用快照 item 名兜底） */
+/* T-267i339（用户 2026-12-11「提交到下个环节合并时会追加序号，这个基础上也要保持公文格式」）：
+   合并编号按**事项**计（一条一个序号），不再按物理行逐行编号 ——
+   · 拉取块（item 多行）：首行加「n. 」，其余行原样保留（含全角缩进与（1）（2）层级）；
+   · 普通行（item 单行）：`n. 标题` + 换行 + `　　进展`（公文：正文另起、缩进 2 字符）；
+   · 已合并体（item 为空、正文即行）：沿用逐行编号语义。 */
+function _wkMergeProgress(rows){
+  var n=0,buf=[];
+  (rows||[]).forEach(function(r){
+    var it=String((r&&r.item)||'');
+    if(!it){
+      _wkTextLines(_wkPlainBody(r)).forEach(function(ln){n++;buf.push(n+'. '+ln);});
+      return;
+    }
+    var lines=String(_wkStripSeq(it)).split('\n');
+    n++;
+    buf.push(n+'. '+String(lines[0]||'').trim());
+    for(var i=1;i<lines.length;i++){
+      var ln=String(lines[i]||'').replace(/\s+$/,'');
+      if(ln.trim()!=='')buf.push(ln);          // 保留缩进层级
+    }
+    var pg=String((r&&r.progress)||'').trim();
+    if(pg&&lines.length===1)buf.push('　　'+pg);   // 单行事项：进展另起缩进行
+  });
+  return buf.join('\n');
+}
 function _wkMergeCardNames(rows){
   WK._cardIdx=WK._cardIdx||{};
   (rows||[]).forEach(function(x){
