@@ -20877,11 +20877,12 @@ function wkPickLink(i){
   var groups={},order=[],folded={},foldC={};
   var wrap=null,tree=null,mineCb=null;
 
+  var boardGrp={};   /* T-267i375：看板 → 小组名（顶级标题后展示） */
   function buildTree(cards){
-    groups={};order=[];
+    groups={};order=[];boardGrp={};
     cards.forEach(function(c){
       var b=c.board_name||'未分组', col=c.column_name||'未分组';
-      if(!groups[b]){groups[b]={};order.push(b);}
+      if(!groups[b]){groups[b]={};order.push(b);boardGrp[b]=c.group_name||'';}
       if(!groups[b][col])groups[b][col]=[];
       groups[b][col].push(c);
     });
@@ -20916,7 +20917,7 @@ function wkPickLink(i){
       cur.forEach(function(id){
         if(known[id])return;
         var ix=(WK._cardIdx||{})[id]||{};
-        cards.push({card_id:id,card_name:ix.card_name||'',board_name:(ix.board_name||'其他')+' / 不在当前候选范围',owner:ix.owner||''});
+        cards.push({card_id:id,card_name:ix.card_name||'',board_name:'不在当前候选范围',owner:ix.owner||''});   /* T-267i375：标题不再拼看板名（顶级标题已显示小组） */
       });
       buildTree(cards);
       if(done)done();
@@ -20949,14 +20950,14 @@ function wkPickLink(i){
         var total=cols.reduce(function(s,c){return s+groups[b][c].length;},0);
         return '<div style="margin-bottom:6px">'
           +'<div class="wk-tree-hd" data-b="'+wkEsc(b)+'" style="display:flex;align-items:center;gap:6px;padding:4px 8px;background:var(--bg2,#f5f7fa);border:1px solid var(--border);border-radius:6px;cursor:pointer;font-size:12.5px;font-weight:600">'
-          +'<span class="wk-foldico">'+(isFold?'▸':'▾')+'</span>'+wkEsc(b)+'（'+total+'）'
+          +'<span class="wk-foldico">'+(isFold?'▸':'▾')+'</span>'+wkEsc(b)+(boardGrp[b]?'（'+wkEsc(boardGrp[b])+'）':'')   /* T-267i375：顶级标题后显示小组，不再显示计数 */
           +'<span style="flex:1"></span>'
           +'<span class="wk-tree-all" style="font-size:11px;color:#2563eb;font-weight:400">全选</span></div>'
           +(isFold?'':cols.map(function(col){
               var ck=b+'\u0001'+col, cf=!!foldC[ck], arr=groups[b][col];
               return '<div style="padding:3px 0 0 14px">'
                 +'<div class="wk-tree-hd" data-b="'+wkEsc(b)+'" data-c="'+wkEsc(col)+'" style="display:flex;align-items:center;gap:6px;padding:3px 8px;background:var(--bg2,#f5f7fa);border:1px solid var(--border);border-radius:6px;cursor:pointer;font-size:12px;font-weight:500">'
-                +'<span class="wk-foldico">'+(cf?'▸':'▾')+'</span>'+wkEsc(col)+'（'+arr.length+'）'
+                +'<span class="wk-foldico">'+(cf?'▸':'▾')+'</span>'+wkEsc(col)
                 +'<span style="flex:1"></span>'
                 +'<span class="wk-tree-all" style="font-size:11px;color:#2563eb;font-weight:400">全选</span></div>'
                 +(cf?'':'<div style="padding:2px 0 0 14px;display:flex;flex-direction:column;gap:4px">'

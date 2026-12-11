@@ -15049,6 +15049,7 @@ def weekly_link_cards(names: str = '', role: str = '', week: str = '', mine: int
         _fnm0 = ((_e or {}).get('name') or '').strip()
         _fgrp0 = _wk_node_name(int((ctx or {}).get('node_id') or 0))
         _dest_fb = ('%s-%s' % (_fgrp0, _fnm0)) if (_fgrp0 and _fnm0) else _fnm0
+    _grp_name_cache = {}
     # T-267i374：组长 → 本组看板集合（None 表示不适用该规则）
     _grp_boards = None
     if ctx and ctx['role_key'] == 'group_leader' and ctx.get('node_id'):
@@ -15085,7 +15086,11 @@ def weekly_link_cards(names: str = '', role: str = '', week: str = '', mine: int
                 continue                         # T-267i177：只看「我负责的板块」下的事项
         elif _grp_boards is None and not (owners & people) and not _in_my_col:
             continue                             # T-267i10：负责人超出角色作用域（含负责人为空）→ 不可选
+        # T-267i375（用户 2026-12-11）：候选带「看板所属小组」—— 弹窗在顶级标题后显示（小组），不再显示计数
+        if (r.get('board_id') or '') not in _grp_name_cache:
+            _grp_name_cache[r.get('board_id') or ''] = _wk_node_name(_wk_board_group_node(r.get('board_id') or '', username))
         out.append({'card_id': r['card_id'], 'card_name': r['card_name'],
+                    'group_name': _grp_name_cache.get(r.get('board_id') or '', ''),
                     'board_name': r.get('board_name') or '', 'column_name': r.get('column_name') or '',
                     'category': _category,            # T-267i247：板块类别（前端展示/校验用）
                     'dest': _dest_map.get(r.get('board_id') or '', '') or _dest_fb,   # T-267i228：去向（绑定小组组长）
