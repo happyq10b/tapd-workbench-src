@@ -19747,6 +19747,19 @@ function wkLoadPage(){
       +'<span class="wk-week-dd"><select id="wkWeek" class="wk-week" onchange="wkReload()" title="周数筛选"></select>'
       +'<button type="button" class="wk-week wk-week-btn" id="wkWeekBtn" onclick="wkWeekToggle(event)" title="切换周数">—<span class="wk-foldico">▾</span></button>'
       +'<div class="wk-week-panel" id="wkWeekPanel" style="display:none"><div id="wkWeekList"></div></div></span>';
+    /* T-267i346（用户 2026-12-11「组长编辑要按分流后的部分」）：同一岗位带多个组时，
+       顶栏给一个**小组切换**——每个组一份独立周报（编辑/保存/提交各管各的）。 */
+    if(ts&&info.ctx){
+      var _nopts=(info.ctx.my_roles||[]).filter(function(r){return r.role_key===info.ctx.role_key;});
+      if(_nopts.length>1){
+        var _nh='<select id="wkNodeSel" class="wk-week" onchange="wkSetRole(this.value)" title="切换小组（分流后各组独立填报）">';
+        _nopts.forEach(function(r){
+          _nh+='<option value="'+wkEsc(r.pick)+'"'+(r.pick===(info.ctx.pick||'')?' selected':'')+'>'+wkEsc(r.node_name||'')+'</option>';
+        });
+        _nh+='</select>';
+        ts.insertAdjacentHTML('afterbegin',_nh+'<span style="width:1px;height:18px;background:var(--border);margin:0 2px"></span>');
+      }
+    }
     /* T-267i211（用户 2026-12-08）：顶栏「视角」下拉与流程条的角色切换重复 → 已移除；
        组长带多个组时在集成列表里**直接合并展示两组成员**（行上带小组名称）。 */
     var tf=document.getElementById('wkTopFlow');

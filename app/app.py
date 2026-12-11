@@ -14447,7 +14447,11 @@ def _wk_children(username, ctx, week):
                WHERE m.account=? AND a.role_key='group_leader' AND IFNULL(n.deleted,0)=0
                ORDER BY CASE n.node_type WHEN 'group' THEN 0 WHEN 'special' THEN 1 ELSE 2 END, n.id''',
             (username,))]
-        if nid not in _lead:
+        # T-267i346（用户 2026-12-11「组长编辑要按分流后的部分，不要全量」）：
+        #   视角已锚定某个组（group_leader@node）→ **只取该组**；未锚定（无 node）才合并全部组。
+        if nid and nid in _lead:
+            _lead = [nid]
+        elif nid not in _lead:
             _lead.insert(0, nid)
         _added_members = set()
         for _lnid in _lead:
