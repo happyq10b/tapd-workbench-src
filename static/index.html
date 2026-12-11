@@ -21971,7 +21971,8 @@ function _wkEditName(eb){
   if(st==='reviewed')return base+'（已审核）';
   if(st==='archived')return base+'（已归档）';
   if(!t)return base+'（新）';
-  if(st==='rejected')return base+'（打回）';
+  /* T-267i367（用户 2026-12-11）：打回标识带小组 —— 「第44周（内控组打回）」 */
+  if(st==='rejected')return base+'（'+(String(eb.node_name||eb.nodeName||'').trim()?String(eb.node_name||eb.nodeName).trim():'')+'打回）';
   return base;
 }
 /* T-267i179：编辑区是否只读（已提交/已审核/已归档 → 只读，避免「看着能改、一保存就报错」）。
@@ -22002,7 +22003,8 @@ function wkExitEdit(){
 function wkEditBadgeRefresh(){
   var slot=document.getElementById('wkEditBadgeSlot');if(!slot)return;
   var eb=WK.pendingBackfill||null;
-  if(!eb&&WK.rows.length)eb={week:WK.week,rid:WK.editRid||0,title:WK.editTitle||'',status:WK.editStatus||''};
+  if(!eb&&WK.rows.length)eb={week:WK.week,rid:WK.editRid||0,title:WK.editTitle||'',status:WK.editStatus||'',
+    node_name:(WK.info&&WK.info.ctx&&WK.info.ctx.node_name)||''};   /* T-267i367：打回标识带小组 */
   slot.innerHTML=eb?('<span class="wk-badge wk-edit-badge" title="当前编辑文本">'+wkEsc(_wkEditName(eb))+'</span>'   /* T-267i35：去掉「编辑中：」前缀，完整展示不截断 */
     +'<button class="wx-ghost wk-exit-edit" onclick="wkExitEdit()" title="退出当前文本的编辑（未保存内容自动临时保存，重新进入时可恢复）" style="margin-left:14px">退出编辑</button>'):'';   /* T-267i88：删除末尾竖杠 + 放宽徽标与按钮间距 */
 }
@@ -22494,12 +22496,12 @@ function wkEditDraft(rid){
   _wkEditDraftGo(rid);
 }
 function _wkEditDraftGo(rid){
-  api('/api/weekly/items?report_id='+rid).then(function(r){
+  api('/api/weekly/items?report_id='+rid+'&scope=1')   /* T-267i367：只回填本小组的行 */.then(function(r){
     var rep=r.report||{};
     var open=function(rows){
       /* T-267i22：回填时记录来源行状态——编辑中名称区分 打回/草稿 */
       WK.editStatus=rep.status||'';
-      WK.pendingBackfill={week:rep.week||WK.week,rid:rid,title:rep.title||'',status:WK.editStatus,extras:rep.extras||'',rows:rows};
+      WK.pendingBackfill={week:rep.week||WK.week,rid:rid,title:rep.title||'',status:WK.editStatus,extras:rep.extras||'',rows:rows,node_name:rep.node_name||''};
       if(rep.week&&rep.week!==WK.week)WK.week=rep.week;      // 同步到草稿所属周
       if(WK_VIEW!=='int'){WK.rows=[];wkShow('int');}
       else wkLoadPage();

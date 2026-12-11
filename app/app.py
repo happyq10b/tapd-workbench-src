@@ -15987,7 +15987,7 @@ def weekly_parts(week: str = '', level: int = 1, username: str = Depends(require
 
 
 @app.get('/api/weekly/items')
-def weekly_items(report_id: int = 0, username: str = Depends(require_auth)):
+def weekly_items(report_id: int = 0, scope: int = 0, username: str = Depends(require_auth)):
     """T-263：按行 id 取本人周报内容（历史页回填草稿/查看指定行用；他人行仅管理员可读）"""
     row = _wk_report_row(report_id)
     if not row:
@@ -15998,11 +15998,19 @@ def weekly_items(report_id: int = 0, username: str = Depends(require_auth)):
                                      FROM weekly_report_items WHERE report_id=? ORDER BY seq''', (report_id,))]
     _wk_items_with_board(items)     # T-267i223：组员编辑表格【看板】列
     _wk_backfill_src_label(items, row['username'])   # T-267i366：老数据补「组名-姓名」
+    # T-267i367（用户 2026-12-11「打回进入编辑却是全量」）：编辑回填按**本记录所属小组**收口 ——
+    #   历史遗留的跨组行（早前编辑把别组行一起存进同一份）不再跟着回到编辑区。
+    if scope and int(row.get('node_id') or 0):
+        _nid0 = int(row['node_id'])
+        items = [it for it in items
+                 if _wk_row_target_node(it, row['username'], _nid0) == _nid0]
     if (row['level'] or 0) == 1:
         _wk_items_with_dest(items, username, row['node_id'])   # T-267i228：组员【去向】列
     flows = [dict(r) for r in dbq('''SELECT reviewer, action, comment, created_at FROM weekly_report_flows
                                      WHERE report_id=? ORDER BY id DESC LIMIT 10''', (report_id,))]
-    return {'report': dict(row), 'items': items, 'flows': flows}
+    _rep_out = dict(row)
+    _rep_out['node_name'] = _wk_node_name(int(row.get('node_id') or 0))   # T-267i367：编辑头显示「（小组打回）」
+    return {'report': _rep_out, 'items': items, 'flows': flows}
 
 
 @app.post('/api/weekly/draft/delete')
