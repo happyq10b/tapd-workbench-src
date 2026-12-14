@@ -20755,7 +20755,7 @@ function wkRowsHtml(){
                     :'<textarea onchange="wkSetField('+e.i+',\'board\',this.value)" oninput="_wkTaFit(this)">'+wkEsc(r.board)+'</textarea>')+'</td>'
         /* T-267i87：【完成情况】列 = 事项标题 + 句号 + 进展文本；编辑该列 → 整段写入 progress */
         +'<td class="wk-pg-td">'+(_lk?'<span class="wk-ro-cell">'+wkEsc(_wkDoneText(r))+'</span>'
-                    :'<textarea onchange="wkSetDone('+e.i+',this.value)" oninput="_wkTaFit(this);wkUpdCnt(this)">'+wkEsc(_wkDoneText(r))+'</textarea>')
+                    :'<textarea onchange="wkSetDone('+e.i+',this.value)" oninput="_wkTaFit(this);wkUpdCnt(this)" onkeydown="_wkSeqKey(event)">'+wkEsc(_wkDoneText(r))+'</textarea>')
         +'<span class="wk-pgcnt">'+_wkCntTxt(_wkDoneText(r))+'</span></td>'
         +'<td>'+linkCell+'</td>'
         +'<td>'+srcCell+'</td>'
@@ -21237,6 +21237,46 @@ function wkSetDone(i,v){
   r.progress=val;
   r.item='';
   if(typeof wkEditBadgeRefresh==='function')wkEditBadgeRefresh();
+}
+/* ---------- T-267i414：【完成情况】的「强序号」（对齐 Word 自动编号，纯文本实现） ---------- */
+/* 用户 2026-12-14 17:00「能否把 1. 做成 word 里的强序号，回车默认就排序出来，可删除输入正文补充」：
+   · 回车：当前行「N. 有内容」→ 自动续一行「N+1. 」（缩进跟随上一行）；
+   · 回车：当前行只剩序号（空条目）→ **删掉序号并结束列表**（该行变空行 = 事项分隔，正文从下一段写）；
+   · 退格：光标正好在序号后 → **只删序号、保留正文**（删掉序号即视为正文/续行）；
+   · Shift+回车 / 有选区 / 输入法组合中 → 全部走默认，不干预。
+   序号仍是普通文本：与合并编号同口径（行首序号 = 一个事项块，见 _wkSplitBlocks）。 */
+function _wkSeqApply(ta,v,caret){
+  ta.value=v;
+  try{ta.setSelectionRange(caret,caret)}catch(_e){}
+  ta.dispatchEvent(new Event('input',{bubbles:true}));   // 触发 oninput：自动增高 + 字数徽标
+}
+function _wkSeqKey(ev){
+  var ta=ev.target;
+  if(!ta||ta.tagName!=='TEXTAREA')return;
+  if(ev.isComposing||ev.keyCode===229)return;             // 输入法候选未上屏 → 不拦
+  var v=ta.value,s=ta.selectionStart,e=ta.selectionEnd;
+  if(s!==e)return;                                        // 有选区 → 默认
+  var head=v.slice(0,s),tail=v.slice(s);
+  var ls=head.lastIndexOf('\n')+1;                        // 当前行起点
+  var line=head.slice(ls);
+  var m=/^([ \t\u3000]*)(\d+)([.、．])[ \t]*/.exec(line);   // 行首序号
+  if(ev.key==='Enter'&&!ev.shiftKey&&!ev.ctrlKey&&!ev.altKey&&!ev.metaKey){
+    if(!m)return;
+    ev.preventDefault();
+    var rest=line.slice(m[0].length);
+    if(rest.trim()===''){                                 // 空条目 → 结束列表（留空行=事项分隔）
+      _wkSeqApply(ta,v.slice(0,ls)+tail,ls);
+      return;
+    }
+    var nxt=(parseInt(m[2],10)+1)+m[3]+' ';
+    _wkSeqApply(ta,v.slice(0,ls)+line+'\n'+m[1]+nxt+tail,
+                ls+line.length+1+m[1].length+nxt.length);
+    return;
+  }
+  if(ev.key==='Backspace'&&!ev.shiftKey&&m&&s===ls+m[0].length){
+    ev.preventDefault();                                  // 光标贴在序号后 → 只删序号
+    _wkSeqApply(ta,v.slice(0,ls)+line.slice(m[0].length)+tail,ls);
+  }
 }
 /* ---------- T-267i89：工作台字数提示（n/N，右下角）+ 保存前校验 ---------- */
 /* 给输入框挂上右下角计数徽标（textarea 需 relative 定位） */
