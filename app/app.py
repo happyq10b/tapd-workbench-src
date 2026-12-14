@@ -15135,11 +15135,21 @@ def _wk_replace_items(rid, content):
                         .replace('；', ';').split(';') if x.strip()), '')
         # T-267i409：**合并行**（_grp='mg'）允许带合并后的完整链 —— 否则会被首张卡的旧链覆盖
         #   （链式来源叠加多行时只剩一个节点，来源列又变短）。
+        _cli = _wk_chain_load(it.get('src_chain'))
         if _cid_it and _cid_it in _frozen and (it.get('_grp') or '') != 'mg':
-            _chain = _frozen[_cid_it]        # 锁死：忽略客户端回传的链
+            _old = _frozen[_cid_it]
+            # T-267i412（用户 2026-12-14「手动追加事项链接后来源没按链式展示」）：
+            #   链**只增不减** —— 客户端链若以已存链为前缀（仅追加新节点，如手动追加链接后
+            #   来源人入链），接受客户端链；否则仍锁死沿用已存链（不覆盖、不改写历史）。
+            if (_cli and len(_cli) > len(_old)
+                    and all((_cli[_k].get('name') or '') == (_old[_k].get('name') or '')
+                            for _k in range(len(_old)))):
+                _chain = _cli
+            else:
+                _chain = _old
         else:
             # T-267i402：来源链随行持久化（客户端回传的链原样保留；缺失则按 src_name 起链）
-            _chain = _wk_chain_load(it.get('src_chain'))
+            _chain = _cli
             if not _chain:
                 _chain = _wk_chain_from_names(
                     [x for x in str(it.get('src_name') or '').replace('；', ';').split(';') if x.strip()])
