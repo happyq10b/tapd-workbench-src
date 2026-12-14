@@ -21124,13 +21124,25 @@ function wkMergeRows(catArg){
   /* T-267i426（用户 2026-12-14 18:50「这两个分明在不同板块！怎么混在一起了」）：
      **不同板块的行不许合并** —— 合并体的语义是「同一个板块下的多条事项」。
      原来把各行的板块名用换行拼进一格，跨板块合并后看起来就像两件事混在同一个板块里。 */
-  var _bset=[];
+  var _bset=[],_bkeys=[],_bmiss=0,_bdsp=[];
   sel.forEach(function(r){
-    _wkBoardSet(r).forEach(function(b){if(_bset.indexOf(b)<0)_bset.push(b);});
+    var kb=_wkBoardKeysOf(r);
+    _bmiss+=kb.missing||0;
+    kb.keys.forEach(function(k){if(_bkeys.indexOf(k)<0)_bkeys.push(k);});
+    kb.names.forEach(function(b){if(_bdsp.indexOf(b)<0)_bdsp.push(b);});      // 提示用（含看板名便于区分同名板块）
+    _wkBoardSet(r).forEach(function(b){if(_bset.indexOf(b)<0)_bset.push(b);}); // 合并体存的纯板块名
   });
-  if(_bset.length>1){
+  /* T-267i427（用户 2026-12-14 18:59「唯一链条是各环节的 id」）：
+     板块身份只认 id（board_id + column_id）；解析不到就**拒绝合并**并说明，不再按板块名猜。 */
+  if(_bmiss){
+    wxAlert('无法合并：板块 id 缺失',
+      '有 '+_bmiss+' 条事项的「看板/板块 id」解析不到（卡片可能已删除、或不在当前可见范围）。\u8bf7\u91cd\u65b0\u62c9\u53d6\u8be5\u884c\u540e\u518d\u5408\u5e76\u3002',
+      {warn:true});
+    return;
+  }
+  if(_bkeys.length>1){
     wxAlert('无法合并：板块不同',
-      '所选事项分属 '+_bset.length+' 个板块：'+_bset.join('、')
+      '所选事项分属 '+_bkeys.length+' 个板块：'+_bdsp.join('、')
         +'\u3002\u5408\u5e76\u53ea\u80fd\u5728\u540c\u4e00\u677f\u5757\u5185\u8fdb\u884c\uff08\u540c\u4e00\u677f\u5757\u7684\u591a\u6761\u4e8b\u9879\u624d\u80fd\u5408\u6210\u4e00\u6761\uff09\u3002',
       {warn:true});
     return;
@@ -21323,7 +21335,35 @@ function _wkItemsOfRow(r){
   _one(ids,tx.join('\u3001'));
   return out;
 }
-/* T-267i426：一行的【板块】集合（board 可能是多行文本 → 拆开去重；用于合并前的同板块校验） */
+/* T-267i426/427：一行的【板块】身份 —— **按 id 判定**（board_id + column_id），名字只用于提示。
+   板块名可能重名（不同看板下同名板块）、也可能被改名（历史行存旧名），只比名字会误判。 */
+function _wkBoardKeysOf(r){
+  var keys=[],names=[],missing=0;
+  var its=_wkItemsOfRow(r);
+  if(!its.length)its=[{links:[],src:''}];
+  var _names=String((r&&r.board)||'').split('\n').map(function(x){return x.trim();}).filter(Boolean);
+  its.forEach(function(it){
+    var k='',info=null;
+    (it.links||[]).forEach(function(id){
+      var c=(WK._cardIdx||{})[id];
+      if(!k&&c&&c.board_id&&c.column_id){k=c.board_id+'|'+c.column_id;info=c;}
+    });
+    if(!k){
+      if(it.links&&it.links.length){missing++;return;}       // 有链接却解析不到板块 id → 记为缺失
+    }else if(keys.indexOf(k)<0){keys.push(k);}
+    var nm=_names.length?_names[0]:'';
+    var disp=nm+(info&&info.board_name?('（'+info.board_name+'）'):'');
+    if(disp&&names.indexOf(disp)<0)names.push(disp);
+  });
+  if(!keys.length&&!missing&&_names.length){                 // 纯手工行（无链接）：没有 id 可用，只能按名字
+    _names.forEach(function(n){
+      if(names.indexOf(n)<0)names.push(n);
+      keys.push('name|'+n);
+    });
+  }
+  return {keys:keys,names:names,missing:missing};
+}
+/* T-267i426：一行的【板块】集合（board 可能是多行文本 → 拆开去重） */
 function _wkBoardSet(r){
   var o=[];
   String((r&&r.board)||'').split('\n').forEach(function(x){
@@ -21373,14 +21413,13 @@ function _wkGroupOfItem(r,it){
   if(it&&it.group)return String(it.group);
   var id=(it&&it.links&&it.links[0])||'';
   var c=id?((WK._cardIdx||{})[id]||null):null;
-  if(c&&(c.node_name||c.role_name))return (c.node_name||c.role_name);
-  var ch=(r&&r.src_chain)||[];
-  if(ch.length&&ch[0]&&ch[0].group)return ch[0].group;
-  var lab=String((r&&r.src_label)||'');
-  if(lab.indexOf('-')>0)return lab.split('-')[0];
-  var m=/[（(]([^（）()]{1,20})[）)]/.exec(String((it&&it.src)||''));
-  if(m)return m[1];                                     // 来源链文本里的第一个「（组）」
-  return '';
+  if(c){
+    /* T-267i427：**只走 id 链** —— card_id → (board_id, column_id) → node_id → 组名；
+       组名由后端按 node_id 解析下发，缓存也按 node_id 存，绝不用名字去反查。 */
+    if(c.node_id&&WK._nodeNames&&WK._nodeNames[c.node_id])return WK._nodeNames[c.node_id];
+    if(c.node_name||c.role_name)return (c.node_name||c.role_name);
+  }
+  return '';                                            /* 取不到就显示「—」，不再从文本里抠「（组名）」 */
 }
 /* T-267i418：来源展示时**去掉人名后的「（组）」**（组已在独立列，不再逐人重复） */
 function _wkStripGroups(t){
@@ -21745,6 +21784,17 @@ function _wkSyncSrcFromLinks(i,done,dropNames){
       if(om[id]&&!c.owner){c.owner=om[id];ch=true;}
       if(gm[id]&&!c.node_name){c.node_name=gm[id];ch=true;}
       if(rm[id]&&!c.role_name){c.role_name=rm[id];ch=true;}   /* T-267i379：岗位名兜底 */
+      var _cl=(res.cols||{})[id];
+      if(_cl){                                               /* T-267i427：板块身份（board_id/column_id），同板块判定按 id */
+        if(_cl.board_id&&!c.board_id){c.board_id=_cl.board_id;ch=true;}
+        if(_cl.column_id&&!c.column_id){c.column_id=_cl.column_id;ch=true;}
+      }
+      var _nid2=(res.node_ids||{})[id];
+      if(_nid2){
+        if(!c.node_id){c.node_id=_nid2;ch=true;}             /* T-267i427：小组按 node_id 建链 */
+        WK._nodeNames=WK._nodeNames||{};
+        if(gm[id]&&!WK._nodeNames[_nid2])WK._nodeNames[_nid2]=gm[id];
+      }
     });
     var ds=res.dest||{};
     if(ids[0]&&ds[ids[0]]&&!r.dest){r.dest=ds[ids[0]];ch=true;}
@@ -21809,10 +21859,14 @@ function wkPickLink(i){
       /* 候选卡片并入名称索引（链接文本=事项名称）；已有条目缺 owner 时补齐（T-267i7） */
       WK._cardIdx=WK._cardIdx||{};
       cards.forEach(function(c){
-        if(!WK._cardIdx[c.card_id])WK._cardIdx[c.card_id]={card_name:c.card_name,board_name:c.board_name,owner:c.owner||'',dest:c.dest||''};
+        if(!WK._cardIdx[c.card_id])WK._cardIdx[c.card_id]={card_name:c.card_name,board_name:c.board_name,owner:c.owner||'',dest:c.dest||'',
+                                                           board_id:c.board_id||'',column_id:c.column_id||''};
         else{
           if(c.owner&&!WK._cardIdx[c.card_id].owner)WK._cardIdx[c.card_id].owner=c.owner;
           if(c.dest)WK._cardIdx[c.card_id].dest=c.dest;   // T-267i228：【去向】列随链接候选回填
+          var _cc=WK._cardIdx[c.card_id];
+          if(c.board_id&&!_cc.board_id)_cc.board_id=c.board_id;      // T-267i427
+          if(c.column_id&&!_cc.column_id)_cc.column_id=c.column_id;
         }
       });
       var known={};cards.forEach(function(c){known[c.card_id]=1;});

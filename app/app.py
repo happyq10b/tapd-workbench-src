@@ -15917,7 +15917,7 @@ def weekly_card_owners(ids: str = '', username: str = Depends(require_auth)):
     前端 _cardIdx 由 /api/cards 预载（分页可能漏卡）与行数据合并（无 owner）构建，
     两处都可能出现「链接已在、owner 缺失」→ 回填落空显示「—」。此处按 card_id 精确
     直查补齐（owner 为空或不存在的卡不返回，前端保持空来源）。"""
-    out, grps, dests, roles = {}, {}, {}, {}
+    out, grps, dests, roles, node_ids = {}, {}, {}, {}, {}
     _bids = set()
     _rows = {}
     for cid in {x.strip() for x in (ids or '').replace('；', ';').split(';') if x.strip()}:
@@ -15934,6 +15934,7 @@ def weekly_card_owners(ids: str = '', username: str = Depends(require_auth)):
                                       r[0]['owner'].split(';')[0].strip()) if r[0]['board_id'] else 0
             if _nid:
                 grps[cid] = _wk_node_name(_nid)
+                node_ids[cid] = int(_nid)          # T-267i427：小组也按 **node_id** 建链（名字仅用于显示）
             else:
                 # T-267i379：owner 存的是**姓名**，先换成账号再查岗位
                 _onm = r[0]['owner'].split(';')[0].strip()
@@ -15948,7 +15949,13 @@ def weekly_card_owners(ids: str = '', username: str = Depends(require_auth)):
         _d = _wk_dest_of_card(cid, username)   # T-267i381：事项级去向
         if _d:
             dests[cid] = _d
-    return {'owners': out, 'groups': grps, 'dest': dests, 'roles': roles}
+    # T-267i427（用户 2026-12-14 18:58「你应该是忽略了 id，直接按板块名才出错了吧」）：
+    #   顺带返回卡片的 **看板/板块 id** —— 前端「同板块才能合并」必须按 id 判定，
+    #   不能只比板块名（不同看板下可能有同名板块，改名/重复名都会误判）。
+    cols = {cid: {'board_id': (_rows[cid] or {}).get('board_id') or '',
+                  'column_id': (_rows[cid] or {}).get('column_id') or ''} for cid in _rows}
+    return {'owners': out, 'groups': grps, 'dest': dests, 'roles': roles, 'cols': cols,
+            'node_ids': node_ids}
 
 
 def _wk_member_parts_state(week, username, level=1):
