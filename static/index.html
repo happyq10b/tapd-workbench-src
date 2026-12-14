@@ -3349,6 +3349,9 @@ function goLogin(){
     <div class="modal-header"><h2 id="editTitle">编辑事项</h2>
       <div style="display:flex;gap:8px;align-items:center;margin-left:auto">
         <span id="e_status_ops" style="display:flex;gap:6px;align-items:center"></span>
+        <!-- T-267i394（用户 2026-12-14）：【关闭】/【开启】—— 关闭等同结存（冻结），结存优先 -->
+        <button type="button" id="e_close_btn" class="btn-default" style="display:none;padding:3px 10px;font-size:12px"
+          onclick="toggleCardCloseFromEdit()" title="关闭该事项（冻结：不可编辑/删除/新增子事项，基本信息固化）；再次点击开启">关闭</button>
         <button class="modal-close" onclick="closeEdit()">✕</button>
       </div>
     </div>
@@ -3407,7 +3410,7 @@ function goLogin(){
     </div>
     <div class="modal-footer">
       <!-- 复制按钮已移除（T-191k 用户口径）：目录行「操作 ▾」已有复制入口，编辑界面不再重复 -->
-      <button class="btn-default" style="color:var(--danger);border-color:var(--danger);margin-right:auto" onclick="deleteCard()">删除</button>
+      <button class="btn-default" id="e_delete_btn" style="display:none;color:var(--danger);border-color:var(--danger);margin-right:auto" onclick="deleteCard()">删除</button>
       <button class="btn-default" onclick="closeEdit()">取消</button>
       <button class="btn-primary" onclick="saveEdit()">保存</button>
     </div>
@@ -3482,6 +3485,9 @@ function goLogin(){
            状态/完成情况的设置统一收敛到弹窗头部，表单区内不再出现下拉 -->
       <div style="display:flex;gap:8px;align-items:center;margin-left:auto">
         <span id="c_status_ops" style="display:flex;gap:6px;align-items:center"></span>
+        <!-- T-267i394（用户 2026-12-14）：【结存】/【解封】—— 权限与结存弹窗同口径 -->
+        <button type="button" id="c_seal_btn" class="btn-default" style="display:none;padding:3px 10px;font-size:12px"
+          onclick="toggleColSealFromEdit()" title="结存该板块（终态：不可编辑/删除/改事项，基本信息固化、默认隐藏）；再次点击解封">结存</button>
         <button class="modal-close" onclick="closeModal('columnModal')">✕</button>
       </div>
     </div>
@@ -6098,13 +6104,11 @@ function refreshToolbarOps(canEdit){
     // 导入是唯一批量灌入外部数据的写通道；普通管理员（role='admin'）同样不可见。
     // 后端 /api/import/xlsx、/api/import/template 已同步收紧（require_super）
     ...(ME&&ME.is_super?[{label:'导入（xlsx）',fn:function(){openImportModal();}}]:[]),
-    // #158/#161 批量删除：只删当前用户勾选的板块+事项（勾选按用户隔离）；无勾选不执行
-    {label:'— 危险操作 —',disabled:true},
-    {label:'批量删除勾选',fn:function(){bulkDeleteChecked();}},
-    // #162 清空无事项板块：删除当前看板下没有任何事项的板块
-    //   （2026-11-17 用户校对：**板块负责人及以上**才可清空，板块参与人不可；
-    //     purgeEmptyColumns 内预检 + 服务端逐列校验兜底）
-    {label:'清空无事项板块',fn:function(){purgeEmptyColumns();}});
+    /* T-267i394（用户 2026-12-14）：删除类入口**收束为管理员专属** —— 非管理员整组不渲染 */
+    ...((ME&&(ME.is_admin||ME.username==='admin'))?[
+      {label:'— 危险操作 —',disabled:true},
+      {label:'批量删除勾选',fn:function(){bulkDeleteChecked();}},
+      {label:'清空无事项板块',fn:function(){purgeEmptyColumns();}}]:[]));
   ROW_OPS['toolbarOps']=items;
 
   /* T-267i195（用户 2026-12-07）：筛选栏拆两栏后，⋯ 菜单按栏拆分 ——
@@ -6122,7 +6126,7 @@ function refreshToolbarOps(canEdit){
     {label:'展开板块',fn:function(){expandAll();}},
     {label:'折叠板块',fn:function(){collapseAll();}},
     {label:'排序设定',fn:function(){openSortSetModal();}},
-    {label:'清空无事项板块',fn:function(){purgeEmptyColumns();}});
+    ...((ME&&(ME.is_admin||ME.username==='admin'))?[{label:'清空无事项板块',fn:function(){purgeEmptyColumns();}}]:[]));   /* T-267i394：删除收束管理员 */
   ROW_OPS['cardOps']=[
     {label:'展开子事项',fn:function(){foldAllItems(true);}},
     {label:'折叠子事项',fn:function(){foldAllItems(false);}},
@@ -9542,7 +9546,7 @@ function renderBoard(cards,cols,q,colHits,allCols){
     // 标题点击 = 打开板块浏览界面（T-0183：浏览 → 编辑两级，与事项「详情 → 编辑」一致）；
     // 展开/收起只由左侧三角控制，两者互不干扰
     const titleEditable=canEditColumn(boardId);
-    const titleAttrs=`data-colkey="${esc(colKey)}" data-colid="${esc(meta?(meta.column_id||''):'')}" data-bid="${esc(boardId)}" data-cname="${esc(k)}" data-year="${esc(year)}" data-nature="${esc(meta?(meta.nature||'日常'):'日常')}" data-category="${esc(meta?(meta.category||'年度重点工作'):'年度重点工作')}" data-created="${esc(meta?(meta.created_at||''):'')}" data-creator="${esc(meta?(meta.creator||''):'')}" data-owner="${esc(meta?(meta.owner||''):'')}" data-parts="${esc(meta?(meta.participants||''):'')}" data-completion="${esc(meta?(meta.completion||'open'):'open')}" data-desc="${esc(meta?(meta.description||''):'')}" data-begin="${esc(meta?(meta.begin_date||''):'')}" data-due="${esc(meta?(meta.due_date||''):'')}"`;
+    const titleAttrs=`data-colkey="${esc(colKey)}" data-colid="${esc(meta?(meta.column_id||''):'')}" data-sealed="${esc(meta&&meta.sealed?'1':'0')}" data-bid="${esc(boardId)}" data-cname="${esc(k)}" data-year="${esc(year)}" data-nature="${esc(meta?(meta.nature||'日常'):'日常')}" data-category="${esc(meta?(meta.category||'年度重点工作'):'年度重点工作')}" data-created="${esc(meta?(meta.created_at||''):'')}" data-creator="${esc(meta?(meta.creator||''):'')}" data-owner="${esc(meta?(meta.owner||''):'')}" data-parts="${esc(meta?(meta.participants||''):'')}" data-completion="${esc(meta?(meta.completion||'open'):'open')}" data-desc="${esc(meta?(meta.description||''):'')}" data-begin="${esc(meta?(meta.begin_date||''):'')}" data-due="${esc(meta?(meta.due_date||''):'')}"`;
     // 板块描述 tooltip（2026-11-09 #93）：有描述时悬停标题展示，否则提示可查看详情
     const colDesc=(meta&&(meta.description||'').trim())||'';
     const titleTip=colDesc?('【板块描述】'+colDesc):'点击查看板块详情';
@@ -11110,6 +11114,21 @@ async function openEdit(id,preloaded){
   editing=id;
   EDIT_IS_SUB=!!c.parent_id;
   window._editCard=c;          // 当前编辑事项快照（负责人校验等状态操作复用）
+  /* T-267i394（用户 2026-12-14）：头部【关闭/开启】+ 删除按钮（仅管理员）
+     口径：事项负责人/管理员可切换关闭态；删除按钮一律仅管理员可见（后端同口径 403） */
+  (function(_c){
+    var cb=document.getElementById('e_close_btn');
+    var db=document.getElementById('e_delete_btn');
+    var isAdm=!!(ME&&(ME.is_admin||ME.username==='admin'||ME.username==='superadmin'));
+    if(db)db.style.display=isAdm?'':'none';
+    if(cb){
+      var can=(ME&&(isCardOwnerOf(_c.owner)||isAdm));
+      cb.style.display=can?'':'none';
+      cb.textContent=_c.closed?'开启':'关闭';
+      cb.dataset.closed=_c.closed?'1':'0';
+      cb.title=_c.closed?'开启该事项（解除冻结，恢复可编辑）':'关闭该事项（冻结：不可编辑/删除/新增子事项，基本信息固化）';
+    }
+  })(c);
   window._editOwner=(c.owner||'').split(';').filter(Boolean);
   // 子事项同样有参与人（与主事项对标）：cc 是 cards 表的标准字段，父子共用一张表
   window._editCc=(c.cc||'').split(';').filter(Boolean);
@@ -11863,6 +11882,9 @@ async function openColumnEdit(d,fromDetail){
   COLUMN_MODE='edit';
   COLUMN_EDIT_KEY=d.colkey||'';
   COLUMN_EDIT_BOARD=d.bid||'';
+  /* T-267i394：结存态缓存（行 dataset data-sealed；从详情进来时由 COLOR 详情对象带出） */
+  COLUMN_EDIT_SEALED=String(d.sealed||'0');
+  COLUMN_EDIT_COLID=d.colid||'';
   YEAR_TOUCHED=false;
   const bname=((ME.boards||[]).find(b=>b.board_id===d.bid)||{}).board_name||d.bid||'';
   document.getElementById('c_board').innerHTML=`<option value="${esc(d.bid||'')}">${esc(bname)}</option>`;
@@ -11920,7 +11942,23 @@ async function openColumnEdit(d,fromDetail){
   // ⚠️ 不能复用 chkColOwnerOf —— 其 ME.can_edit 分支是全局角色（editor），
   //    会让无板块责任的普通编辑也看到删除按钮（后端必 403）。
   const delBtn=document.getElementById('c_delete_btn');
-  if(delBtn)delBtn.style.display=(colCanDelete(COLUMN_EDIT_KEY,COLUMN_EDIT_BOARD)?'':'none');
+  /* T-267i394（用户 2026-12-14）：删除按钮收束为**管理员专属**（原为板块负责人及以上） */
+  if(delBtn)delBtn.style.display=((ME&&(ME.is_admin||ME.username==='admin'||ME.username==='superadmin'))
+                                  &&colCanDelete(COLUMN_EDIT_KEY,COLUMN_EDIT_BOARD)?'':'none');
+  /* T-267i394：头部【结存/解封】—— 权限与结存弹窗同口径（架构负责人/管理员） */
+  (function(){
+    var sb=document.getElementById('c_seal_btn');
+    if(!sb)return;
+    var sealed=String(columnEditSealed()).trim()==='1';
+    sb.style.display='none';   /* 异步确认权限后再显示 */
+    api('/api/columns-seal?board_id='+encodeURIComponent(COLUMN_EDIT_BOARD)).then(function(cfg){
+      if(cfg&&cfg.can_seal)sb.style.display='';
+    }).catch(function(){});
+    sb.textContent=sealed?'解封':'结存';
+    sb.dataset.sealed=sealed?'1':'0';
+    sb.title=sealed?'解封该板块（解除结存状态；板块下已关闭的事项保持关闭，需逐个开启）'
+                   :'结存该板块（终态：不可编辑/删除/改事项，基本信息固化、默认隐藏）';
+  })();
   COLUMN_EDIT_FROM_DETAIL=!!fromDetail;   // 标记来源：关闭编辑后回浏览界面
   openModal('columnModal');
   return true;
@@ -12071,6 +12109,38 @@ function renderColumnDetail(d){
   // 若不在此刷新，刚保存的记录不会出现（T-204b 用户报告「操作记录没有生效」根因）
   cdLoadComments(d.colkey||'');
   cdLoadActions(d.colkey||'');
+}
+/* T-267i394：当前编辑板块的结存态（取自进入编辑时缓存的 dataset；刷新后由 reload 更新行） */
+var COLUMN_EDIT_SEALED='0';
+var COLUMN_EDIT_COLID='';
+function columnEditSealed(){return COLUMN_EDIT_SEALED;}
+async function toggleColSealFromEdit(){
+  var sb=document.getElementById('c_seal_btn');
+  if(!sb)return;
+  var to=sb.dataset.sealed==='1'?0:1;
+  if(to&&!confirm('结存后该板块为终态：不可编辑/删除/改事项，基本信息固化，默认隐藏。确定结存？'))return;
+  if(!to&&!confirm('解封该板块？解封后板块恢复可编辑；板块内已【关闭】的事项仍保持关闭，需逐个开启。'))return;
+  try{
+    await api('/api/columns/'+encodeURIComponent(COLUMN_EDIT_BOARD)+'/'+encodeURIComponent(COLUMN_EDIT_COLID||'')+'/seal',
+      {method:'POST',body:JSON.stringify({sealed:to})});
+    toast(to?'板块已结存':'板块已解封');
+    closeModal('columnModal');
+    reload(1);
+  }catch(e){toast(e.message||'操作失败')}
+}
+/* T-267i394：事项编辑弹窗 → 关闭/开启 */
+async function toggleCardCloseFromEdit(){
+  var cb=document.getElementById('e_close_btn');
+  var id=(window._editCard||{}).card_id||editing;
+  if(!cb||!id)return;
+  var to=cb.dataset.closed==='1'?0:1;
+  if(to&&!confirm('关闭该事项？关闭后不可编辑/删除/新增子事项，基本信息固化；可随时再次开启。'))return;
+  try{
+    await api('/api/cards/'+encodeURIComponent(id)+'/close',{method:'POST',body:JSON.stringify({closed:to})});
+    toast(to?'事项已关闭':'事项已开启');
+    closeEdit();
+    reload(1);
+  }catch(e){toast(e.message||'操作失败')}
 }
 // ---------- 删除板块（T-0190）：编辑弹窗内按钮，仅板块负责人及以上可见 ----------
 async function colDeleteFromEdit(){

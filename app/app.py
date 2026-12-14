@@ -4644,9 +4644,12 @@ async def delete_column(col_key: str, username: str = Depends(require_writer), r
     if not row:
         raise HTTPException(404, '板块不存在或已删除')
     col = dict(row[0])
+    # T-267i394（用户 2026-12-14）：**删除收束为管理员专属**
+    if not is_admin(username) and username != SUPER_ADMIN:
+        raise HTTPException(403, '仅管理员可删除板块')
     # T-213 结存板块冻结：不可编辑也不可删除（先在【结存】弹窗取消勾选解封后再操作）
     if col.get('sealed'):
-        raise HTTPException(403, '该板块已结存（不可编辑/删除）；如需操作请先在【结存】中取消勾选解封')
+        raise HTTPException(403, '该板块已结存（不可编辑/删除）；如需操作请先【解封】')
     bid, cname, cid = col['board_id'], col['column_name'], col['column_id']
     # 分级权限先于可见性校验（与 create_column 同款理由）
     perm_check(username, perm_chain(board_id=bid, column_id=cid), OP_DELETE, LV_COLUMN_OWNER,
@@ -4761,6 +4764,14 @@ async def update_card(card_id: str, req: CardUpdate, username: str = Depends(req
                       (cur[0]['board_id'], cur[0]['column_id'] or ''))
     if _sealed_row and (_sealed_row[0]['sealed'] or 0):
         raise HTTPException(403, '该事项所属板块已结存（终态，不可修改）；如需操作请先在【结存】中解封')
+    # T-267i394：**关闭**同样冻结（关闭 = 结存的轻量版；结存优先，先判结存再判关闭）
+    _cl = dbq('SELECT closed FROM cards WHERE card_id=?', (card_id,))
+    if _cl and (_cl[0]['closed'] or 0):
+        raise HTTPException(403, '该事项已关闭（终态，不可修改）；如需修改请先在编辑界面【开启】')
+    if cur[0]['parent_id']:
+        _pc = dbq('SELECT closed FROM cards WHERE card_id=?', (cur[0]['parent_id'],))
+        if _pc and (_pc[0]['closed'] or 0):
+            raise HTTPException(403, '父事项已关闭，子事项不可修改；如需修改请先开启父事项')
     # 分级权限（2026-11-02）：修改事项分两档 ——
     #   · 内容字段（状态/描述/时间/周数…）→ 参与人级即可（OP_EDIT_CONTENT）
     #   · 归属类字段（负责人 owner / 参与人 cc）→ 需负责人级，且**单独判定**
@@ -4996,6 +5007,10 @@ async def create_card(req: CardCreate, username: str = Depends(require_writer), 
     # 分级权限（2026-11-02）：新增事项 = 板块负责人及以上（看板/架构负责人继承）
     # ⚠️ 权限内核先于可见性校验（与 create_column 同款理由）
     # T-213 结存板块：禁止新增事项（结存板块冻结，前端板块下拉已排除，此处兜底）
+    if req.parent_id:
+        _pc = dbq('SELECT closed FROM cards WHERE card_id=?', (req.parent_id,))
+        if _pc and (_pc[0]['closed'] or 0):
+            raise HTTPException(403, '父事项已关闭，不能新增子事项；如需新增请先开启父事项')   # T-267i394
     _tgt_col = dbq('SELECT sealed FROM board_columns WHERE board_id=? AND column_id=?',
                    (req.board_id, _perm_col or ''))   # T-267i333：子事项按父板块判定结存
     if _tgt_col and (_tgt_col[0]['sealed'] or 0):
@@ -6122,11 +6137,17 @@ def _delete_card_core(card_id: str, username: str, request=None) -> int:
     cur_row = dbq('SELECT board_id, column_id FROM cards WHERE card_id=? AND deleted=0', (card_id,))
     if not cur_row:
         raise HTTPException(404, '卡片不存在或已删除')
+    # T-267i394（用户 2026-12-14）：**删除收束为管理员专属** —— 非管理员一律禁止删除事项
+    if not is_admin(username) and username != SUPER_ADMIN:
+        raise HTTPException(403, '仅管理员可删除事项')
     # T-267i390：结存板块下的事项不可删除（终态冻结）
     _sl = dbq('SELECT sealed FROM board_columns WHERE board_id=? AND column_id=?',
               (cur_row[0]['board_id'], cur_row[0]['column_id'] or ''))
     if _sl and (_sl[0]['sealed'] or 0):
         raise HTTPException(403, '该事项所属板块已结存（终态），不可删除；如需操作请先在【结存】中解封')
+    _clr = dbq('SELECT closed FROM cards WHERE card_id=?', (card_id,))
+    if _clr and (_clr[0]['closed'] or 0):
+        raise HTTPException(403, '该事项已关闭（终态），不可删除；如需删除请先【开启】')
     # T-239：综合追加人员（无原生身份）仅可查看与评论 —— 禁止删除
     if _syn_write_denied(username, card_id=card_id):
         raise HTTPException(403, '综合看板追加人员仅可查看与评论，如需编辑请联系负责人或管理员')
@@ -6198,6 +6219,8 @@ async def batch_delete_cards(req: BatchDeleteReq, username: str = Depends(requir
     并发防线：他人已抢先删除、权限变化的卡各自记入 failed，不影响其余。
     级联：主事项连带子事项软删；随后一次性广播。
     """
+    if not is_admin(username) and username != SUPER_ADMIN:
+        raise HTTPException(403, '仅管理员可删除事项')   # T-267i394：删除收束
     ids = []
     for x in (req.card_ids or []):
         s = (x or '').strip()
@@ -13812,8 +13835,8 @@ def _wk_board_group_node(board_id, username=''):
     return int(nodes[0]['id'])
 
 
-def _snap_lock_card(card_id, by='system'):
-    """T-267i382（用户 2026-12-11）：事项**完成即锁定** —— 固化 小组/负责人/参与人/时点。"""
+def _snap_lock_card(card_id, by='system', kind='done'):
+    """事项**完成/关闭** → 固化 小组/负责人/参与人（T-267i382 / T-267i394：关闭等同结存）。"""
     r = dbq('SELECT board_id, column_id, owner, cc, node_id, snap_json FROM cards WHERE card_id=?', (card_id,))
     if not r:
         return
@@ -13823,12 +13846,21 @@ def _snap_lock_card(card_id, by='system'):
     nid = _wk_row_group_node(c['board_id'], c['column_id'], card_id, '')
     snap = {'node_id': int(nid or 0), 'node_name': _wk_node_name(int(nid or 0)) if nid else '',
             'owner': c['owner'] or '', 'cc': c['cc'] or '',
+            'kind': kind,
             'locked_at': time.strftime('%Y-%m-%d %H:%M:%S'), 'by': by}
     dbe('UPDATE cards SET snap_json=? WHERE card_id=?', (json.dumps(snap, ensure_ascii=False), card_id))
 
 
-def _snap_unlock_card(card_id, by='system'):
-    """撤销完成 → 解除锁定（清空快照，回到跟随组织架构）。"""
+def _snap_unlock_card(card_id, by='system', kind=None):
+    """撤销完成 / 开启 → 解除快照（另一终态仍在则保留）。"""
+    if kind == 'closed':
+        r = dbq('SELECT status FROM cards WHERE card_id=?', (card_id,))
+        if r and (r[0]['status'] or '') == 'done':
+            return
+    if kind == 'done':
+        r = dbq('SELECT closed FROM cards WHERE card_id=?', (card_id,))
+        if r and (r[0]['closed'] or 0):
+            return
     dbe("UPDATE cards SET snap_json='' WHERE card_id=?", (card_id,))
     audit_log(by, '', 'update', f'卡片 {card_id}', '撤销完成，解除基本信息锁定', 'success')
 
@@ -15339,6 +15371,71 @@ def weekly_link_cards(names: str = '', role: str = '', week: str = '', mine: int
                     'dest': _wk_dest_of_card(r['card_id'], username) or _dest_fb,   # T-267i381：事项级去向
                     'owner': r.get('owner') or ''})   # T-267i4：补 column_name——选择树按 看板→板块→事项 两级折叠
     return {'cards': out, 'scoped': bool(want), 'mine_cols': len(own_cols), 'cat': _cat_want}
+
+
+class SealToggleReq(BaseModel):
+    sealed: int = 0
+
+
+@app.post('/api/columns/{board_id}/{column_id}/seal')
+async def toggle_column_seal(board_id: str, column_id: str, req: SealToggleReq,
+                             username: str = Depends(require_writer), request: Request = None):
+    """T-267i394（用户 2026-12-14）：板块编辑弹窗里的【结存】/【解封】切换。
+    权限与结存弹窗同口径；解封 = 解除结存状态（板块下的「关闭」事项**保持关闭**，需逐个开启）。"""
+    if not _can_seal_board(username, board_id):
+        raise HTTPException(403, '仅该看板归属部门的架构负责人/管理员可以结存/解封板块')
+    r = dbq('SELECT col_key, sealed FROM board_columns WHERE board_id=? AND column_id=?', (board_id, column_id))
+    if not r:
+        raise HTTPException(404, '板块不存在')
+    to = 1 if req.sealed else 0
+    if (r[0]['sealed'] or 0) != to:
+        dbe('UPDATE board_columns SET sealed=? WHERE board_id=? AND column_id=?', (to, board_id, column_id))
+        if to:
+            _snap_lock_column(board_id, column_id, username, kind='sealed')
+        else:
+            _snap_unlock_column(board_id, column_id, username, kind='sealed')
+    audit_log(username, client_ip(request), 'update', f'板块 {board_id}/{column_id}',
+              '结存' if to else '解封', 'success')
+    await ws_mgr.broadcast({'type': 'card_update', 'card_id': '*', 'by': username})
+    return {'ok': True, 'sealed': to}
+
+
+class CloseToggleReq(BaseModel):
+    closed: int = 0
+
+
+@app.post('/api/cards/{card_id}/close')
+async def toggle_card_close(card_id: str, req: CloseToggleReq,
+                            username: str = Depends(require_writer), request: Request = None):
+    """T-267i394（用户 2026-12-14）：事项【关闭】/【开启】——
+    关闭效果等同结存（冻结编辑/删除/新增子事项，固化小组/负责人/参与人）；
+    **结存优先级更高**：板块结存时板块整体冻结，解封后已关闭的事项仍保持关闭，需逐个开启。"""
+    cur = dbq('SELECT board_id, column_id, owner, closed FROM cards WHERE card_id=? AND deleted=0', (card_id,))
+    if not cur:
+        raise HTTPException(404, '卡片不存在或已删除')
+    if _syn_write_denied(username, card_id=card_id):
+        raise HTTPException(403, '综合看板追加人员仅可查看与评论')
+    # 权限：事项负责人及以上（与状态变更同档）
+    if not (is_admin(username) or username == SUPER_ADMIN
+            or has_role(dbq, username, perm_chain(card_id=card_id), LV_CARD_OWNER)):
+        raise HTTPException(403, '仅事项负责人可关闭/开启事项')
+    # 结存优先：板块已结存 → 不允许在板块内改关闭态
+    _sl = dbq('SELECT sealed FROM board_columns WHERE board_id=? AND column_id=?',
+              (cur[0]['board_id'], cur[0]['column_id'] or ''))
+    if _sl and (_sl[0]['sealed'] or 0):
+        raise HTTPException(403, '该板块已结存（结存优于关闭），请先解封后再操作')
+    to = 1 if req.closed else 0
+    if (cur[0]['closed'] or 0) != to:
+        dbe('UPDATE cards SET closed=?, closed_at=?, closed_by=? WHERE card_id=?',
+            (to, time.strftime('%Y-%m-%d %H:%M:%S') if to else '', username if to else '', card_id))
+        if to:
+            _snap_lock_card(card_id, username, kind='closed')
+        else:
+            _snap_unlock_card(card_id, username, kind='closed')
+    audit_log(username, client_ip(request), 'update', f'卡片 {card_id}',
+              '关闭事项' if to else '开启事项', 'success')
+    await ws_mgr.broadcast({'type': 'card_update', 'card_id': card_id, 'by': username}, exclude=username)
+    return {'ok': True, 'closed': to}
 
 
 @app.get('/api/weekly/groups')
