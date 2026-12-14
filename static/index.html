@@ -2788,9 +2788,13 @@ window.WkTable=(function(){
       return '<th style="'+st+'">'+esc(c.label)+'<span class="col-rs" title="拖动调整列宽（本列与相邻列同步增减，总宽不变）"></span></th>';
     }).join('');
     var body=rows.map(function(r){
-      return '<tr>'+cols.map(function(c){
+      /* T-267i418：支持「正文单元格纵向合并」——r.__span[列下标]=跨行数、r.__skip[列下标]=该行跳过此列 */
+      var span=(r&&r.__span)||null, skip=(r&&r.__skip)||null;
+      return '<tr>'+cols.map(function(c,i){
+        if(skip&&skip[i])return '';
         var inner=c.render?c.render(r):esc(r[c.key]);
-        return '<td'+(c.align?' style="text-align:'+c.align+'"':'')+'>'+(inner==null?'':inner)+'</td>';
+        var at=(span&&span[i])?(' rowspan="'+span[i]+'"'):'';
+        return '<td'+at+(c.align?' style="text-align:'+c.align+'"':'')+'>'+(inner==null?'':inner)+'</td>';
       }).join('')+'</tr>';
     }).join('');
     if(!rows.length)body='<tr><td colspan="'+n+'" style="color:var(--text3);text-align:center;padding:10px">'+esc(opts.emptyText||'暂无数据')+'</td></tr>';
@@ -20677,6 +20681,10 @@ function wkRowsHtml(){
      流转到的下一处理人（首个事项链接 → 看板 → 绑定小组 → 组长；不同行可能不同组长）。
      组长及以上（含组长的「查看内容」）一律不出现该列。 */
   var _showDest=(_rk==='member');
+  /* T-267i418（用户 2026-12-14 17:33「执行方案 E，整个改动贯穿除组员以外的节点」）：
+     组员界面维持原样（其不参与合并）；组长及以上走「正文合并 + 明细逐事项一行」，
+     并新增【小组】列（位于【看板】之后……列序：看板 / 主要事项 / 完成情况 / 小组 / 链接 / 来源 / 删除）。 */
+  var _eMode=(_rk!=='member');
   var cats={};
   all.forEach(function(e){(cats[e.r.category]=cats[e.r.category]||[]).push(e)});
   var h='';
@@ -20690,8 +20698,11 @@ function wkRowsHtml(){
       +'<table class="wk-tbl" data-wkcat="'+wkEsc(cat)+'"><tr>'
       +(picking?'<th class="wk-pick-th"></th>':'')
       /* T-267i87：【板块】→【主要事项（板块）】；【事项】+【每周进展】合并为【完成情况】（data-fld=done） */
-      +(_showBoard?'<th data-fld="boardname" style="width:112px">看板</th>':'')
-      +'<th data-fld="board">主要事项（板块）</th><th data-fld="done">完成情况</th><th data-fld="link" style="width:150px">事项链接</th><th data-fld="src" style="width:172px">来源</th>'
+      +(_showBoard?'<th data-fld="boardname" style="width:104px">看板</th>':'')
+      +'<th data-fld="board">主要事项（板块）</th><th data-fld="done">完成情况</th>'
+      /* T-267i418：【小组】独立成列（一个事项一般只属于一个小组），紧跟在【完成情况】之后 */
+      +(_eMode?'<th data-fld="grp" style="width:68px">小组</th>':'')
+      +'<th data-fld="link" style="width:150px">事项链接</th><th data-fld="src" style="width:172px">来源</th>'
       /* T-267i229（用户 2026-12-08）：【去向】在【来源】之后、【删除】之前；样式与【来源】一致 */
       +(_showDest?'<th data-fld="dest" style="width:110px">去向</th>':'')
       +'<th data-fld="del" style="width:44px">删除</th></tr>';
@@ -20751,29 +20762,75 @@ function wkRowsHtml(){
         : '<span style="color:var(--text3)">—</span>';
       /* T-267i227：锁定行（其他组长已提交/已审核的分片）只读置灰 */
       var _lk=!!r._locked;
-      h+='<tr'+(_lk?' class="wk-row-locked"':'')+'>'
-        +(picking?'<td class="wk-pick-td">'+(_lk?'<span title="该部分已提交/已审核，不可编辑">🔒</span>':_wkPickBox(r,e.i))+'</td>':'')
-        +(_showBoard?'<td class="wk-boardname">'+_bnCell+'</td>':'')
-        +'<td>'+(_lk?'<span class="wk-ro-cell">'+wkEsc(r.board)+'</span>'
-                    :'<textarea onchange="wkSetField('+e.i+',\'board\',this.value)" oninput="_wkTaFit(this)">'+wkEsc(r.board)+'</textarea>')+'</td>'
-        /* T-267i87：【完成情况】列 = 事项标题 + 句号 + 进展文本；编辑该列 → 整段写入 progress */
-        +'<td class="wk-pg-td">'+(_lk?'<span class="wk-ro-cell">'+wkEsc(_wkDoneText(r))+'</span>'
+      var _boardCell=(_lk?'<span class="wk-ro-cell">'+wkEsc(r.board)+'</span>'
+                    :'<textarea onchange="wkSetField('+e.i+',\'board\',this.value)" oninput="_wkTaFit(this)">'+wkEsc(r.board)+'</textarea>');
+      var _doneCell=(_lk?'<span class="wk-ro-cell">'+wkEsc(_wkDoneText(r))+'</span>'
                     :'<textarea onchange="wkSetDone('+e.i+',this.value)" oninput="_wkTaFit(this);wkUpdCnt(this)" onkeydown="_wkSeqKey(event)">'+wkEsc(_wkDoneText(r))+'</textarea>')
-        +'<span class="wk-pgcnt">'+_wkCntTxt(_wkDoneText(r))+'</span></td>'
+                  +'<span class="wk-pgcnt">'+_wkCntTxt(_wkDoneText(r))+'</span>';
+      var _delCell=(_lk?'':'<button class="wk-rowdel" title="删除此行（可撤回）" onclick="wkDelRow('+e.i+')" aria-label="删除此行">'
+        +'<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 4.2h11M6.4 4.2V3.1a1 1 0 0 1 1-1h1.2a1 1 0 0 1 1 1v1.1M4 4.2l.7 8.3a1.2 1.2 0 0 0 1.2 1.1h4.2a1.2 1.2 0 0 0 1.2-1.1l.7-8.3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+        +'</button>');
+      var _pickCell=(_lk?'<span title="该部分已提交/已审核，不可编辑">🔒</span>':_wkPickBox(r,e.i));
+      var _destHtml=(function(){
+        var ds=_wkRowDest(r);
+        return ds.length?'<span class="wk-src-list" title="'+wkEsc(ds.join('、'))+'">'
+                          +'<span class="wk-badge">'+wkEsc(ds[0])+'</span>'
+                          +(ds.length>1?'<span class="wk-badge" style="flex-shrink:0">…</span>':'')+'</span>'
+                        :'<span style="color:var(--text3)">—</span>';
+      })();
+      if(_eMode){
+        /* ── T-267i418 方案 E（除组员外的全部节点）─────────────────────────────
+           一个合并体 = **一条正文**（主要事项 / 完成情况 / 删除 纵向合并成一块）
+                      + **每事项一行明细**（看板 / 小组 / 事项链接 / 来源 各按事项成行）。
+           因为明细本来就是行，所以「几条链接配几条来源」不可能再错位。 */
+        var _n=Math.max(1,_items.length);
+        var _rs=_n>1?(' rowspan="'+_n+'"'):'';
+        var _gi=0;                       // 扁平下标：与 src_card 顺序一致（删除链接按下标定位）
+        var _mkChipE=function(id){
+          var ii=_gi++;
+          var nm=wkCardName(id)||'';
+          return '<span class="wk-chip wk-linkchip" title="打开事项详情（工作台）"><span class="wk-lname wk-jump" style="font-size:11px" onclick="wkOpenCard(\''+wkEsc(id)+'\')">'+wkEsc(nm||'事项')+'</span>'
+            +(r._locked?'':'<span class="wk-chipx" title="移除该链接" onclick="wkDelLinkAt('+e.i+','+ii+')">✕</span>')+'</span>';
+        };
+        for(var _k=0;_k<_n;_k++){
+          var _it=_items[_k]||{links:[],src:'',group:''};
+          var _grp=_wkGroupOfItem(r,_it);
+          var _srcTxt=_wkStripGroups(_it.src);
+          var _bnk=(function(){
+            var bs=[];
+            (_it.links||[]).forEach(function(id){
+              var c=(WK._cardIdx||{})[id];
+              if(c&&c.board_name&&bs.indexOf(c.board_name)<0)bs.push(c.board_name);
+            });
+            return bs.length?bs.map(function(x){return '<span class="wk-bn-line" title="'+wkEsc(x)+'">'+wkEsc(x)+'</span>';}).join('')
+                            :'<span style="color:var(--text3)">—</span>';
+          })();
+          h+='<tr class="'+(_lk?'wk-row-locked':'')+(_k?' wk-subrow':'')+'">'
+            +(picking?(_k?'':'<td class="wk-pick-td"'+_rs+'>'+_pickCell+'</td>'):'')
+            +(_showBoard?'<td class="wk-boardname">'+_bnk+'</td>':'')
+            +(_k?'':'<td'+_rs+'>'+_boardCell+'</td><td class="wk-pg-td"'+_rs+'>'+_doneCell+'</td>')
+            +'<td class="wk-grpcol">'+(_grp?wkEsc(_grp):'<span style="color:var(--text3)">—</span>')+'</td>'
+            +'<td>'+((_it.links||[]).map(_mkChipE).join(' '))
+              +(r._locked?'':'<span class="wk-chipadd" title="勾选事项链接（可多选）" onclick="wkPickLink('+e.i+')">＋</span>')+'</td>'
+            +'<td>'+(_srcTxt?'<span class="wk-src-list" title="'+wkEsc(_srcTxt)+'"><span class="wk-badge wk-chain">'+wkEsc(_srcTxt)+'</span></span>'
+                            :'<span style="color:var(--text3)">—</span>')+'</td>'
+            +(_showDest?'<td class="wk-destcol">'+_destHtml+'</td>':'')
+            +(_k?'':'<td class="wk-delcol"'+_rs+'>'+_delCell+'</td>')
+            +'</tr>';
+        }
+        return;
+      }
+      h+='<tr'+(_lk?' class="wk-row-locked"':'')+'>'
+        +(picking?'<td class="wk-pick-td">'+_pickCell+'</td>':'')
+        +(_showBoard?'<td class="wk-boardname">'+_bnCell+'</td>':'')
+        +'<td>'+_boardCell+'</td>'
+        /* T-267i87：【完成情况】列 = 事项标题 + 句号 + 进展文本；编辑该列 → 整段写入 progress */
+        +'<td class="wk-pg-td">'+_doneCell+'</td>'
         +'<td>'+linkCell+'</td>'
         +'<td>'+srcCell+'</td>'
         /* T-267i229：去向列与来源列同款（.wk-src-list + .wk-badge 竖排徽标），位置在删除列之前 */
-        +(_showDest?'<td class="wk-destcol">'+(function(){
-            var ds=_wkRowDest(r);
-            /* T-267i400：去向同样单行 + 「…」折叠 */
-            return ds.length?'<span class="wk-src-list" title="'+wkEsc(ds.join('、'))+'">'
-                              +'<span class="wk-badge">'+wkEsc(ds[0])+'</span>'
-                              +(ds.length>1?'<span class="wk-badge" style="flex-shrink:0">…</span>':'')+'</span>'
-                            :'<span style="color:var(--text3)">—</span>';
-          })()+'</td>':'')
-        +'<td class="wk-delcol">'+(_lk?'':'<button class="wk-rowdel" title="删除此行（可撤回）" onclick="wkDelRow('+e.i+')" aria-label="删除此行">'
-          +'<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 4.2h11M6.4 4.2V3.1a1 1 0 0 1 1-1h1.2a1 1 0 0 1 1 1v1.1M4 4.2l.7 8.3a1.2 1.2 0 0 0 1.2 1.1h4.2a1.2 1.2 0 0 0 1.2-1.1l.7-8.3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>'
-          +'</button>')+'</td>'
+        +(_showDest?'<td class="wk-destcol">'+_destHtml+'</td>':'')
+        +'<td class="wk-delcol">'+_delCell+'</td>'
         +'</tr>';
     });                                          // 类别内行（不再分组）
     h+='</table><div class="wk-addline"><span class="wk-add" onclick="wkAddRow(\''+cat+'\')">＋手工增加</span></div></div>';
@@ -21060,6 +21117,8 @@ function wkMergeRows(catArg){
     });
   }
   var _unify=(items.length<=1);
+  /* T-267i418：每项带上「事项所属小组」（独立成列的数据源），合并时固化，后续再合并也不会丢 */
+  items.forEach(function(it){if(!it.group)it.group=_wkGroupOfItem(null,it);});
   var cards=[],names=[];
   items.forEach(function(it){
     it.links.forEach(function(id){cards.push(id);});     // 保留逐事项顺序与重复（删除索引对齐）
@@ -21201,15 +21260,15 @@ function _wkRowSrcNames(r){
 function _wkItemsOfRow(r){
   var rm=(r&&r.row_meta&&typeof r.row_meta==='object')?r.row_meta:{};
   var out=[];
-  var _one=function(links,src){
+  var _one=function(links,src,grp){
     var l=(links||[]).map(function(x){return String(x||'').trim();}).filter(Boolean);
     var s='';
     if(src)s=(typeof src==='string')?String(src):(src||[]).filter(Boolean).join('\u3001');
     if(!l.length&&!s)return;
-    out.push({links:l,src:String(s||'')});
+    out.push({links:l,src:String(s||''),group:String(grp||'')});
   };
   if(rm.items&&rm.items.length){                       // 新结构：逐事项明细
-    rm.items.forEach(function(it){_one(it&&it.links,it&&it.src);});
+    rm.items.forEach(function(it){_one(it&&it.links,it&&it.src,it&&it.group);});
     return out;
   }
   if(rm.links&&rm.links.length){                        // T-267i411 旧结构：links/src 平行数组
@@ -21225,6 +21284,38 @@ function _wkItemsOfRow(r){
   }
   _one(ids,tx.join('\u3001'));
   return out;
+}
+/* T-267i418：事项所属**小组**（一个事项一般只属于一个小组 → 单独成列，不再贴在每个人名后面） */
+function _wkGroupOfItem(r,it){
+  if(it&&it.group)return String(it.group);
+  var id=(it&&it.links&&it.links[0])||'';
+  var c=id?((WK._cardIdx||{})[id]||null):null;
+  if(c&&(c.node_name||c.role_name))return (c.node_name||c.role_name);
+  var ch=(r&&r.src_chain)||[];
+  if(ch.length&&ch[0]&&ch[0].group)return ch[0].group;
+  var lab=String((r&&r.src_label)||'');
+  if(lab.indexOf('-')>0)return lab.split('-')[0];
+  var m=/[（(]([^（）()]{1,20})[）)]/.exec(String((it&&it.src)||''));
+  if(m)return m[1];                                     // 来源链文本里的第一个「（组）」
+  return '';
+}
+/* T-267i418：来源展示时**去掉人名后的「（组）」**（组已在独立列，不再逐人重复） */
+function _wkStripGroups(t){
+  return String(t==null?'':t).replace(/\s*[（(][^（）()]{1,20}[）)]/g,'').trim();
+}
+/* T-267i418：某事项的【看板】（按该事项的链接卡反查，取不到回退整行看板） */
+function _wkBoardOfItem(r,it){
+  var bs=[];
+  ((it&&it.links)||[]).forEach(function(id){
+    var c=(WK._cardIdx||{})[id];
+    if(c&&c.board_name&&bs.indexOf(c.board_name)<0)bs.push(c.board_name);
+  });
+  if(!bs.length){
+    var arr=String((r&&r.board_name)||'').split(/[、\n]/).filter(Boolean);
+    if(arr.length)bs=[arr[0]];
+    else if(String((r&&r.board)||'').trim())bs=[String(r.board).split('\n')[0]];
+  }
+  return bs;
 }
 /* T-267i223/224：【看板】列取值 —— 一行可能对应多个看板（合并行 / 多事项链接）。
    来源优先级：行上 board_name（拉取/集成/回填自带）→ 事项链接反查卡片所属看板。
@@ -23230,36 +23321,25 @@ function hkChildView(gid,rid){
 function _hkItemsTable(items,rep,flows){
   /* T-267i77：改用 WkTable 组件渲染——零溢出（百分比列宽+固定布局+长文换行）、可拖拽列宽、宽度按 key 记忆；
      组件表不带 data-fld → 与全局像素列宽机制完全隔离 */
-  var its=(items||[]).map(function(row){
-    var _rm=(row.row_meta&&typeof row.row_meta==='object')?row.row_meta:{};
-    var _chain=(row.src_chain&&row.src_chain.length)
-      ? row.src_chain.map(function(n){
-          var nm2=(n&&n.name)||'', g2=(n&&n.group)||'';
-          return nm2?(nm2+(g2?'（'+g2+'）':'')):'';
-        }).filter(Boolean).join(' › ') : '';
-    /* T-267i417：与编辑表同口径 —— 按**逐事项明细**渲染，item 数 = 链接行数 = 来源行数 */
-    var _its=_wkItemsOfRow(row);
-    var _multiV=_its.length>1;
-    var nms;
-    if(_multiV){
-      nms=_its.map(function(it){
-        var t=String(it.src||'').trim();
-        return t||'—';
+  /* T-267i418：与编辑表同口径（方案 E）——每条事项明细一行；
+     类别 / 主要事项（板块）/ 完成情况 **纵向合并**，看板侧无、小组与链接来源逐事项一行。 */
+  var its=[];
+  (items||[]).forEach(function(row){
+    var subs=_wkItemsOfRow(row);
+    if(!subs.length)subs=[{links:[],src:'',group:''}];
+    var n=subs.length;
+    subs.forEach(function(it,k){
+      its.push({
+        row:row,sub:it,
+        __span:(k===0&&n>1)?{0:n,1:n,2:n}:null,     // 正文三列首行跨到底
+        __skip:(k===0)?null:{0:1,1:1,2:1}           // 其余子行跳过这三列
       });
-    }else{
-      /* 单事项：也只出一行（与【事项链接】1:1） */
-      var _oneV=_its[0]?String(_its[0].src||'').trim():(_chain||'');
-      nms=_oneV?[_oneV]:[];
-    }
-    var _chipOf=function(id){
-      var nm=wkCardName(id)||row.item||'';
-      return '<span class="wk-chip wk-linkchip" title="打开事项详情（工作台）"><span class="wk-lname wk-jump" style="font-size:11px" onclick="wkOpenCard(\''+wkEsc(id)+'\')">'+wkEsc(nm||'事项')+'</span></span>';
-    };
-    var links=(_multiV
-      ? _its.map(function(it){return it.links.map(_chipOf).join(' ');}).join('<br>')
-      : (_its[0]?(_its[0].links.map(_chipOf).join(' ')):''));
-    return {row:row,nms:nms,links:links};
+    });
   });
+  var _chipOf=function(id,row){
+    var nm=wkCardName(id)||row.item||'';
+    return '<span class="wk-chip wk-linkchip" title="打开事项详情（工作台）"><span class="wk-lname wk-jump" style="font-size:11px" onclick="wkOpenCard(\''+wkEsc(id)+'\')">'+wkEsc(nm||'事项')+'</span></span>';
+  };
   var fl=(flows||[]).filter(function(f){return f.action!=='edit';})
     .map(function(f){return '<div class="wk-hint">'+wkEsc(f.created_at)+' · '+wkEsc(f.reviewer)+' · '
       +({approve:'审核通过',reject:'打回',unreview:'反审核打回'}[f.action]||f.action)
@@ -23270,16 +23350,22 @@ function _hkItemsTable(items,rep,flows){
       {label:'类别',w:7,render:function(x){return wkEsc(x.row.category);}},
       {label:'主要事项（板块）',w:12,render:function(x){return wkEsc(x.row.board);}},
       /* T-267i87：事项 + 每周进展 合并为【完成情况】 */
-      {label:'完成情况',w:50,render:function(x){return wkEsc(_wkDoneText(x.row));}},
-      {label:'事项链接',w:16,align:'center',render:function(x){return x.links||'<span style="color:var(--text3)">—</span>';}},
-      {label:'来源',w:14,align:'center',render:function(x){
-        if(!x.nms.length)return '—';
-        var isCh=!!(x.row&&x.row.src_chain&&x.row.src_chain.length);
-        var multi=x.nms.length>1;   // T-267i411：不一致的合并行逐事项一行
-        return x.nms.map(function(n){
-          return '<span class="wk-badge'+(isCh||multi?' wk-chain':'')+'"'
-            +(multi?' style="display:block;margin:1px 0"':'')+'>'+wkEsc(n)+'</span>';
-        }).join('');
+      {label:'完成情况',w:44,render:function(x){return wkEsc(_wkDoneText(x.row));}},
+      /* T-267i418：【小组】独立成列（逐事项一行） */
+      {label:'小组',w:9,align:'center',render:function(x){
+        var g=_wkGroupOfItem(x.row,x.sub);
+        return g?wkEsc(g):'<span style="color:var(--text3)">—</span>';
+      }},
+      {label:'事项链接',w:16,align:'center',render:function(x){
+        var ids=(x.sub&&x.sub.links)||[];
+        return ids.length?ids.map(function(id){return _chipOf(id,x.row);}).join(' ')
+                         :'<span style="color:var(--text3)">—</span>';
+      }},
+      {label:'来源',w:12,align:'center',render:function(x){
+        /* T-267i418：组名已在【小组】列，来源只写人名链 */
+        var t=_wkStripGroups((x.sub&&x.sub.src)||'');
+        return t?'<span class="wk-badge wk-chain">'+wkEsc(t)+'</span>'
+                :'<span style="color:var(--text3)">—</span>';
       }}
     ],
     rows:its,
@@ -23420,7 +23506,9 @@ function hkColSetup(tbl,flexIdx,auto){
   [].slice.call(tbl.querySelectorAll('tr')).forEach(function(tr){
     if(tr.querySelector('th'))return;
     var tds=tr.children;
-    if(tds[0]&&tds[0].colSpan>1)return;                    // 分段/空态行不参与测量
+    /* T-267i418：合并体的子行（rowspan 结构）单元格数与表头不一致 → 不参与测宽，
+       否则会按错位的列内容算宽度（把「小组」量成「板块」的宽度）。 */
+    if(!tds.length||tds.length!==ths.length)return;
     for(var i=0;i<ths.length&&i<tds.length;i++){
       var inp=tds[i].querySelector('input,textarea');
       cols[i].push(inp?String(inp.value):(tds[i].textContent||'').replace(/\s+/g,' ').trim());
