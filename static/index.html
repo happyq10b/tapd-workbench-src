@@ -21049,7 +21049,11 @@ function _wkRowSrcNames(r){
   /* T-267i402（用户 2026-12-14）：**来源链**优先 —— 完整展示每个节点及先后顺序，
      形如「计涛涛 › 施志娴 › 柯培琳」（不覆盖、不合并历史节点）。 */
   if(r&&r.src_chain&&r.src_chain.length){
-    var _ct=r.src_chain.map(function(n){return (n&&n.name)||'';}).filter(Boolean).join(' › ');
+    /* T-267i404：每个节点显示「姓名（事项归属小组）」——组名不是默认小组 */
+    var _ct=r.src_chain.map(function(n){
+      var nm2=(n&&n.name)||'', g2=(n&&n.group)||'';
+      return nm2?(nm2+(g2?'（'+g2+'）':'')):'';
+    }).filter(Boolean).join(' › ');
     if(_ct)return [_ct];
   }
   /* T-267i357：无链时退回「组名-姓名」 */
@@ -21340,7 +21344,7 @@ function _wkSyncSrcFromLinks(i,done){
   });
   r.src_name=out.join(';');
   /* T-267i402：重新挂链接 = 新的来源起点（以事项负责人起链），提交时在链尾追加本人 */
-  r.src_chain=out.map(function(nm2,i){return {name:nm2,account:'',role:'',at:'',prev:i-1};});
+  r.src_chain=out.map(function(nm2,i){return {name:nm2,account:'',role:'',at:'',group:_grpNm||'',prev:i-1};});
   /* T-267i368（用户 2026-12-11「新增的来源怎么没有小组」）：手工行/新链行的来源同样带「组名-」
      —— 组名取当前视角的小组（手工行的看板属于本人当前小组）；多人来源先留空，保存后由后端兜底补。 */
   var _grpNm='';
@@ -23026,7 +23030,10 @@ function _hkItemsTable(items,rep,flows){
      组件表不带 data-fld → 与全局像素列宽机制完全隔离 */
   var its=(items||[]).map(function(row){
     var _chain=(row.src_chain&&row.src_chain.length)
-      ? row.src_chain.map(function(n){return (n&&n.name)||'';}).filter(Boolean).join(' › ') : '';
+      ? row.src_chain.map(function(n){
+          var nm2=(n&&n.name)||'', g2=(n&&n.group)||'';
+          return nm2?(nm2+(g2?'（'+g2+'）':'')):'';
+        }).filter(Boolean).join(' › ') : '';
     var nms=_chain?[_chain]:String(row.src_name||'').split(';').filter(Boolean);
     var links=String(row.src_card||'').split(';').filter(Boolean).map(function(id){
       var nm=wkCardName(id)||row.item||'';   // T-267i2：下级专属板块的卡对上级不可见 → 用行内事项名快照兜底（T-250u 口径），不再显示「事项」占位

@@ -14116,41 +14116,55 @@ def _wk_chain_text(arr):
                        for n in (arr or []) if (n or {}).get('name')])
 
 
-def _wk_chain_from_names(names):
+def _wk_chain_group_of_item(src_card):
+    """**事项归属的小组**（事项 → 板块 → 看板 三级解析，最细优先）——来源节点括号里的组名。"""
+    cid = next((x.strip() for x in str(src_card or '').replace('；', ';').split(';') if x.strip()), '')
+    if not cid:
+        return ''
+    cr = dbq('SELECT board_id, column_id FROM cards WHERE card_id=?', (cid,))
+    if not cr:
+        return ''
+    nid = _wk_row_group_node(cr[0]['board_id'], cr[0]['column_id'], cid, '')
+    return _wk_node_name(nid) if nid else ''
+
+
+def _wk_chain_from_names(names, group=''):
     out = []
     for nm in names or []:
         nm = str(nm or '').strip()
         if not nm:
             continue
-        out.append({'name': nm, 'account': '', 'role': '', 'at': '', 'prev': len(out) - 1})
+        out.append({'name': nm, 'account': '', 'role': '', 'at': '',
+                    'group': group or '', 'prev': len(out) - 1})
     return out
 
 
-def _wk_chain_append(arr, username, role=''):
+def _wk_chain_append(arr, username, role='', group=''):
     """链尾追加当前提交人（同一人连续提交不重复追加）。"""
     arr = _wk_chain_load(arr)
     nm = _wk_member_name(username)
     if arr and (arr[-1].get('account') == username or arr[-1].get('name') == nm):
         return arr
     arr = arr + [{'name': nm, 'account': username, 'role': role or '',
-                  'at': _wk_now(), 'prev': len(arr) - 1}]
+                  'at': _wk_now(), 'group': group or '', 'prev': len(arr) - 1}]
     return arr
 
 
 def _wk_chain_append_report(rid, username, role=''):
     """提交时：给该报告的每一行追加来源节点（链尾）。"""
-    for it in dbq('SELECT seq, src_name, src_chain FROM weekly_report_items WHERE report_id=?', (rid,)):
+    for it in dbq('SELECT seq, src_name, src_card, src_chain FROM weekly_report_items WHERE report_id=?', (rid,)):
         chain = _wk_chain_load(it['src_chain'])
+        _grp = _wk_chain_group_of_item(it['src_card'])
         if not chain:
             chain = _wk_chain_from_names(
-                [x for x in str(it['src_name'] or '').replace('；', ';').split(';') if x.strip()])
-        chain = _wk_chain_append(chain, username, role)
+                [x for x in str(it['src_name'] or '').replace('；', ';').split(';') if x.strip()], _grp)
+        chain = _wk_chain_append(chain, username, role, _grp)
         tail = (chain[-1] or {}).get('name') if chain else (it['src_name'] or '')
         dbe('UPDATE weekly_report_items SET src_chain=?, src_name=? WHERE report_id=? AND seq=?',
             (_wk_chain_dump(chain), tail, rid, it['seq']))
 
 
-def _wk_chain_of_card(card_id, owner_names):
+def _wk_chain_of_card(card_id, owner_names, group=''):
     """拉取：该事项**已有的来源链**优先（最近一份带链的报告），否则以事项负责人起链。"""
     if card_id:
         row = dbq("""SELECT i.src_chain FROM weekly_report_items i
@@ -14161,8 +14175,12 @@ def _wk_chain_of_card(card_id, owner_names):
             # 迁移生成的**单节点 legacy 链**不可靠（旧数据来源可能就是提交人自己）→ 不用；
             # 多节点或含真实提交节点的链才继承，保证链条真实完整。
             if ch and (len(ch) > 1 or any(not n.get('legacy') for n in ch)):
+                # 老节点缺组名 → 用**事项归属小组**补（不写库，仅本次下发）
+                for n in ch:
+                    if not n.get('group'):
+                        n['group'] = group or ''
                 return ch
-    return _wk_chain_from_names(owner_names)
+    return _wk_chain_from_names(owner_names, group)
 
 
 def _wk_backfill_src_label(items, owner):
@@ -14172,6 +14190,12 @@ def _wk_backfill_src_label(items, owner):
     for it in items or []:
         # T-267i402：链字段统一转为数组下发
         it['src_chain'] = _wk_chain_load(it.get('src_chain'))
+        # T-267i404：节点缺组名时用**事项归属小组**补（展示用，不改库）
+        if it['src_chain']:
+            _g_it = _wk_chain_group_of_item(it.get('src_card'))
+            for _n in it['src_chain']:
+                if not _n.get('group'):
+                    _n['group'] = _g_it
         nm = str(it.get('src_name') or '').strip()
         if not nm or ';' in nm:
             continue
@@ -15200,6 +15224,11 @@ def weekly_info(week: str = '', role: str = '', username: str = Depends(require_
             _wk_items_with_board(_items)
             for _it in _items:
                 _it['src_chain'] = _wk_chain_load(_it.get('src_chain'))   # T-267i402
+                if _it['src_chain']:
+                    _g2 = _wk_chain_group_of_item(_it.get('src_card'))
+                    for _n2 in _it['src_chain']:
+                        if not _n2.get('group'):
+                            _n2['group'] = _g2
             _wk_items_with_dest(_items, username, _r['node_id'])   # T-267i228：组员【去向】列（按分片节点回退）
             parts.append({'id': _r['id'], 'node_id': _r['node_id'],
                           'node_name': _wk_node_name(_r['node_id']),
@@ -15315,7 +15344,7 @@ def weekly_pull(week: str = '', scope: str = '', role: str = '', groups: str = '
                     'src_label': (('%s-%s' % (_rgrp, _src_nm))
                                   if (_rgrp and _src_nm and ';' not in _src_nm) else _src_nm),
                     # T-267i402：**继承已有来源链**（同一事项此前提交过的链），无则按负责人起链
-                    'src_chain': _wk_chain_of_card(r['card_id'], _srcs)})
+                    'src_chain': _wk_chain_of_card(r['card_id'], _srcs, _rgrp)})
     # T-267i261（用户 2026-12-09）：组员按勾选小组拉取 —— 只保留事项归属在该组的分片；
     #   勾选但当周无事项的小组 → empty_groups（前端提示「该组当周无汇报事项」）。
     _empty_groups = []
@@ -15457,15 +15486,20 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', username
             # T-267i402（用户 2026-12-14）：**来源链原样继承** —— 下级行已有的全部节点
             #   （含先后与 prev 关系）一并带入，不覆盖、不合并；链尾不是该下级时补一个节点
             #   （旧数据只有单节点链的情况）。
+            # 组名取**实际取用的这份报告**所属节点（跨组兼职时 children 的节点可能不是这份报告）
+            _grp_row = _wk_node_name(int(rep['node_id'] or 0)) or (c.get('node_name') or '')
             _chain = _wk_chain_load(r.get('src_chain'))
             if not _chain:
                 _chain = _wk_chain_from_names(
-                    [x for x in str(r['src_name'] or '').replace('；', ';').split(';') if x.strip()])
+                    [x for x in str(r['src_name'] or '').replace('；', ';').split(';') if x.strip()],
+                    _grp_row)
+            # 老节点缺组名 → 用事项归属小组补（展示口径）
+            for _n in _chain:
+                if not _n.get('group'):
+                    _n['group'] = _grp_row
             if (not _chain) or (_chain[-1].get('name') != c['name']):
-                _chain = _wk_chain_append(_chain, c['account'], c.get('role_key') or '')
+                _chain = _wk_chain_append(_chain, c['account'], c.get('role_key') or '', _grp_row)
             _tail = (_chain[-1].get('name') if _chain else '') or (r['src_name'] or c['name'])
-            # 组名取**实际取用的这份报告**所属节点（跨组兼职时 children 的节点可能不是这份报告）
-            _grp_row = _wk_node_name(int(rep['node_id'] or 0)) or (c.get('node_name') or '')
             rows.append({'category': r['category'] or COLUMN_CATEGORY_DEFAULT, 'board': r['board'],
                          'item': r['item'], 'progress': r['progress'],
                          'src_card': r['src_card'] or '', 'src_name': _tail,
