@@ -1596,6 +1596,10 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
    只显示首个徽标，其余折叠为「…」；悬停 title 看全量。原为竖排堆叠，多来源会撑高行。 */
 .wk-src-list{display:inline-flex;flex-direction:row;align-items:center;gap:4px;max-width:100%;overflow:hidden;vertical-align:middle}
 .wk-src-list .wk-badge{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:92px}
+/* T-267i405（用户 2026-12-14「要完整展示」）：**来源链**不截断 —— 允许换行完整显示每个节点 */
+.wk-badge.wk-chain{white-space:normal;overflow:visible;text-overflow:clip;max-width:100%;
+  word-break:break-word;line-height:1.5;text-align:left}
+.wk-src-list .wk-badge.wk-chain{max-width:100%}
 .wk-body{flex:1;overflow:auto;padding:16px 20px}
 .wk-sec{background:#fff;border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px;margin-bottom:14px}
 .wk-sec h4{font-size:13.5px;color:var(--text);margin-bottom:8px}
@@ -20680,7 +20684,7 @@ function wkRowsHtml(){
       +(picking?'<th class="wk-pick-th"></th>':'')
       /* T-267i87：【板块】→【主要事项（板块）】；【事项】+【每周进展】合并为【完成情况】（data-fld=done） */
       +(_showBoard?'<th data-fld="boardname" style="width:112px">看板</th>':'')
-      +'<th data-fld="board">主要事项（板块）</th><th data-fld="done">完成情况</th><th data-fld="link" style="width:150px">事项链接</th><th data-fld="src" style="width:110px">来源</th>'
+      +'<th data-fld="board">主要事项（板块）</th><th data-fld="done">完成情况</th><th data-fld="link" style="width:150px">事项链接</th><th data-fld="src" style="width:172px">来源</th>'
       /* T-267i229（用户 2026-12-08）：【去向】在【来源】之后、【删除】之前；样式与【来源】一致 */
       +(_showDest?'<th data-fld="dest" style="width:110px">去向</th>':'')
       +'<th data-fld="del" style="width:44px">删除</th></tr>';
@@ -20693,9 +20697,10 @@ function wkRowsHtml(){
       var srcShow=_wkRowSrcNames(r);
       /* T-267i93：来源多个名字**竖排**并留出行间距（原来 join(' ') 只用一个空格 → 上下名字贴太近） */
       /* T-267i400：多来源不堆叠 —— 首个徽标 + 「…」（title 给出全部姓名） */
+      var _isChain=!!(r.src_chain&&r.src_chain.length);   // T-267i405：来源链完整展示
       var srcCell=srcShow.length
         ? '<span class="wk-src-list" title="'+wkEsc(srcShow.join('、'))+'">'
-          +'<span class="wk-badge">'+wkEsc(srcShow[0])+'</span>'
+          +'<span class="wk-badge'+(_isChain?' wk-chain':'')+'">'+wkEsc(srcShow[0])+'</span>'
           +(srcShow.length>1?'<span class="wk-badge" style="flex-shrink:0">…</span>':'')
           +'</span>'
         : '<span style="color:var(--text3)">—</span>';
@@ -23053,7 +23058,11 @@ function _hkItemsTable(items,rep,flows){
       /* T-267i87：事项 + 每周进展 合并为【完成情况】 */
       {label:'完成情况',w:50,render:function(x){return wkEsc(_wkDoneText(x.row));}},
       {label:'事项链接',w:16,align:'center',render:function(x){return x.links||'<span style="color:var(--text3)">—</span>';}},
-      {label:'来源',w:9,align:'center',render:function(x){return x.nms.length?x.nms.map(function(n){return '<span class="wk-badge">'+wkEsc(n)+'</span>';}).join(' '):'—';}}
+      {label:'来源',w:14,align:'center',render:function(x){
+        if(!x.nms.length)return '—';
+        var isCh=!!(x.row&&x.row.src_chain&&x.row.src_chain.length);
+        return x.nms.map(function(n){return '<span class="wk-badge'+(isCh?' wk-chain':'')+'">'+wkEsc(n)+'</span>';}).join(' ');
+      }}
     ],
     rows:its,
     emptyText:'该周报未包含任何事项行',
