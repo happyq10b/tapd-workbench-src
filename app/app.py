@@ -2449,7 +2449,8 @@ def ensure_column(board_id, column_name, column_id='', creator='', created_at=''
     return key
 
 
-def visible_columns(username, boards, columns, board_id=None, counts=None, board_ids=None):
+def visible_columns(username, boards, columns, board_id=None, counts=None, board_ids=None,
+                    sealed_mode='hide'):
     """列出当前用户可见的板块元信息（按置顶优先、创建时间降序）
 
     counts: {col_key: (总数, 已完成数)}，用于板块进度条
@@ -2458,10 +2459,14 @@ def visible_columns(username, boards, columns, board_id=None, counts=None, board
     # T-267i217（用户 2026-12-08）：看板**不再有属性**（专项/日常仅板块层 nature）——
     #   原先这里下发 board_config.attr，前端筛选已改用 board_columns.nature，字段一并移除。
     out = []
+    _sealed_mode = (sealed_mode or 'hide')
     for r in rows:
         d = dict(r)
-        # T-213 板块结存：结存板块不可见（tabs/内容区/徽标全链路排除）
+        # T-213/T-267i390：结存板块按**筛选三态**下发 —— hide 排除（原行为）/ only 只要结存 / show 全要
         if d.get('sealed'):
+            if _sealed_mode == 'hide':
+                continue
+        elif _sealed_mode == 'only':
             continue
         if boards is not None and d['board_id'] not in boards:
             continue
@@ -3720,7 +3725,7 @@ def _filter_cards_for_user(username, boards, columns, *, board_id=None, board_id
                             created_start=None, created_end=None, cc=None, week=None,
                             person=None, years=None, due_dates=None,
                             card_id=None, parent_id=None,
-                            level='top', board_set=None):
+                            level='top', board_set=None, sealed_mode='hide'):
     """按用户可见范围 + 页面筛选条件过滤事项（**列表与导出共用**）
 
     返回 (mine, week_options, col_hit_keys)：
@@ -3750,7 +3755,10 @@ def _filter_cards_for_user(username, boards, columns, *, board_id=None, board_id
     _sealed_keys = {(r['board_id'] + '::' + r['column_name'])
                     for r in dbq('SELECT board_id, column_name FROM board_columns '
                                  'WHERE IFNULL(sealed,0)=1')}
-    if _sealed_keys:
+    # T-267i390（用户 2026-12-14）：结存可见性三态 —— hide(默认)/only/show
+    if sealed_mode == 'only':
+        pool = [r for r in pool if (r['board_id'] + '::' + (r['column_name'] or '')) in _sealed_keys]
+    elif sealed_mode != 'show' and _sealed_keys:
         pool = [r for r in pool if (r['board_id'] + '::' + (r['column_name'] or '')) not in _sealed_keys]
     mine = filter_rows(pool, boards, columns)
     # 事项级身份过滤（#113 严格口径）：非管理员用户仅展示满足**任一**身份的事项
@@ -3948,6 +3956,7 @@ def cards(board_id: Optional[str] = None, status: Optional[str] = None,
           owner: Optional[str] = None, column: Optional[str] = None,
           q: Optional[str] = None, page: int = 1, size: int = 50,
           parent_id: Optional[str] = None, card_id: Optional[str] = None,
+          sealed: str = 'hide',
           created_start: Optional[str] = None, created_end: Optional[str] = None,
           cc: Optional[str] = None, week: Optional[str] = None,
           person: Optional[str] = None, years: Optional[str] = None,
@@ -3976,12 +3985,14 @@ def cards(board_id: Optional[str] = None, status: Optional[str] = None,
             sub_count[r['parent_id']] += 1
     # ★ 过滤逻辑抽到 _filter_cards_for_user —— /api/export/xlsx 共用同一套，
     #   保证「页面筛选条件对导出结果生效」（2026-11-04 需求5）
+    # T-267i390：**详情（card_id）不看结存筛选** —— 周报工作台/消息跳转必须能进已结存事项
+    _sealed_mode = 'show' if card_id else ((sealed or 'hide').strip() or 'hide')
     mine, week_options, col_hit_keys = _filter_cards_for_user(
         username, boards, columns,
         board_id=board_id, board_ids=board_ids, status=status, owner=owner,
         column=column, q=q, created_start=created_start, created_end=created_end,
         cc=cc, week=week, person=person, years=years, due_dates=due_dates,
-        card_id=card_id, parent_id=parent_id, level='top')
+        card_id=card_id, parent_id=parent_id, level='top', sealed_mode=_sealed_mode)
     total = len(mine)
     # 板块元信息 + 进度统计：基于**全量**过滤结果，不受分页影响，
     # 否则板块进度条上的「已完成/总数」会与实际列出的事项对不上
@@ -3995,13 +4006,14 @@ def cards(board_id: Optional[str] = None, status: Optional[str] = None,
     _vc_ids = None
     if not board_id and board_ids:
         _vc_ids = {x.strip() for x in board_ids.split(',') if x.strip()}
-    cols_meta = visible_columns(username, boards, columns, board_id, counts, board_ids=_vc_ids)
+    cols_meta = visible_columns(username, boards, columns, board_id, counts, board_ids=_vc_ids,
+                                sealed_mode=_sealed_mode)   # T-267i390：三态随筛选下发
     if column:
         cols_meta = [c for c in cols_meta if c['column_name'] == column]
     # 徽标 n/N 全量板块清单（T-212-ter-4）：cols_meta 受 curBoards 裁剪——未选中看板
     # 无判定数据，架构/看板徽标的 n 无法联动筛选。额外下发**全量可见板块**（不带
     # 看板过滤，仅供徽标统计；内容区渲染仍用裁剪后的 cols_meta，行为不变）。
-    all_cols_meta = visible_columns(username, boards, columns, None, None)
+    all_cols_meta = visible_columns(username, boards, columns, None, None, sealed_mode=_sealed_mode)
     # 板块命中清单（供前端把该板块的事项归到一起展示）
     col_hits = [c for c in cols_meta if c['col_key'] in col_hit_keys] if q else []
     start = (page - 1) * size
@@ -4743,6 +4755,12 @@ async def update_card(card_id: str, req: CardUpdate, username: str = Depends(req
               'FROM cards WHERE card_id=? AND deleted=0', (card_id,))
     if not cur:
         raise HTTPException(404, '卡片不存在或已删除')
+    # T-267i390（用户 2026-12-14）：**结存 = 终态** —— 结存板块下的事项一律不可改写
+    #   （含状态/负责人/参与人/内容；如需操作先在【结存】中解封）
+    _sealed_row = dbq('SELECT sealed FROM board_columns WHERE board_id=? AND column_id=?',
+                      (cur[0]['board_id'], cur[0]['column_id'] or ''))
+    if _sealed_row and (_sealed_row[0]['sealed'] or 0):
+        raise HTTPException(403, '该事项所属板块已结存（终态，不可修改）；如需操作请先在【结存】中解封')
     # 分级权限（2026-11-02）：修改事项分两档 ——
     #   · 内容字段（状态/描述/时间/周数…）→ 参与人级即可（OP_EDIT_CONTENT）
     #   · 归属类字段（负责人 owner / 参与人 cc）→ 需负责人级，且**单独判定**
@@ -5232,6 +5250,15 @@ async def save_columns_seal(board_id: str, req: ColumnsSealReq,
         to = 1 if c['col_key'] in want else 0
         if (c['sealed'] or 0) != to:
             dbe('UPDATE board_columns SET sealed=? WHERE col_key=?', (to, c['col_key']))
+            # T-267i390（用户 2026-12-14）：**结存 = 与完成同等的终态** ——
+            #   结存时固化小组/负责人/参与人（后续组织架构调整、移组都不再改写）；
+            #   解封只释放「结存」这层锁定，板块仍完成则保留。
+            _r = dbq('SELECT board_id, column_id FROM board_columns WHERE col_key=?', (c['col_key'],))
+            if _r:
+                if to:
+                    _snap_lock_column(_r[0]['board_id'], _r[0]['column_id'], username, kind='sealed')
+                else:
+                    _snap_unlock_column(_r[0]['board_id'], _r[0]['column_id'], username, kind='sealed')
             on += to
             off += (1 - to)
     audit_log(username, client_ip(request), 'update', f'看板 {board_id} 板块结存',
@@ -6092,9 +6119,14 @@ def _delete_card_core(card_id: str, username: str, request=None) -> int:
     ⚠️ 锁在全部校验通过后才认领，且失败路径必须释放 —— 否则一次 403 会把锁
     泄漏到超时，阻塞包括管理员在内的后续删除（T-198 实测踩坑）。
     """
-    cur_row = dbq('SELECT board_id FROM cards WHERE card_id=? AND deleted=0', (card_id,))
+    cur_row = dbq('SELECT board_id, column_id FROM cards WHERE card_id=? AND deleted=0', (card_id,))
     if not cur_row:
         raise HTTPException(404, '卡片不存在或已删除')
+    # T-267i390：结存板块下的事项不可删除（终态冻结）
+    _sl = dbq('SELECT sealed FROM board_columns WHERE board_id=? AND column_id=?',
+              (cur_row[0]['board_id'], cur_row[0]['column_id'] or ''))
+    if _sl and (_sl[0]['sealed'] or 0):
+        raise HTTPException(403, '该事项所属板块已结存（终态），不可删除；如需操作请先在【结存】中解封')
     # T-239：综合追加人员（无原生身份）仅可查看与评论 —— 禁止删除
     if _syn_write_denied(username, card_id=card_id):
         raise HTTPException(403, '综合看板追加人员仅可查看与评论，如需编辑请联系负责人或管理员')
@@ -13801,7 +13833,8 @@ def _snap_unlock_card(card_id, by='system'):
     audit_log(by, '', 'update', f'卡片 {card_id}', '撤销完成，解除基本信息锁定', 'success')
 
 
-def _snap_lock_column(board_id, column_id, by='system'):
+def _snap_lock_column(board_id, column_id, by='system', kind='done'):
+    """板块完成 / **结存** → 固化 小组/负责人/参与人（T-267i390：结存与完成同等终态）。"""
     r = dbq('SELECT owner, participants, node_id, snap_json FROM board_columns WHERE board_id=? AND column_id=?',
             (board_id, column_id))
     if not r or r[0]['snap_json']:
@@ -13810,12 +13843,22 @@ def _snap_lock_column(board_id, column_id, by='system'):
     nid = _wk_row_group_node(board_id, column_id, '', '')
     snap = {'node_id': int(nid or 0), 'node_name': _wk_node_name(int(nid or 0)) if nid else '',
             'owner': c['owner'] or '', 'cc': c['participants'] or '',
+            'kind': kind,
             'locked_at': time.strftime('%Y-%m-%d %H:%M:%S'), 'by': by}
     dbe('UPDATE board_columns SET snap_json=? WHERE board_id=? AND column_id=?',
         (json.dumps(snap, ensure_ascii=False), board_id, column_id))
 
 
-def _snap_unlock_column(board_id, column_id, by='system'):
+def _snap_unlock_column(board_id, column_id, by='system', kind=None):
+    """解除板块快照。`kind='sealed'` 时若板块仍为**已完成**则保留快照（另一终态仍在）。"""
+    if kind == 'sealed':
+        r = dbq('SELECT completion FROM board_columns WHERE board_id=? AND column_id=?', (board_id, column_id))
+        if r and (r[0]['completion'] or '') == 'done':
+            return
+    if kind == 'done':
+        r = dbq('SELECT sealed FROM board_columns WHERE board_id=? AND column_id=?', (board_id, column_id))
+        if r and (r[0]['sealed'] or 0):
+            return
     dbe("UPDATE board_columns SET snap_json='' WHERE board_id=? AND column_id=?", (board_id, column_id))
     audit_log(by, '', 'update', f'板块 {board_id}/{column_id}', '撤销完成，解除基本信息锁定', 'success')
 

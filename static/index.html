@@ -6114,6 +6114,11 @@ function refreshToolbarOps(canEdit){
   ROW_OPS['colOps']=[];
   if(canEdit)ROW_OPS['colOps'].push({label:'＋ 新建板块',fn:function(){openColumnModal();}});
   ROW_OPS['colOps'].push(
+    /* T-267i390（用户 2026-12-14）：结存可见性 —— 三态单选，默认「隐藏结存」 */
+    {label:'结存可见性：'+sealedModeLabel(),children:[
+      {label:(SEALED_MODE==='hide'?'✓ ':'　')+'隐藏结存',fn:function(){setSealedMode('hide');}},
+      {label:(SEALED_MODE==='only'?'✓ ':'　')+'仅看结存',fn:function(){setSealedMode('only');}},
+      {label:(SEALED_MODE==='show'?'✓ ':'　')+'结存可见',fn:function(){setSealedMode('show');}}]},
     {label:'展开板块',fn:function(){expandAll();}},
     {label:'折叠板块',fn:function(){collapseAll();}},
     {label:'排序设定',fn:function(){openSortSetModal();}},
@@ -8367,8 +8372,21 @@ async function deleteNotice(id){
 // ---------- 页面筛选参数（reload 与导出共用）----------
 // 2026-11-04 需求5：导出必须反映**当前页面筛选条件** → 参数构造只写一份，
 // reload() 与 exportXlsx() 都调用它 → 口径不会漂移。
+/* T-267i390（用户 2026-12-14）：结存可见性三态 —— hide(默认) / only / show。
+   入口在板块筛选栏的 ⋯ 菜单；周报工作台的事项跳转**不走这个筛选**（详情接口单卡不受限）。 */
+var SEALED_MODE='hide';
+function setSealedMode(m){
+  if(['hide','only','show'].indexOf(m)<0)return;
+  SEALED_MODE=m;
+  if(typeof refreshToolbarOps==='function')refreshToolbarOps(bcCanOpenBoardConfig?bcCanOpenBoardConfig():false);
+  if(typeof closeRowOps==='function')closeRowOps();
+  syncFilterHint&&syncFilterHint();
+  reload(1);
+}
+function sealedModeLabel(){return {hide:'隐藏结存',only:'仅看结存',show:'结存可见'}[SEALED_MODE]||'隐藏结存';}
 function buildFilterParams(extra){
   const ps=new URLSearchParams();
+  ps.set('sealed',SEALED_MODE);   /* T-267i390：结存可见性 */
   const q=document.getElementById('searchInput').value.trim();
   // 状态筛选：来自统计卡片的点击多选（2026-11-04，状态下拉已移除）
   const st=[...STATUS_SEL].join(',');
