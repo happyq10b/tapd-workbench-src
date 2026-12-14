@@ -11878,6 +11878,15 @@ function applyDimOptions(){
         .map(function(o){return '<option value="'+esc(o.value)+'">'+esc(o.value)+'</option>';}).join('');
       if(old)sb.value=old;
     }
+    /* 板块排序的「类别」权重随字典顺序重建（新增/改名/调序后排序一致） */
+    if(typeof SORT_ENUM!=='undefined'&&SORT_ENUM&&SORT_ENUM.category){
+      var co={};CAT_OPTS.forEach(function(o,i){co[o[0]]=i;});
+      co.__max=CAT_OPTS.length;SORT_ENUM.category=co;
+    }
+    /* 周报工作台正开着 → 立即按新字典重排/重渲染（增删改名即时生效） */
+    if(typeof WK!=='undefined'&&WK&&WK.rows&&document.getElementById('wkRows')){
+      if(typeof wkRefreshRows==='function')wkRefreshRows();
+    }
   }catch(e){}
 }
 function _dimVisible(dimKey){
@@ -19950,6 +19959,20 @@ function _wkApplyWorkbenchLimits(){
   if(bn)WKLEN.boardName=bn.max||0;
 }
 var WK_CATS=['年度重点工作','业财融合工作','财务数智化工作','其他重点工作','文化及团队建设'];
+/* T-267i397（用户 2026-12-14「维度增删改要作用到周报工作台」）：
+   周报类别分组 = 维度配置里**未隐藏**的类别（字典顺序），再补上本表实际出现、
+   但字典里没有的类别（历史值/已删除值）——否则新增类别不显示、删除后旧数据丢行。 */
+function wkCatsForRows(rows){
+  var base=[];
+  try{ if(typeof _dimVisible==='function')base=_dimVisible('category')||[]; }catch(e){}
+  if(!base.length)base=WK_CATS.slice();
+  var extra=[];
+  (rows||[]).forEach(function(r){
+    var c=String((r&&r.category)||'').trim()||'年度重点工作';
+    if(base.indexOf(c)<0&&extra.indexOf(c)<0)extra.push(c);
+  });
+  return base.concat(extra);
+}
 /* T-267i84：字段长度上限（与后端 WK_FIELD_MAX 同口径）——合并后文本变长，超限在保存/提交前拦截 */
 var WK_MAX={board:500,item:1000,progress:9000,src_card:2000,src_name:500};
 /* T-267i91：周报各字段上限可由超管在【字数限制】页配置 → 前端上限随之变化
@@ -20214,6 +20237,8 @@ function wkLoadPage(){
     }
     _wkMergeCardNames(info.items);                 // T-250u：链接名称兜底
     body.innerHTML=wkFillHtml(info);   // T-265：删除【我的周报待办】板块
+    /* T-267i397：字典未就绪（首屏早于 /api/dims 返回）→ 取到后按真实类别重渲染周报分组 */
+    if(!DIM_DATA)loadDims(true).then(function(){if(typeof wkRefreshRows==='function')wkRefreshRows();});
     /* T-267i261（用户 2026-12-09）：组员页列出「我的小组」（任命组 / 协同组），勾选后按组拉取 */
     if(info.ctx&&info.ctx.role_key==='member'){
       api('/api/weekly/my_groups?week='+encodeURIComponent(WK.week)+'&role='+encodeURIComponent(WK.role||'')).then(function(g){
@@ -20637,7 +20662,7 @@ function wkRowsHtml(){
   all.forEach(function(e){(cats[e.r.category]=cats[e.r.category]||[]).push(e)});
   var h='';
   if(WK.srcFilter.length&&!all.length)return '<div class="wk-hint" style="padding:16px">当前表格中没有匹配所选来源人的行——可点击周报集成卡中的姓名调整或取消。</div>';
-  WK_CATS.forEach(function(cat){
+  wkCatsForRows(all).forEach(function(cat){
     var folded=!!WK.fold[cat];            // T-250p：类别折叠态（重渲染保留）
     var picking=!!WK.pickAll;              // T-267i94：全局勾选态（所有类别同时可勾选）
     h+='<div class="wk-catwrap'+(folded?' folded':'')+'">'
@@ -21583,7 +21608,7 @@ function _wkAsmScroll(){var sec=document.getElementById('wkRows');if(sec)sec.scr
 function _wkSortByBoardSrc(rows){
   var rk=(WK.info&&WK.info.ctx)?WK.info.ctx.role_key:'';
   if(rk!=='group_leader')return rows;
-  var ord={};WK_CATS.forEach(function(c,i){ord[c]=i;});
+  var ord={};wkCatsForRows(rows).forEach(function(c,i){ord[c]=i;});
   var idx=(rows||[]).map(function(r,i){return {r:r,i:i};});
   idx.sort(function(a,b){
     var ca=ord[a.r.category], cb=ord[b.r.category];

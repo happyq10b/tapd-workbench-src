@@ -12907,9 +12907,9 @@ def export_xlsx(board_id: str = '', board_ids: str = '', status: str = '',
     # 枚举值 → 权重；未知值排枚举之后（= 枚举长度）。nature/category 取板块维度值。
     _ENUM_W = {
         'status': {'notstarted': 0, 'progressing': 1, 'done': 2, 'open': 3},
-        'nature': {'日常': 0, '专项': 1},
-        'category': {'年度重点工作': 0, '业财融合工作': 1, '财务数智化工作': 2,
-                     '其他重点工作': 3, '文化及团队建设': 4},
+        # T-267i397：性质/类别权重取【维度配置】顺序（增删改名后排序同步）
+        'nature': {v: i for i, v in enumerate(_col_natures())},
+        'category': {v: i for i, v in enumerate(_col_categories())},
     }
     _ENUM_KEY = {'status': 'status', 'nature': '_col_nature', 'category': '_col_category'}
 
@@ -16970,6 +16970,9 @@ def dim_rename(dim_id: int, req: DimRenameReq,
         if r['scope'] == 'column' and r['dim_key'] in ('category', 'nature'):
             dbe('UPDATE board_columns SET %s=? WHERE %s=?' % (r['dim_key'], r['dim_key']),
                 (new, r['value']))
+            # T-267i397：周报工作台的历史行同样全盘迭代（否则周报仍按旧类别分组）
+            if r['dim_key'] == 'category':
+                dbe('UPDATE weekly_report_items SET category=? WHERE category=?', (new, r['value']))
         dbe('UPDATE dim_options SET value=? WHERE id=?', (new, dim_id))
         kind = 'global'
     else:
