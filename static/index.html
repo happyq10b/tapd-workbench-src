@@ -21046,8 +21046,13 @@ function wkSortRows(catArg){
 }
 /* T-267i84：行来源名（显示口径统一）——集成行=下级归属；合并行=存储来源；其余=链接事项负责人 */
 function _wkRowSrcNames(r){
-  /* T-267i357（用户 2026-12-11）：提交进入下一节点后，来源统一为「组名-姓名」——
-     有这个标记就以它为准展示（原 src_name/责任人反查不再覆盖）。 */
+  /* T-267i402（用户 2026-12-14）：**来源链**优先 —— 完整展示每个节点及先后顺序，
+     形如「计涛涛 › 施志娴 › 柯培琳」（不覆盖、不合并历史节点）。 */
+  if(r&&r.src_chain&&r.src_chain.length){
+    var _ct=r.src_chain.map(function(n){return (n&&n.name)||'';}).filter(Boolean).join(' › ');
+    if(_ct)return [_ct];
+  }
+  /* T-267i357：无链时退回「组名-姓名」 */
   if(r&&r.src_label)return [String(r.src_label)];
   var nms=String(r.src_name||'').split(';').filter(Boolean);
   if(r._grp==='mg')return nms;
@@ -21334,6 +21339,8 @@ function _wkSyncSrcFromLinks(i,done){
     else miss.push(id);                            // 索引缺卡或缺 owner（分页遗漏/行数据合并无 owner）
   });
   r.src_name=out.join(';');
+  /* T-267i402：重新挂链接 = 新的来源起点（以事项负责人起链），提交时在链尾追加本人 */
+  r.src_chain=out.map(function(nm2,i){return {name:nm2,account:'',role:'',at:'',prev:i-1};});
   /* T-267i368（用户 2026-12-11「新增的来源怎么没有小组」）：手工行/新链行的来源同样带「组名-」
      —— 组名取当前视角的小组（手工行的看板属于本人当前小组）；多人来源先留空，保存后由后端兜底补。 */
   var _grpNm='';
@@ -23018,7 +23025,9 @@ function _hkItemsTable(items,rep,flows){
   /* T-267i77：改用 WkTable 组件渲染——零溢出（百分比列宽+固定布局+长文换行）、可拖拽列宽、宽度按 key 记忆；
      组件表不带 data-fld → 与全局像素列宽机制完全隔离 */
   var its=(items||[]).map(function(row){
-    var nms=String(row.src_name||'').split(';').filter(Boolean);
+    var _chain=(row.src_chain&&row.src_chain.length)
+      ? row.src_chain.map(function(n){return (n&&n.name)||'';}).filter(Boolean).join(' › ') : '';
+    var nms=_chain?[_chain]:String(row.src_name||'').split(';').filter(Boolean);
     var links=String(row.src_card||'').split(';').filter(Boolean).map(function(id){
       var nm=wkCardName(id)||row.item||'';   // T-267i2：下级专属板块的卡对上级不可见 → 用行内事项名快照兜底（T-250u 口径），不再显示「事项」占位
       return '<span class="wk-chip wk-linkchip" title="打开事项详情（工作台）"><span class="wk-lname wk-jump" style="font-size:11px" onclick="wkOpenCard(\''+wkEsc(id)+'\')">'+wkEsc(nm||'事项')+'</span></span>';

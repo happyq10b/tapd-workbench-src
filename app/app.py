@@ -14093,11 +14093,85 @@ def _wk_role_cn(account):
     return ''
 
 
+# ── 来源链（T-267i402 用户 2026-12-14）──────────────────────────────────────
+# 来源改为**链式结构**：每个提交节点都保留，顺序与前后关系（prev）不覆盖、不合并；
+# 每次提交只在链尾追加当前提交人。存 `weekly_report_items.src_chain`（JSON 数组）。
+def _wk_chain_load(s):
+    if isinstance(s, list):
+        return s
+    try:
+        arr = json.loads(s or '[]')
+    except Exception:
+        arr = []
+    return arr if isinstance(arr, list) else []
+
+
+def _wk_chain_dump(arr):
+    return json.dumps(arr or [], ensure_ascii=False)
+
+
+def _wk_chain_text(arr):
+    """展示用：`计涛涛 › 施志娴 › 柯培琳`。"""
+    return ' › '.join([str((n or {}).get('name') or '').strip()
+                       for n in (arr or []) if (n or {}).get('name')])
+
+
+def _wk_chain_from_names(names):
+    out = []
+    for nm in names or []:
+        nm = str(nm or '').strip()
+        if not nm:
+            continue
+        out.append({'name': nm, 'account': '', 'role': '', 'at': '', 'prev': len(out) - 1})
+    return out
+
+
+def _wk_chain_append(arr, username, role=''):
+    """链尾追加当前提交人（同一人连续提交不重复追加）。"""
+    arr = _wk_chain_load(arr)
+    nm = _wk_member_name(username)
+    if arr and (arr[-1].get('account') == username or arr[-1].get('name') == nm):
+        return arr
+    arr = arr + [{'name': nm, 'account': username, 'role': role or '',
+                  'at': _wk_now(), 'prev': len(arr) - 1}]
+    return arr
+
+
+def _wk_chain_append_report(rid, username, role=''):
+    """提交时：给该报告的每一行追加来源节点（链尾）。"""
+    for it in dbq('SELECT seq, src_name, src_chain FROM weekly_report_items WHERE report_id=?', (rid,)):
+        chain = _wk_chain_load(it['src_chain'])
+        if not chain:
+            chain = _wk_chain_from_names(
+                [x for x in str(it['src_name'] or '').replace('；', ';').split(';') if x.strip()])
+        chain = _wk_chain_append(chain, username, role)
+        tail = (chain[-1] or {}).get('name') if chain else (it['src_name'] or '')
+        dbe('UPDATE weekly_report_items SET src_chain=?, src_name=? WHERE report_id=? AND seq=?',
+            (_wk_chain_dump(chain), tail, rid, it['seq']))
+
+
+def _wk_chain_of_card(card_id, owner_names):
+    """拉取：该事项**已有的来源链**优先（最近一份带链的报告），否则以事项负责人起链。"""
+    if card_id:
+        row = dbq("""SELECT i.src_chain FROM weekly_report_items i
+                     WHERE instr(i.src_card, ?)>0 AND IFNULL(i.src_chain,'')<>''
+                     ORDER BY i.report_id DESC, i.seq DESC LIMIT 1""", (card_id,))
+        if row:
+            ch = _wk_chain_load(row[0]['src_chain'])
+            # 迁移生成的**单节点 legacy 链**不可靠（旧数据来源可能就是提交人自己）→ 不用；
+            # 多节点或含真实提交节点的链才继承，保证链条真实完整。
+            if ch and (len(ch) > 1 or any(not n.get('legacy') for n in ch)):
+                return ch
+    return _wk_chain_from_names(owner_names)
+
+
 def _wk_backfill_src_label(items, owner):
     """T-267i366：老数据没有 src_label 时，按「来源人所在小组」补出「组名-姓名」用于展示。
     来源人按姓名反查账号；查不到或非单人名则退回报告所属节点。"""
     _nm2acc = None
     for it in items or []:
+        # T-267i402：链字段统一转为数组下发
+        it['src_chain'] = _wk_chain_load(it.get('src_chain'))
         nm = str(it.get('src_name') or '').strip()
         if not nm or ';' in nm:
             continue
@@ -15019,8 +15093,13 @@ def _wk_replace_items(rid, content):
     _wfm = _wk_field_max()          # T-267i91：读配置（一次取值，供本函数内所有行复用）
     dbe('DELETE FROM weekly_report_items WHERE report_id=?', (rid,))
     for i, it in enumerate(content or []):
-        dbe('''INSERT INTO weekly_report_items (report_id, seq, category, board, item, progress, src_card, src_name, src_grp, src_label)
-               VALUES (?,?,?,?,?,?,?,?,?,?)''',
+        # T-267i402：来源链随行持久化（客户端回传的链原样保留；缺失则按 src_name 起链）
+        _chain = _wk_chain_load(it.get('src_chain'))
+        if not _chain:
+            _chain = _wk_chain_from_names(
+                [x for x in str(it.get('src_name') or '').replace('；', ';').split(';') if x.strip()])
+        dbe('''INSERT INTO weekly_report_items (report_id, seq, category, board, item, progress, src_card, src_name, src_grp, src_label, src_chain)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?)''',
             (rid, i, (it.get('category') or '')[:40], (it.get('board') or '')[:_wfm['board']],
              (it.get('item') or '')[:_wfm['item']], (it.get('progress') or '')[:_wfm['progress']],
              (it.get('src_card') or it.get('card_id') or '')[:_wfm['src_card']],   # T-250u：多链接「;」拼接
@@ -15029,22 +15108,17 @@ def _wk_replace_items(rid, content):
              # T-267i378：带事项链接的行，来源组名以**服务端按看板/来源人**解析为准 ——
              #   前端可能按当前视角小组算错（组长跨组时把统筹的行标成内控组），这里丢弃前端值，
              #   读取时由 `_wk_backfill_src_label` 重新补。
-             ('' if (it.get('src_card') or it.get('card_id')) else (it.get('src_label') or ''))[:60]))
+             ('' if (it.get('src_card') or it.get('card_id')) else (it.get('src_label') or ''))[:60],
+             _wk_chain_dump(_chain)))
 
 
 _WK_PROCESS_ROLES = ('dept_clerk', 'center_clerk')   # 文书 = 加工环节
 
 
 def _wk_stamp_src(rid, username, role_key, node_id):
-    """T-267i357（用户 2026-12-11）：周报**提交并进入下一个节点**时，来源统一重置为「上一用户」，
-    展示为「组名-姓名」；且**只改本次提交的这份报告**——下级自己的原件与历史记录原样不动。
-    文书（部门文书 / 中心文书）提交只是加工动作，不参与来源迭代。"""
-    if (role_key or '') in _WK_PROCESS_ROLES:
-        return False
-    nm = _wk_member_name(username)
-    grp = _wk_node_name(int(node_id or 0)) if node_id else ''
-    label = ('%s-%s' % (grp, nm)) if grp else nm
-    dbe('UPDATE weekly_report_items SET src_label=? WHERE report_id=?', (label, rid))
+    """T-267i402（用户 2026-12-14）：**来源链** —— 提交只在链尾追加当前提交人，
+    不覆盖、不删除、不合并任何历史节点（旧实现是重置 src_label，导致链路被抹掉）。"""
+    _wk_chain_append_report(rid, username, role_key)
     return True
 
 
@@ -15087,7 +15161,7 @@ def weekly_info(week: str = '', role: str = '', username: str = Depends(require_
         rej = next((f for f in flows if f['action'] == 'reject'), None)
         reject = rej['comment'] if rej else ''
         # T-250d：已保存的快照行（含 src_card 跳转来源）随 info 下发，前端恢复表格
-        items = [dict(r) for r in dbq('SELECT seq, category, board, item, progress, src_card, src_name, src_grp, src_label'
+        items = [dict(r) for r in dbq('SELECT seq, category, board, item, progress, src_card, src_name, src_grp, src_label, src_chain'
                                       ' FROM weekly_report_items WHERE report_id=? ORDER BY seq', (my['id'],))]
         _wk_items_with_board(items)     # T-267i223：组员编辑表格【看板】列
         _wk_backfill_src_label(items, my['username'])   # T-267i366：老数据补「组名-姓名」
@@ -15106,9 +15180,11 @@ def weekly_info(week: str = '', role: str = '', username: str = Depends(require_
                           FROM weekly_reports WHERE week=? AND username=? AND level=1 ORDER BY id''',
                       (week, username)):
             _items = [dict(x) for x in dbq(
-                'SELECT seq, category, board, item, progress, src_card, src_name, src_grp, src_label'
+                'SELECT seq, category, board, item, progress, src_card, src_name, src_grp, src_label, src_chain'
                 ' FROM weekly_report_items WHERE report_id=? ORDER BY seq', (_r['id'],))]
             _wk_items_with_board(_items)
+            for _it in _items:
+                _it['src_chain'] = _wk_chain_load(_it.get('src_chain'))   # T-267i402
             _wk_items_with_dest(_items, username, _r['node_id'])   # T-267i228：组员【去向】列（按分片节点回退）
             parts.append({'id': _r['id'], 'node_id': _r['node_id'],
                           'node_name': _wk_node_name(_r['node_id']),
@@ -15222,7 +15298,9 @@ def weekly_pull(week: str = '', scope: str = '', role: str = '', groups: str = '
                     'dest': _dest_map.get(r['board_id'], '') or _dest_fb,   # T-267i228：去向（绑定小组组长）
                     'src_name': _src_nm,
                     'src_label': (('%s-%s' % (_rgrp, _src_nm))
-                                  if (_rgrp and _src_nm and ';' not in _src_nm) else _src_nm)})
+                                  if (_rgrp and _src_nm and ';' not in _src_nm) else _src_nm),
+                    # T-267i402：**继承已有来源链**（同一事项此前提交过的链），无则按负责人起链
+                    'src_chain': _wk_chain_of_card(r['card_id'], _srcs)})
     # T-267i261（用户 2026-12-09）：组员按勾选小组拉取 —— 只保留事项归属在该组的分片；
     #   勾选但当周无事项的小组 → empty_groups（前端提示「该组当周无汇报事项」）。
     _empty_groups = []
@@ -15346,7 +15424,7 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', username
         if not rep:
             continue
         n = 0
-        _items = [dict(x) for x in dbq('SELECT category, board, item, progress, src_card, src_name'
+        _items = [dict(x) for x in dbq('SELECT category, board, item, progress, src_card, src_name, src_chain'
                                        ' FROM weekly_report_items WHERE report_id=? ORDER BY seq',
                                        (rep['id'],))]
         _bn_map = _wk_board_name_map([x.get('src_card') for x in _items])
@@ -15361,22 +15439,23 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', username
                 _skip_idle += 1
                 continue
             # T-267i278：不再按看板范围过滤（见上），保留 _skip_scope 计数为 0 兼容前端
-            # T-267i401（用户 2026-12-14）：**来源迭代按角色** ——
-            #   · 两个文书（部门文书/中心文书）是中间角色，**不得改变来源**，沿用行上原值；
-            #   · 其他角色（组长/部门长/中心负责人…）迭代为**直接下级提交人**（c['name']），
-            #     不再沿用下级行里的原始来源，更不能写成本人。
-            if (ctx.get('role_key') or '') in ('dept_clerk', 'center_clerk'):
-                _nm_src = r['src_name'] or c['name']
-                _nid_row = _wk_row_target_node(r, c['account'], int(c.get('node_id') or 0))
-                _grp_row = _wk_node_name(_nid_row) if _nid_row else (c.get('node_name') or '')
-            else:
-                _nm_src = c['name']
-                # 组名取**实际取用的这份报告**所属节点（跨组兼职时 children 的节点可能不是这份报告）
-                _grp_row = _wk_node_name(int(rep['node_id'] or 0)) or (c.get('node_name') or '')
+            # T-267i402（用户 2026-12-14）：**来源链原样继承** —— 下级行已有的全部节点
+            #   （含先后与 prev 关系）一并带入，不覆盖、不合并；链尾不是该下级时补一个节点
+            #   （旧数据只有单节点链的情况）。
+            _chain = _wk_chain_load(r.get('src_chain'))
+            if not _chain:
+                _chain = _wk_chain_from_names(
+                    [x for x in str(r['src_name'] or '').replace('；', ';').split(';') if x.strip()])
+            if (not _chain) or (_chain[-1].get('name') != c['name']):
+                _chain = _wk_chain_append(_chain, c['account'], c.get('role_key') or '')
+            _tail = (_chain[-1].get('name') if _chain else '') or (r['src_name'] or c['name'])
+            # 组名取**实际取用的这份报告**所属节点（跨组兼职时 children 的节点可能不是这份报告）
+            _grp_row = _wk_node_name(int(rep['node_id'] or 0)) or (c.get('node_name') or '')
             rows.append({'category': r['category'] or COLUMN_CATEGORY_DEFAULT, 'board': r['board'],
                          'item': r['item'], 'progress': r['progress'],
-                         'src_card': r['src_card'] or '', 'src_name': _nm_src,
-                         'src_label': (('%s-%s' % (_grp_row, _nm_src)) if _grp_row else _nm_src),
+                         'src_card': r['src_card'] or '', 'src_name': _tail,
+                         'src_label': (('%s-%s' % (_grp_row, _tail)) if _grp_row else _tail),
+                         'src_chain': _chain,
                          'board_name': _wk_join_board_names(r['src_card'], _bn_map)})
             n += 1
         sources.append({'account': c['account'], 'name': c['name'], 'status': c['status'], 'rows': n})
@@ -16021,7 +16100,7 @@ def weekly_view(week: str = '', target: str = '', level: int = 0, node: int = 0,
         if (not edge or edge['account'] != username) and not (
                 rep['level'] == 1 and _wk_special_leader_covers(username, target)):
             raise HTTPException(403, '您不是该成员的周报审核人，无权查看')
-    items = _wk_backfill_src_label([dict(r) for r in dbq('SELECT seq, category, board, item, progress, src_card, src_name, src_grp, src_label FROM weekly_report_items'
+    items = _wk_backfill_src_label([dict(r) for r in dbq('SELECT seq, category, board, item, progress, src_card, src_name, src_grp, src_label, src_chain FROM weekly_report_items'
                                   ' WHERE report_id=? ORDER BY seq', (rep['id'],))], rep['username'])
     flows = [dict(r) for r in dbq('SELECT reviewer, action, comment, created_at FROM weekly_report_flows'
                                   ' WHERE report_id=? ORDER BY id DESC LIMIT 10', (rep['id'],))]
@@ -16589,9 +16668,11 @@ def weekly_parts(week: str = '', level: int = 1, username: str = Depends(require
                     FROM weekly_reports WHERE week=? AND username=? AND level=? ORDER BY id""",
                  (week, username, level)):
         items = [dict(x) for x in dbq(
-            "SELECT seq, category, board, item, progress, src_card, src_name, src_grp, src_label"
+            "SELECT seq, category, board, item, progress, src_card, src_name, src_grp, src_label, src_chain"
             " FROM weekly_report_items WHERE report_id=? ORDER BY seq", (r['id'],))]
         _wk_items_with_board(items)
+        for _it in items:
+            _it['src_chain'] = _wk_chain_load(_it.get('src_chain'))   # T-267i402
         _wk_items_with_dest(items, username, r['node_id'])   # T-267i228：组员【去向】列
         out.append({'id': r['id'], 'node_id': r['node_id'], 'node_name': _wk_node_name(r['node_id']),
                     'status': r['status'], 'title': r['title'], 'extras': r['extras'] or '',
@@ -16607,7 +16688,7 @@ def weekly_items(report_id: int = 0, scope: int = 0, username: str = Depends(req
         raise HTTPException(404, '该周报记录不存在（或已删除）')
     if row['username'] != username and not is_admin(username):
         raise HTTPException(403, '仅可读取本人的周报内容')
-    items = [dict(r) for r in dbq('''SELECT seq, category, board, item, progress, src_card, src_name, src_grp, src_label
+    items = [dict(r) for r in dbq('''SELECT seq, category, board, item, progress, src_card, src_name, src_grp, src_label, src_chain
                                      FROM weekly_report_items WHERE report_id=? ORDER BY seq''', (report_id,))]
     _wk_items_with_board(items)     # T-267i223：组员编辑表格【看板】列
     _wk_backfill_src_label(items, row['username'])   # T-267i366：老数据补「组名-姓名」
