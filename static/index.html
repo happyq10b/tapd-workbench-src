@@ -20943,18 +20943,19 @@ function _wkTextLines(txt){
           .map(function(x){return _wkStripSeq(x).trim();})
           .filter(function(x){return x!=='';});
 }
-/* T-267i413（用户 2026-12-14「本案例作为正文的部分，变成了新的点」）：
+/* T-267i413/i415（用户 2026-12-14：「本案例作为正文的部分，变成了新的点」→ 后改为「有强序号就不必空行间隔」）：
    把一段多行正文拆成**事项块**——块 = 首行（会被编号）+ 续行（正文，保留缩进）。
-   分块只认两种**结构性信号**（不做内容猜测，避免反方向的误判）：
-     ① **空行** —— 合并/重编号时会在不同事项之间强制写入（最可靠的人工可见信号）；
-     ② **行首序号** `1.` / `2、` / `3．` —— 兼容老数据与用户自写的序号。
-   其余行一律视为上一块的续行：**一行正文不会再被当成新的一点**。 */
+   **唯一的分块信号是「行首序号」**（T-267i414 的强序号保证每个事项都有号：
+   回车自动续号、删号即变正文）：
+     · `1.` / `2、` / `3．` 开头的行 → 新事项块；
+     · 其余行 → 上一块的续行（顶格的补全角缩进）；
+     · **空行忽略**（不当作分隔，也不当作事项——避免「删号留空行后随手写的正文变成新点」）。 */
 function _wkSplitBlocks(txt){
   var out=[],cur=null;
   String(txt==null?'':txt).split('\n').forEach(function(line){
     var t=String(line).replace(/\s+$/,'');
-    if(t.trim()===''){cur=null;return;}                        // ① 空行 = 块边界
-    var m=/^[ \t\u3000]*\d+[.、．][ \t]*/.exec(t);             // ② 行首序号 = 新块
+    if(t.trim()==='')return;                                  // 空行忽略（不作为分块信号）
+    var m=/^[ \t\u3000]*\d+[.、．][ \t]*/.exec(t);             // 行首序号 = 新块
     if(m){cur={head:t.slice(m[0].length).trim(),cont:[]};out.push(cur);return;}
     if(!cur){cur={head:t.trim(),cont:[]};out.push(cur);return;}
     /* 续行：有缩进原样保留；顶格的补全角缩进，明确「这是上一事项的正文」 */
@@ -21006,8 +21007,7 @@ function _wkRenumberPicked(){
     if(!blocks.length)return;
     var st=startOf[i]+1,out=[];
     blocks.forEach(function(b,k){
-      if(k)out.push('');                     // T-267i413：事项之间强制空行
-      out.push((st+k)+'. '+b.head);           // 清除旧序号后按新顺序重编号
+      out.push((st+k)+'. '+b.head);            // 清除旧序号后按新顺序重编号
       (b.cont||[]).forEach(function(l){out.push(l);});
     });
     r.progress=out.join('\n');
@@ -21432,14 +21432,12 @@ function wkCardName(id){var c=WK._cardIdx&&WK._cardIdx[id];return c?(c.card_name
    · 普通行（item 单行）：`n. 标题` + 换行 + `　　进展`（公文：正文另起、缩进 2 字符）；
    · 已合并体（item 为空、正文即行）：沿用逐行编号语义。 */
 function _wkMergeProgress(rows){
-  /* T-267i413：每个**事项块**只占一个序号；块内其余行是正文续行（保留缩进），
-     不同事项之间**强制插入一个空行** —— 下次合并/重编号据此分块，
-     不会再把「本案例作为正文的部分」误判成新的一点。 */
+  /* T-267i415：每个**事项块**只占一个序号，块内其余行是正文续行（保留缩进）；
+     有强序号（T-267i414）就不必再插空行间隔 —— 输出**紧凑**，靠「行首序号」分块。 */
   var blocks=[];
   (rows||[]).forEach(function(r){_wkBlocksOf(r).forEach(function(b){blocks.push(b);});});
   var out=[];
   blocks.forEach(function(b,i){
-    if(i)out.push('');
     out.push((i+1)+'. '+b.head);
     (b.cont||[]).forEach(function(l){out.push(l);});
   });
