@@ -17002,8 +17002,10 @@ def dim_rename(dim_id: int, req: DimRenameReq,
         raise HTTPException(400, '该名称已存在')
     kind = 'renamed'
     if req.global_iter:
-        if not (is_admin(username) or username == SUPER_ADMIN):
-            raise HTTPException(403, '「全盘迭代」仅管理员可用')
+        # T-267i399（用户 2026-12-14「全盘迭代风险过大」）：**独立收束到超级管理员**
+        #   （仅内置 admin 账号；普通管理员 role='admin' 亦无权限）
+        if username != SUPER_ADMIN:
+            raise HTTPException(403, '「全盘迭代」仅超级管理员可用')
         # 只有板块维度落到业务表（category / nature 是 board_columns 的列）
         if r['scope'] == 'column' and r['dim_key'] in ('category', 'nature'):
             dbe('UPDATE board_columns SET %s=? WHERE %s=?' % (r['dim_key'], r['dim_key']),

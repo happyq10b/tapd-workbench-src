@@ -11849,6 +11849,8 @@ function bcDeptShapeTree(dept){
    改名「后续迭代」只改字典（旧值留作隐藏项），「全盘迭代」同步刷历史数据（仅管理员）。 */
 var DIM_DATA=null, DIM_SCOPE='column', DIM_EDIT={id:0};
 function _dimAdmin(){return !!(ME&&(ME.is_admin||ME.username==='admin'||ME.is_super));}
+/* T-267i399：全盘迭代风险高 → 仅超级管理员（内置 admin）可见可用 */
+function _dimSuper(){return !!(ME&&ME.is_super);}
 function loadDims(force){
   if(DIM_DATA&&!force)return Promise.resolve(DIM_DATA);
   return api('/api/dims').then(function(d){DIM_DATA=d;applyDimOptions();return d;})
@@ -11997,7 +11999,7 @@ function _dimGroupHtml(dm){
         +'<span title="维度编号（改名不变）" style="min-width:66px;font:11px ui-monospace,Menlo,Consolas,monospace;color:var(--text3)">'+esc(o.code||'')+'</span>'
         +'<input class="form-input" id="dim_rn" value="'+esc(o.value)+'" style="flex:1;padding:3px 8px">'
         +'<button class="btn-default" data-dim-act="rename-local" style="padding:2px 8px;font-size:12px">后续迭代</button>'
-        +(_dimAdmin()?'<button class="btn-default" data-dim-act="rename-global" style="padding:2px 8px;font-size:12px">全盘迭代</button>':'')
+        +(_dimSuper()?'<button class="btn-default" data-dim-act="rename-global" style="padding:2px 8px;font-size:12px">全盘迭代</button>':'')
         +'<button class="btn-default" data-dim-act="cancel" style="padding:2px 8px;font-size:12px">取消</button>'
         +'</div>';
     }
