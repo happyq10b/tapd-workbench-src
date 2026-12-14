@@ -15091,19 +15091,34 @@ def _wk_upsert_report(week, username, ctx, status, strict_node=False):
 
 def _wk_replace_items(rid, content):
     _wfm = _wk_field_max()          # T-267i91：读配置（一次取值，供本函数内所有行复用）
+    # T-267i403（用户 2026-12-14）：**提交后来源链锁死** —— 同一报告、同一事项的行沿用已存链，
+    #   不再随后续人员调整（换负责人/组织调整/重新解析）而变化；只有新链接的行才按客户端链起链。
+    _frozen = {}
+    for _r0 in dbq('SELECT src_card, src_chain FROM weekly_report_items WHERE report_id=?', (rid,)):
+        _ch0 = _wk_chain_load(_r0['src_chain'])
+        _cid0 = next((x.strip() for x in str(_r0['src_card'] or '').replace('；', ';').split(';')
+                      if x.strip()), '')
+        if _ch0 and _cid0:
+            _frozen[_cid0] = _ch0
     dbe('DELETE FROM weekly_report_items WHERE report_id=?', (rid,))
     for i, it in enumerate(content or []):
-        # T-267i402：来源链随行持久化（客户端回传的链原样保留；缺失则按 src_name 起链）
-        _chain = _wk_chain_load(it.get('src_chain'))
-        if not _chain:
-            _chain = _wk_chain_from_names(
-                [x for x in str(it.get('src_name') or '').replace('；', ';').split(';') if x.strip()])
+        _cid_it = next((x.strip() for x in str(it.get('src_card') or it.get('card_id') or '')
+                        .replace('；', ';').split(';') if x.strip()), '')
+        if _cid_it and _cid_it in _frozen:
+            _chain = _frozen[_cid_it]        # 锁死：忽略客户端回传的链
+        else:
+            # T-267i402：来源链随行持久化（客户端回传的链原样保留；缺失则按 src_name 起链）
+            _chain = _wk_chain_load(it.get('src_chain'))
+            if not _chain:
+                _chain = _wk_chain_from_names(
+                    [x for x in str(it.get('src_name') or '').replace('；', ';').split(';') if x.strip()])
+        _src_nm_it = (_chain[-1].get('name') if _chain else '') or (it.get('src_name') or '')
         dbe('''INSERT INTO weekly_report_items (report_id, seq, category, board, item, progress, src_card, src_name, src_grp, src_label, src_chain)
                VALUES (?,?,?,?,?,?,?,?,?,?,?)''',
             (rid, i, (it.get('category') or '')[:40], (it.get('board') or '')[:_wfm['board']],
              (it.get('item') or '')[:_wfm['item']], (it.get('progress') or '')[:_wfm['progress']],
              (it.get('src_card') or it.get('card_id') or '')[:_wfm['src_card']],   # T-250u：多链接「;」拼接
-             (it.get('src_name') or '')[:_wfm['src_name']],                        # T-250u：多来源人「;」拼接
+             _src_nm_it[:_wfm['src_name']],                                        # T-267i403：链尾姓名
              (it.get('src_grp') or it.get('_grp') or '')[:8],                      # T-250z：行来源组标记
              # T-267i378：带事项链接的行，来源组名以**服务端按看板/来源人**解析为准 ——
              #   前端可能按当前视角小组算错（组长跨组时把统筹的行标成内控组），这里丢弃前端值，
