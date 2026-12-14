@@ -20943,9 +20943,41 @@ function _wkTextLines(txt){
           .map(function(x){return _wkStripSeq(x).trim();})
           .filter(function(x){return x!=='';});
 }
-/* T-267i96：该行在勾选序列中占几个序号 —— 普通行占 1 个，已合并体按其正文行数占多个 */
+/* T-267i413（用户 2026-12-14「本案例作为正文的部分，变成了新的点」）：
+   把一段多行正文拆成**事项块**——块 = 首行（会被编号）+ 续行（正文，保留缩进）。
+   分块只认两种**结构性信号**（不做内容猜测，避免反方向的误判）：
+     ① **空行** —— 合并/重编号时会在不同事项之间强制写入（最可靠的人工可见信号）；
+     ② **行首序号** `1.` / `2、` / `3．` —— 兼容老数据与用户自写的序号。
+   其余行一律视为上一块的续行：**一行正文不会再被当成新的一点**。 */
+function _wkSplitBlocks(txt){
+  var out=[],cur=null;
+  String(txt==null?'':txt).split('\n').forEach(function(line){
+    var t=String(line).replace(/\s+$/,'');
+    if(t.trim()===''){cur=null;return;}                        // ① 空行 = 块边界
+    var m=/^[ \t\u3000]*\d+[.、．][ \t]*/.exec(t);             // ② 行首序号 = 新块
+    if(m){cur={head:t.slice(m[0].length).trim(),cont:[]};out.push(cur);return;}
+    if(!cur){cur={head:t.trim(),cont:[]};out.push(cur);return;}
+    /* 续行：有缩进原样保留；顶格的补全角缩进，明确「这是上一事项的正文」 */
+    cur.cont.push(/^[ \t\u3000]/.test(t)?t:('\u3000\u3000'+t.trim()));
+  });
+  return out.filter(function(b){return !!b.head;});
+}
+/* 一行 → 若干事项块（普通行：标题为首行、进展为缩进续行；整段正文行：按 _wkSplitBlocks 拆） */
+function _wkBlocksOf(r){
+  var it=String((r&&r.item)||'').trim();
+  if(it){
+    var b={head:_wkStripSeq(it).split('\n')[0].trim(),cont:[]};
+    String((r&&r.progress)||'').replace(/\s+$/,'').split('\n').forEach(function(l){
+      if(!l.trim())return;
+      b.cont.push(/^[ \t\u3000]/.test(l)?l.replace(/\s+$/,''):('\u3000\u3000'+_wkStripSeq(l).trim()));
+    });
+    return b.head?[b]:[];
+  }
+  return _wkSplitBlocks(String((r&&r.progress)||''));
+}
+/* 该行在勾选序列中占几个序号 —— 普通行占 1 个，已合并体按**事项块数**占（不再按正文行数） */
 function _wkMgLineCount(r){
-  if(r&&r._grp==='mg')return Math.max(1,_wkBodyLines(r).length);
+  if(r&&r._grp==='mg')return Math.max(1,_wkBlocksOf(r).length);
   return 1;
 }
 /* T-267i96：③ 按当前勾选顺序，**统一重新编号**所有被勾选的行。
@@ -20970,12 +21002,16 @@ function _wkRenumberPicked(){
   });
   lst.forEach(function(r,i){
     if(r._grp!=='mg')return;                 // 普通行正文不动
-    var lines=_wkBodyLines(r);
-    if(!lines.length)return;
-    var st=startOf[i]+1;
-    r.progress=lines.map(function(ln,li){
-      return (st+li)+'. '+ln;                // 清除旧序号后按新顺序重编号
-    }).join('\n');
+    var blocks=_wkBlocksOf(r);
+    if(!blocks.length)return;
+    var st=startOf[i]+1,out=[];
+    blocks.forEach(function(b,k){
+      if(k)out.push('');                     // T-267i413：事项之间强制空行
+      out.push((st+k)+'. '+b.head);           // 清除旧序号后按新顺序重编号
+      (b.cont||[]).forEach(function(l){out.push(l);});
+    });
+    r.progress=out.join('\n');
+    r.item='';
   });
 }
 /* T-267i84：把勾选的多条事项合并为一条——板块/事项/进展按文本换行拼接，
@@ -21356,24 +21392,18 @@ function wkCardName(id){var c=WK._cardIdx&&WK._cardIdx[id];return c?(c.card_name
    · 普通行（item 单行）：`n. 标题` + 换行 + `　　进展`（公文：正文另起、缩进 2 字符）；
    · 已合并体（item 为空、正文即行）：沿用逐行编号语义。 */
 function _wkMergeProgress(rows){
-  var n=0,buf=[];
-  (rows||[]).forEach(function(r){
-    var it=String((r&&r.item)||'');
-    if(!it){
-      _wkTextLines(_wkPlainBody(r)).forEach(function(ln){n++;buf.push(n+'. '+ln);});
-      return;
-    }
-    var lines=String(_wkStripSeq(it)).split('\n');
-    n++;
-    buf.push(n+'. '+String(lines[0]||'').trim());
-    for(var i=1;i<lines.length;i++){
-      var ln=String(lines[i]||'').replace(/\s+$/,'');
-      if(ln.trim()!=='')buf.push(ln);          // 保留缩进层级
-    }
-    var pg=String((r&&r.progress)||'').trim();
-    if(pg&&lines.length===1)buf.push('　　'+pg);   // 单行事项：进展另起缩进行
+  /* T-267i413：每个**事项块**只占一个序号；块内其余行是正文续行（保留缩进），
+     不同事项之间**强制插入一个空行** —— 下次合并/重编号据此分块，
+     不会再把「本案例作为正文的部分」误判成新的一点。 */
+  var blocks=[];
+  (rows||[]).forEach(function(r){_wkBlocksOf(r).forEach(function(b){blocks.push(b);});});
+  var out=[];
+  blocks.forEach(function(b,i){
+    if(i)out.push('');
+    out.push((i+1)+'. '+b.head);
+    (b.cont||[]).forEach(function(l){out.push(l);});
   });
-  return buf.join('\n');
+  return out.join('\n');
 }
 function _wkMergeCardNames(rows){
   WK._cardIdx=WK._cardIdx||{};
