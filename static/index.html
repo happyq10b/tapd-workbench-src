@@ -21009,7 +21009,8 @@ function wkMergeRows(catArg){
     out.push(r);
   });
   WK.rows=out;
-  WK.pickCat='';WK.pickSel=[];        /* T-267i93：数组保序 */
+  /* T-267i407：合并后勾选框保留、勾选状态清空（原实现已清；统一注释与口径） */
+  WK.pickCat='';WK.pickSel=[];
   wkRefreshRows();
   /* T-267i93：序号会额外占字数 → 合并后若因此超出完成情况列上限，
      立即提示（否则用户合并完到保存时才被拦，白忙一场）。仍保留可保存前再校验。 */
@@ -21048,6 +21049,9 @@ function wkSortRows(catArg){
     order.forEach(function(x){out.push(x);});       // 类别块整体按新顺序输出
   });
   WK.rows=out;
+  /* T-267i407（用户 2026-12-14）：合并 / 排序结束后**勾选框保留**（仍在勾选态），
+     但**勾选状态解除** —— 下一次操作从空选开始，避免上一轮勾选残留。 */
+  WK.pickCat='';WK.pickSel=[];
   wkRefreshRows();
   toast('已按勾选顺序重排「'+cat+'」的 '+order.length+' 条事项');
 }
