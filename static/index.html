@@ -6115,7 +6115,7 @@ function refreshToolbarOps(canEdit){
   if(canEdit)ROW_OPS['colOps'].push({label:'＋ 新建板块',fn:function(){openColumnModal();}});
   ROW_OPS['colOps'].push(
     /* T-267i390（用户 2026-12-14）：结存可见性 —— 三态单选，默认「隐藏结存」 */
-    {label:'结存可见性：'+sealedModeLabel(),children:[
+    {label:'结存可见性',children:[
       {label:(SEALED_MODE==='hide'?'✓ ':'　')+'隐藏结存',fn:function(){setSealedMode('hide');}},
       {label:(SEALED_MODE==='only'?'✓ ':'　')+'仅看结存',fn:function(){setSealedMode('only');}},
       {label:(SEALED_MODE==='show'?'✓ ':'　')+'结存可见',fn:function(){setSealedMode('show');}}]},
