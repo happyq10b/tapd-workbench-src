@@ -20776,8 +20776,9 @@ function wkPickBtns(cat,picking){
   if(_rk==='member')return '';
   var stop='event.stopPropagation();';
   /* T-267i228（用户 2026-12-08）：部门文书 / 中心文书在【合并】右侧多一个【排序】——
-     按勾选先后顺序重排**本类别内部**条目（已合并内容视为一条，不拆分）。 */
-  var _sortBtn=(_rk==='dept_clerk'||_rk==='center_clerk')
+     按勾选先后顺序重排**本类别内部**条目（已合并内容视为一条，不拆分）。
+     T-267i406（用户 2026-12-14）：**部门长与部门文书同权** —— 同样具备排序等编辑能力。 */
+  var _sortBtn=(_rk==='dept_clerk'||_rk==='center_clerk'||_rk==='dept_head')
     ? '<button class="wk-btn" onclick="'+stop+'wkSortRows(\''+wkEsc(cat)+'\')"'
       +' title="按勾选先后顺序重排本类别内的事项（已合并内容视为一条，不拆分）">排序</button>'
     : '';
@@ -21026,7 +21027,8 @@ function wkMergeRows(catArg){
      · 类别分组与合并状态不变（行对象原样移动，只改 WK.rows 顺序 → 保存时 seq 落库）。 */
 function wkSortRows(catArg){
   var _rk=(WK.info&&WK.info.ctx)?WK.info.ctx.role_key:'';
-  if(_rk!=='dept_clerk'&&_rk!=='center_clerk'){toast('仅部门文书 / 中心文书可使用排序');return}
+  if(_rk!=='dept_clerk'&&_rk!=='center_clerk'&&_rk!=='dept_head'){
+    toast('仅部门文书 / 部门长 / 中心文书可使用排序');return}
   var cat=catArg||WK.pickCat;
   if(!cat){toast('请在要排序的类别标题上点击【排序】');return}
   var inCat=WK.rows.filter(function(r){return r.category===cat;});
