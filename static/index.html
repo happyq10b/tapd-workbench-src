@@ -21104,6 +21104,19 @@ function wkMergeRows(catArg){
       : '请至少勾选两条事项再合并');
     return;
   }
+  /* T-267i420（用户 2026-12-14 17:42「必须是事项链接与来源完全一致才能合并」）：
+     合并**前置校验** —— 逐条核对每个事项明细的「事项链接数」与「来源数」：
+       · 链式来源（含 ›）不参与条数比较（一条链 = 一次流转，节点数 ≠ 链接数）；
+       · 非链式来源：来源人数必须**等于**链接数，否则视为错位；
+       · 任一侧为空（还没填链接 / 还没解析出来源）不在这里拦。
+     不一致就**不允许合并**，并列出是哪几条 —— 否则错位会被固化进合并体。 */
+  var _badPair=_wkPairingBad(sel);
+  if(_badPair.length){
+    wxAlert('无法合并：链接与来源不一致',
+      _badPair.join('\uff1b')+'\u3002\u5408\u5e76\u8981\u6c42\uff1a\u6bcf\u4e2a\u4e8b\u9879\u7684\u4e8b\u9879\u94fe\u63a5\u4e0e\u6765\u6e90\u5fc5\u987b\u5b8c\u5168\u4e00\u81f4\uff08\u94fe\u5f0f\u6765\u6e90\u89c6\u4e3a\u4e00\u81f4\uff09\uff1b\u8bf7\u5148\u8c03\u6574\u94fe\u63a5\u6216\u6765\u6e90\u518d\u5408\u5e76\u3002',
+      {warn:true});
+    return;
+  }
   wkPushHist();
   /* T-267i417（用户 2026-12-14 17:18「不管几次合并，手工还是人工，都不能错」）：
      合并的最小单位是**逐事项明细 item**（links + 该事项的来源文本），不是「整行的链接串 + 一个来源」。
@@ -21128,8 +21141,8 @@ function wkMergeRows(catArg){
   var cards=[],names=[];
   items.forEach(function(it){
     it.links.forEach(function(id){cards.push(id);});     // 保留逐事项顺序与重复（删除索引对齐）
-    /* src_name 只存**纯姓名**（链文本按 › 拆开、剥掉尾部括号组名后去重），链文本放 row_meta */
-    String(it.src||'').split(/\s*(?:\u203a|;|\uff1b)\s*/).forEach(function(p){
+    /* src_name 只存**纯姓名**（链文本按 ›/、/; 拆开、剥掉尾部括号组名后去重），链文本放 row_meta */
+    String(it.src||'').split(/\s*(?:\u203a|\u3001|;|\uff1b)\s*/).forEach(function(p){
       var nm=String(p).replace(/\s*[（(][^（）()]*[）)]\s*$/,'').trim();
       if(nm&&names.indexOf(nm)<0)names.push(nm);
     });
@@ -21290,6 +21303,42 @@ function _wkItemsOfRow(r){
   }
   _one(ids,tx.join('\u3001'));
   return out;
+}
+/* T-267i420：来源「条数」——链式来源返回 -1（不参与条数比较），否则按「、/;」拆人计数 */
+function _wkSrcCount(txt){
+  var s=String(txt||'').trim();
+  if(!s)return 0;
+  if(s.indexOf('\u203a')>=0)return -1;
+  return s.split(/[\u3001;\uff1b]/).map(function(x){return x.trim();}).filter(Boolean).length;
+}
+/* T-267i420：一个事项明细的「来源条数」——链式来源 = 1（一条链 = 一次流转，取链尾人）；
+   否则按**链接卡的负责人个数**计（多负责人算多人、**不去重**，同一人挂两条链接 = 2 条）；
+   卡片未解析时退回来源文本条数。 */
+function _wkSrcCountOf(it){
+  var s=String((it&&it.src)||'').trim();
+  if(s&&s.indexOf('\u203a')>=0)return 1;
+  var n=0,known=0;
+  ((it&&it.links)||[]).forEach(function(id){
+    var c=(WK._cardIdx||{})[id];
+    var own=(c&&c.owner)?String(c.owner).split(';').filter(Boolean):null;
+    if(own&&own.length){known++;n+=own.length;}
+  });
+  if(known)return n;
+  return _wkSrcCount(s);
+}
+/* T-267i420：合并前置校验 —— 返回不一致的明细说明（空数组 = 可以合并） */
+function _wkPairingBad(rows){
+  var bad=[];
+  (rows||[]).forEach(function(r,k){
+    _wkItemsOfRow(r).forEach(function(it,j){
+      var n=(it.links||[]).length,m=_wkSrcCountOf(it);
+      if(m>0&&n&&n!==m){
+        bad.push('\u7b2c'+(k+1)+'\u6761'+(j?('\u00b7\u7b2c'+(j+1)+'\u9879'):'')+
+                 '\uff1a\u4e8b\u9879\u94fe\u63a5 '+n+' \u6761 / \u6765\u6e90 '+m+' \u4eba');
+      }
+    });
+  });
+  return bad;
 }
 /* T-267i418：事项所属**小组**（一个事项一般只属于一个小组 → 单独成列，不再贴在每个人名后面） */
 function _wkGroupOfItem(r,it){
