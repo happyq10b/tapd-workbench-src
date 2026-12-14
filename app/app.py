@@ -14668,39 +14668,25 @@ def _wk_board_idle(board_id):
 
 
 def _wk_pull_scope_columns(username: str, role_key: str = ''):
-    """周报**拉取**范围（按角色区分）—— T-267i214 / T-267i221（用户 2026-12-08）：
+    """周报**拉取**范围（按角色区分）—— T-267i214 / T-267i221 / T-267i421：
 
       · 组员(member)：本人负责的板块，**排除「本人是看板负责人」的看板**
         （这些留给「组长」阶段拉，保证同一人在组员/组长两个节点之间不重复拉取）；
         本人没有组长岗位时不做该隔离（否则永远拉不到）。
-      · 组长(group_leader)：本人是**看板负责人**的看板下的**全部板块**；
-      · 文书 / 部门长 / 中心文书 / 总经理 / 中心负责人 / 无角色：沿用「板块负责人」口径。
+      · **组长及以上（含文书/部门长/中心/总经理/无角色）：本人直接负责的板块**
+        （T-267i421：不再按看板整片拉取 —— 与「集成下级」带入的行重复、来源链被拆断）。
     """
     rk = (role_key or '').strip()
-    if rk not in ('member', 'group_leader'):
-        return [c for c in _weekly_owned_columns(username) if not _wk_board_idle(c['board_id'])]
-    owned = _wk_owned_board_ids(username)
     if rk == 'member':
         excl = _wk_member_excluded_boards(username)
         return [c for c in _weekly_owned_columns(username)
                 if c['board_id'] not in excl and not _wk_board_idle(c['board_id'])]
-    # T-267i252（用户 2026-12-09）：组长阶段**只拉本组看板**（按绑定小组判定）——
-    #   原「本人是看板负责人」口径会把挂到其他小组的看板也拉进来（其他小组的事项应切组员身份提交）。
-    owned = _wk_leader_board_ids(username)
-    if not owned:
-        return []                      # 不是任何小组的组长 → 组长阶段没有可拉的
-    out = []
-    for c in dbq("""SELECT bc.board_id AS board_id, bc.column_id AS column_id,
-                           bc.column_name AS column_name, bc.owner AS col_owner,
-                           bc.category AS category, b.board_name AS board_name,
-                           b.archived AS archived
-                    FROM board_columns bc JOIN boards b ON b.board_id=bc.board_id"""):
-        if c['archived'] or c['board_id'] not in owned:
-            continue
-        if _wk_board_idle(c['board_id']):
-            continue                       # 闲置看板不进周报
-        out.append(c)
-    return out
+    # T-267i421（用户 2026-12-14 18:02「选了【我】之后的集成范围」）：
+    #   **组长及以上只拉本人直接负责的板块**（board_columns.owner = 本人），
+    #   不再把「本人负责的看板」下的全部板块都拉一遍 —— 否则与「集成下级」已带入的行重复，
+    #   重复行还会把同一事项拆成两条、来源链因此不完整。
+    #   注：看板下没有指定负责人的板块不再由组长兜底（应先在板块上指定负责人）。
+    return [c for c in _weekly_owned_columns(username) if not _wk_board_idle(c['board_id'])]
 
 
 def _wk_special_leader_covers(leader: str, member: str) -> bool:
@@ -15352,7 +15338,7 @@ def weekly_pull(week: str = '', scope: str = '', role: str = '', groups: str = '
     if not mine_cols and not rows:
         # T-267i214：按角色的空结果说明（组员/组长范围不同，避免误导）
         if _rk == 'group_leader':
-            _note = '您不是任何**看板**负责人，组长阶段没有可拉取的事项（组员阶段的板块请切到组员视角）'
+            _note = '您不是任何**板块**负责人 —— 组长及以上只拉本人直接负责的板块（不再整看板拉一遍，避免与集成重复）'
         elif _rk == 'member':
             _note = '本人负责的板块均挂在自己负责的看板下，请在流程条切到组长视角拉取'
         else:
