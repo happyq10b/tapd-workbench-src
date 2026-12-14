@@ -2379,6 +2379,85 @@ COLUMN_COMPLETIONS = ('notstarted', 'progressing', 'done', 'open')   # #205o 追
 COLUMN_CATEGORIES = ('年度重点工作', '业财融合工作', '财务数智化工作', '其他重点工作', '文化及团队建设')
 COLUMN_CATEGORY_DEFAULT = '年度重点工作'
 
+# ── 维度配置（T-267i395 2026-12-14 用户需求）────────────────────────────────
+# 【更多 → 维度配置】维护各界面维度的可选项（当前开放「板块」的 类别 / 性质）。
+# 规则：
+#   · 增加：向字典追加选项；
+#   · 隐藏：只在**筛选**与**新建/编辑下拉**中隐藏，已写入数据原样保留；
+#   · 删除：从字典永久移除，同样**不改写**已写入数据；
+#   · 修改：改名分「后续迭代」（只改字典，历史数据保持旧名）与
+#           「全盘迭代」（同步刷历史数据）——后者与删除一样**仅管理员**可执行。
+DIM_SCOPES = ('board', 'column', 'card')
+DIM_SCOPE_NAMES = {'board': '看板', 'column': '板块', 'card': '事项'}
+# 已开放的维度：当前仅板块的 类别(category) / 性质(nature)，看板与事项为空（界面显示暂未开放）
+DIM_KEYS = {'board': {}, 'column': {'category': '类别', 'nature': '性质'}, 'card': {}}
+DIM_SEED = {'column': {'category': list(COLUMN_CATEGORIES), 'nature': ['日常', '专项']}}
+_DIM_READY = False
+
+
+def _ensure_dim_table():
+    """建表 + 首次播种（幂等；进程内只做一次）。"""
+    global _DIM_READY
+    if _DIM_READY:
+        return
+    dbe('''CREATE TABLE IF NOT EXISTS dim_options (
+             id INTEGER PRIMARY KEY AUTOINCREMENT,
+             scope TEXT NOT NULL,
+             dim_key TEXT NOT NULL,
+             value TEXT NOT NULL,
+             hidden INTEGER DEFAULT 0,
+             sort INTEGER DEFAULT 0,
+             created_at TEXT DEFAULT '',
+             created_by TEXT DEFAULT '')''')
+    dbe('CREATE UNIQUE INDEX IF NOT EXISTS ux_dim_opt ON dim_options(scope, dim_key, value)')
+    now = time.strftime('%Y-%m-%d %H:%M:%S')
+    if not dbq('SELECT 1 FROM dim_options LIMIT 1'):
+        for scope, keys in DIM_SEED.items():
+            for key, vals in keys.items():
+                for i, v in enumerate(vals):
+                    dbe('''INSERT OR IGNORE INTO dim_options
+                           (scope, dim_key, value, hidden, sort, created_at, created_by)
+                           VALUES (?,?,?,0,?,?,?)''',
+                        (scope, key, v, i * 10, now, 'migrate'))
+    # 存量数据里出现过的值补进字典（防止历史自定义值在筛选里消失；不改任何业务行）
+    for key in ('category', 'nature'):
+        q = ("SELECT DISTINCT " + key + " AS v FROM board_columns "
+             "WHERE IFNULL(" + key + ", '') <> ''")
+        for r in dbq(q):
+            if not dbq('SELECT 1 FROM dim_options WHERE scope=? AND dim_key=? AND value=?',
+                       ('column', key, r['v'])):
+                dbe('''INSERT OR IGNORE INTO dim_options
+                       (scope, dim_key, value, hidden, sort, created_at, created_by)
+                       VALUES (?,?,?,0,999,?,?)''', ('column', key, r['v'], now, 'migrate'))
+    _DIM_READY = True
+
+
+def _dim_all(scope, dim_key):
+    """该维度的全部选项（含已隐藏）。"""
+    _ensure_dim_table()
+    return [dict(r) for r in dbq(
+        'SELECT id, value, hidden, sort FROM dim_options WHERE scope=? AND dim_key=? '
+        'ORDER BY sort, id', (scope, dim_key))]
+
+
+def _dim_values(scope, dim_key, include_hidden=True):
+    return [r['value'] for r in _dim_all(scope, dim_key) if include_hidden or not r['hidden']]
+
+
+def _col_categories():
+    """板块类别的合法取值（含隐藏项 —— 已写入数据仍可原样保存）。"""
+    return _dim_values('column', 'category') or list(COLUMN_CATEGORIES)
+
+
+def _col_natures():
+    return _dim_values('column', 'nature') or list(COLUMN_NATURES)
+
+
+def _col_category_order():
+    """类别排序权重（维度配置的顺序 → 周报汇总/分组顺序）。"""
+    vals = _col_categories()
+    return {v: i for i, v in enumerate(vals)}
+
 
 def _settle_days(due, ref=None):
     """T-191j 结算：完成日 - 截止日。
@@ -3573,6 +3652,7 @@ def me(username: str = Depends(require_auth)):
             'syn_invite_count': dbq('SELECT COUNT(*) n FROM syn_config_invite '
                                     'WHERE member=? AND status=?', (username, 'pending'))[0]['n'],  # T-225
             'can_manage_staff': _sp[0],            # T-191d 人员管理入口显隐（部门负责人及以上）
+            'can_config_dims': _can_config_dims(username),   # T-267i395 维度配置入口（管理员/架构负责人）
             'staff_scope_all': _sp[1],             # T-191d True=全部部门 / False=仅本部门
             'login_notice': _get_setting('login_notice', ''),  # T-013b：超管「登入通知」字段回显（个人状态不受影响）
             'avatar': avatar, 'photo': photo, 'status_text': status_text,
@@ -4166,12 +4246,15 @@ async def create_column(req: ColumnCreate, username: str = Depends(require_write
         raise HTTPException(400, '板块名称不能为空')
     if not req.board_id:
         raise HTTPException(400, '请选择所属看板')
-    if req.nature not in COLUMN_NATURES:
-        raise HTTPException(400, '性质只能是「日常」或「专项」')
+    # T-267i395：合法值取自【维度配置】字典（含隐藏项 —— 已写入数据仍可原样保存）
+    _natures = _col_natures()
+    if req.nature not in _natures:
+        raise HTTPException(400, '性质只能是：%s' % '、'.join(_natures))
     # 类别（T-209）：必选维度，未传取默认「年度重点工作」
+    _cats = _col_categories()
     category = (req.category or '').strip() or COLUMN_CATEGORY_DEFAULT
-    if category not in COLUMN_CATEGORIES:
-        raise HTTPException(400, '类别只能是：「%s」' % '、'.join(COLUMN_CATEGORIES))
+    if category not in _cats:
+        raise HTTPException(400, '类别只能是：%s' % '、'.join(_cats))
     created = (req.created_at or '').strip()
     if not created:
         # 创建日期为必填项：前端日期选择器已默认预填当天，服务端同样强制校验，
@@ -4318,12 +4401,15 @@ async def _update_column_locked(req: ColumnUpdate, username: str, request=None):
                    min_level=LV_BOARD_OWNER)
         new_owner = _norm_acl_owner('' if owner_val == '__CLEAR__' else owner_val)
     nature = (req.nature or '').strip() or (old['nature'] if old else '日常')
-    if nature not in COLUMN_NATURES:
-        raise HTTPException(400, '性质只能是「日常」或「专项」')
+    _natures = _col_natures()   # T-267i395：取自维度配置
+    # 维度选项被删除后，存量板块仍可原样保存（不因字典变化而无法编辑其它字段）
+    if nature not in _natures and not (old and nature == (old['nature'] or '')):
+        raise HTTPException(400, '性质只能是：%s' % '、'.join(_natures))
     # 类别（T-209）：留空 = 沿用原值（未登记板块回退默认），与 nature 同语义
+    _cats = _col_categories()
     category = (req.category or '').strip() or (old['category'] if old else '') or COLUMN_CATEGORY_DEFAULT
-    if category not in COLUMN_CATEGORIES:
-        raise HTTPException(400, '类别只能是：「%s」' % '、'.join(COLUMN_CATEGORIES))
+    if category not in _cats and not (old and category == (old['category'] or '')):
+        raise HTTPException(400, '类别只能是：%s' % '、'.join(_cats))
     # ---- 板块「完成情况」（2026-11-04 需求3）----
     # 2026-11-13（用户裁决「按体系来，不搞特殊」）：完成情况跟随板块编辑权限
     # —— 入口上方 perm_check(OP_UPDATE, LV_COLUMN_OWNER) 已把关（板块负责人及以上，
@@ -5659,12 +5745,14 @@ async def copy_column(req: CopyColumnReq, username: str = Depends(require_writer
     key = col_key(req.board_id, name)
     created = (req.created_at or '').strip() or time.strftime('%Y-%m-%d %H:%M:%S')
     nature = (req.nature or src['nature'] or '日常').strip()
-    if nature not in COLUMN_NATURES:
-        raise HTTPException(400, '性质只能是「日常」或「专项」')
+    _natures = _col_natures()   # T-267i395：取自维度配置
+    if nature not in _natures and nature != (src['nature'] or ''):
+        raise HTTPException(400, '性质只能是：%s' % '、'.join(_natures))
     # 类别（T-209）：留空 = 沿用原板块
+    _cats = _col_categories()
     category = (req.category or (src['category'] if 'category' in src.keys() else '') or '').strip() or COLUMN_CATEGORY_DEFAULT
-    if category not in COLUMN_CATEGORIES:
-        raise HTTPException(400, '类别只能是：「%s」' % '、'.join(COLUMN_CATEGORIES))
+    if category not in _cats and category != (src.get('category') or ''):
+        raise HTTPException(400, '类别只能是：%s' % '、'.join(_cats))
     year = _norm_year(req.year) or (src['year'] or '') or created[:4]
     new_cid = 'COL' + str(int(time.time() * 1000))
     # #205t（2026-11-18）：副本继承源板块完成情况（原缺省落表默认 'open'，状态凭空改变）
@@ -15197,7 +15285,7 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', username
         done = [c for c in done if c['account'] in want]
     pend = [c['name'] for c in chain if not c.get('no_items')
             and c['status'] not in ('submitted', 'reviewed', 'archived')]
-    order = {c: i for i, c in enumerate(COLUMN_CATEGORIES)}
+    order = _col_category_order()   # T-267i395：顺序取维度配置（类别字典顺序）
     rows, sources = [], []
     _skip_scope = 0      # T-267i277：因「不在本人看板范围」被排除的行数
     _skip_idle = 0       # 因「闲置看板」被排除的行数
@@ -16747,9 +16835,185 @@ def set_text_limits(req: TextLimitsReq, username: str = Depends(require_super)):
 
 
 
+# ---------------- 维度配置（T-267i395 2026-12-14 用户需求） ----------------
+# 【更多 → 维度配置】：按界面（看板/板块/事项）独立维护维度字典。
+# 当前仅开放「板块」的 类别(category) / 性质(nature)；看板与事项返回 supported=False。
+# 权限：查看与常规维护（增加/隐藏/后续迭代）= 管理员 或 架构负责人；
+#       删除 / 全盘迭代 = **仅管理员**。
+def _can_config_dims(username: str) -> bool:
+    if is_admin(username) or username == SUPER_ADMIN:
+        return True
+    try:
+        return bool(_arch_owner_nodes(username))
+    except Exception:
+        return False
+
+
+def _dims_payload():
+    _ensure_dim_table()
+    scopes = []
+    for s in DIM_SCOPES:
+        keys = DIM_KEYS.get(s) or {}
+        scopes.append({
+            'key': s, 'name': DIM_SCOPE_NAMES.get(s, s),
+            'supported': bool(keys),
+            'dims': [{'key': k, 'name': n,
+                      'options': [{'id': o['id'], 'value': o['value'], 'hidden': bool(o['hidden'])}
+                                  for o in _dim_all(s, k)]}
+                     for k, n in keys.items()],
+        })
+    return {'scopes': scopes}
+
+
+def _dim_target(scope: str, dim_key: str):
+    """校验 scope/dim_key 是否已开放，返回维度中文名。"""
+    if scope not in DIM_SCOPES:
+        raise HTTPException(400, '未知的界面：%s' % scope)
+    keys = DIM_KEYS.get(scope) or {}
+    if not keys:
+        raise HTTPException(400, '%s界面的维度配置暂未开放' % DIM_SCOPE_NAMES.get(scope, scope))
+    if dim_key not in keys:
+        raise HTTPException(400, '未知的维度：%s' % dim_key)
+    return keys[dim_key]
+
+
+@app.get('/api/dims')
+def get_dims(username: str = Depends(require_auth)):
+    """维度字典（各界面选项，含隐藏项）。"""
+    return _dims_payload()
+
+
+class DimAddReq(BaseModel):
+    scope: str
+    dim_key: str
+    value: str
+
+
+@app.post('/api/dims/add')
+def dim_add(req: DimAddReq, username: str = Depends(require_writer), request: Request = None):
+    """增加维度选项（管理员 / 架构负责人）。"""
+    if not _can_config_dims(username):
+        raise HTTPException(403, '仅管理员或架构负责人可配置维度')
+    _dim_target(req.scope, req.dim_key)
+    val = (req.value or '').strip()
+    if not val:
+        raise HTTPException(400, '维度名称不能为空')
+    if len(val) > 40:
+        raise HTTPException(400, '维度名称不能超过 40 个字符')
+    if dbq('SELECT 1 FROM dim_options WHERE scope=? AND dim_key=? AND value=?',
+           (req.scope, req.dim_key, val)):
+        raise HTTPException(400, '该选项已存在')
+    _ensure_dim_table()
+    mx = dbq('SELECT IFNULL(MAX(sort),0) m FROM dim_options WHERE scope=? AND dim_key=?',
+             (req.scope, req.dim_key))[0]['m']
+    dbe('''INSERT INTO dim_options (scope, dim_key, value, hidden, sort, created_at, created_by)
+           VALUES (?,?,?,0,?,?,?)''',
+        (req.scope, req.dim_key, val, int(mx or 0) + 10,
+         time.strftime('%Y-%m-%d %H:%M:%S'), username))
+    audit_log(username, client_ip(request), 'update',
+              '维度 %s/%s' % (req.scope, req.dim_key), '增加选项：%s' % val, 'success')
+    return {'ok': True, **_dims_payload()}
+
+
+class DimToggleReq(BaseModel):
+    hidden: int = 0
+
+
+@app.post('/api/dims/{dim_id}/hidden')
+def dim_set_hidden(dim_id: int, req: DimToggleReq,
+                   username: str = Depends(require_writer), request: Request = None):
+    """隐藏 / 显示选项（只影响筛选与下拉；**不改写已写入数据**）。"""
+    if not _can_config_dims(username):
+        raise HTTPException(403, '仅管理员或架构负责人可配置维度')
+    row = dbq('SELECT scope, dim_key, value, hidden FROM dim_options WHERE id=?', (dim_id,))
+    if not row:
+        raise HTTPException(404, '选项不存在')
+    to = 1 if req.hidden else 0
+    dbe('UPDATE dim_options SET hidden=? WHERE id=?', (to, dim_id))
+    audit_log(username, client_ip(request), 'update',
+              '维度 %s/%s' % (row[0]['scope'], row[0]['dim_key']),
+              '%s选项：%s' % ('隐藏' if to else '显示', row[0]['value']), 'success')
+    return {'ok': True, **_dims_payload()}
+
+
+class DimRenameReq(BaseModel):
+    value: str
+    global_iter: bool = False    # True = 全盘迭代（同步刷历史数据）；仅管理员
+
+
+@app.post('/api/dims/{dim_id}/rename')
+def dim_rename(dim_id: int, req: DimRenameReq,
+               username: str = Depends(require_writer), request: Request = None):
+    """改名。后续迭代 = 只改字典（旧值留作隐藏项，历史数据保持旧名）；
+    全盘迭代 = 同步刷 board_columns 历史数据（仅管理员）。"""
+    if not _can_config_dims(username):
+        raise HTTPException(403, '仅管理员或架构负责人可配置维度')
+    row = dbq('SELECT scope, dim_key, value, sort FROM dim_options WHERE id=?', (dim_id,))
+    if not row:
+        raise HTTPException(404, '选项不存在')
+    r = row[0]
+    new = (req.value or '').strip()
+    if not new:
+        raise HTTPException(400, '维度名称不能为空')
+    if len(new) > 40:
+        raise HTTPException(400, '维度名称不能超过 40 个字符')
+    if new == r['value']:
+        return {'ok': True, **_dims_payload()}
+    if dbq('SELECT 1 FROM dim_options WHERE scope=? AND dim_key=? AND value=?',
+           (r['scope'], r['dim_key'], new)):
+        raise HTTPException(400, '该名称已存在')
+    kind = 'renamed'
+    if req.global_iter:
+        if not (is_admin(username) or username == SUPER_ADMIN):
+            raise HTTPException(403, '「全盘迭代」仅管理员可用')
+        # 只有板块维度落到业务表（category / nature 是 board_columns 的列）
+        if r['scope'] == 'column' and r['dim_key'] in ('category', 'nature'):
+            dbe('UPDATE board_columns SET %s=? WHERE %s=?' % (r['dim_key'], r['dim_key']),
+                (new, r['value']))
+        dbe('UPDATE dim_options SET value=? WHERE id=?', (new, dim_id))
+        kind = 'global'
+    else:
+        # 后续迭代：旧值转隐藏项（历史数据仍能原样展示/保存），新值顶替原位置
+        dbe('UPDATE dim_options SET hidden=1 WHERE id=?', (dim_id,))
+        dbe('''INSERT OR IGNORE INTO dim_options
+               (scope, dim_key, value, hidden, sort, created_at, created_by)
+               VALUES (?,?,?,0,?,?,?)''',
+            (r['scope'], r['dim_key'], new, r['sort'] or 0,
+             time.strftime('%Y-%m-%d %H:%M:%S'), username))
+    audit_log(username, client_ip(request), 'update',
+              '维度 %s/%s' % (r['scope'], r['dim_key']),
+              '改名：%s → %s（%s）' % (r['value'], new, '全盘迭代' if kind == 'global' else '后续迭代'),
+              'success')
+    return {'ok': True, 'mode': kind, **_dims_payload()}
+
+
+@app.delete('/api/dims/{dim_id}')
+def dim_delete(dim_id: int, username: str = Depends(require_writer), request: Request = None):
+    """删除选项（**仅管理员**）。只从字典移除，**不改写已写入数据**。"""
+    if not (is_admin(username) or username == SUPER_ADMIN):
+        raise HTTPException(403, '维度删除仅管理员可用')
+    row = dbq('SELECT scope, dim_key, value FROM dim_options WHERE id=?', (dim_id,))
+    if not row:
+        raise HTTPException(404, '选项不存在')
+    dbe('DELETE FROM dim_options WHERE id=?', (dim_id,))
+    used = 0
+    if row[0]['scope'] == 'column' and row[0]['dim_key'] in ('category', 'nature'):
+        used = dbq('SELECT COUNT(*) c FROM board_columns WHERE %s=?' % row[0]['dim_key'],
+                   (row[0]['value'],))[0]['c']
+    audit_log(username, client_ip(request), 'delete',
+              '维度 %s/%s' % (row[0]['scope'], row[0]['dim_key']),
+              '删除选项：%s（存量 %d 条数据保留原值）' % (row[0]['value'], used), 'success')
+    return {'ok': True, 'used': used, **_dims_payload()}
+
+
 # ---------------- 启动初始化：确保数据表存在（含 workgroups 表） ----------------
 try:
     from app.init_db import init_db
     init_db()
 except Exception as e:
     print('WARN: init_db() 失败:', e)
+
+try:
+    _ensure_dim_table()
+except Exception as e:
+    print('WARN: 维度配置表初始化失败:', e)

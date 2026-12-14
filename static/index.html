@@ -2913,6 +2913,8 @@ function goLogin(){
         <!-- 架构管理（2026-11-10 #120）：从【架构部门】带标题行移入本菜单。
              id 保持 wgBtn → renderPermissionEntries() 的权限显隐逻辑零改动。 -->
         <button id="wgBtn" onclick="openWgModal()" title="架构管理（按权限显示）">架构管理</button>
+        <!-- T-267i395（用户 2026-12-14）：维度配置 —— 类别/性质等维度的字典维护（管理员/架构负责人可见） -->
+        <button id="dimBtn" onclick="openDimModal()" title="维度配置：维护板块类别/性质等维度选项（增加/隐藏/删除/改名）">维度配置</button>
         <!-- T-267i91【字数限制】：全系统文本字段字数上限/下限的统一配置。
              权限收束到**超级管理员**（内置 admin 账号）——普通管理员（role=admin）亦无权限；
              显隐由 applyPermissionUI 按 ME.is_super 控制（后端 /api/settings/text_limits 亦有 require_super 守卫）。 -->
@@ -2941,6 +2943,21 @@ function goLogin(){
 <!-- 个人状态栏：显示当前登录用户的个人状态（无状态则隐藏） -->
 <div class="my-status-bar" id="myStatusBar" hidden title="我的个人状态">
   <span class="ms-dot"></span><span class="ms-text" id="myStatusText"></span>
+</div>
+<!-- 维度配置（T-267i395 2026-12-14）：按界面（看板/板块/事项）独立维护维度字典 -->
+<div class="modal-overlay" id="dimModal" style="display:none">
+  <div class="modal" style="width:min(760px,94vw)">
+    <div class="modal-header"><h2>维度配置</h2>
+      <button class="modal-close" onclick="closeModal('dimModal')">✕</button></div>
+    <div class="modal-body">
+      <div id="dimTabs" style="display:flex;gap:6px;margin-bottom:12px"></div>
+      <div id="dimBody"></div>
+    </div>
+    <div class="modal-footer">
+      <span class="wk-hint" id="dimHint" style="margin-right:auto"></span>
+      <button class="btn-default" onclick="closeModal('dimModal')">关闭</button>
+    </div>
+  </div>
 </div>
 <!-- 公告管理弹窗（仅管理员） -->
 <div class="modal-overlay" id="noticeModal" style="display:none">
@@ -6074,6 +6091,9 @@ function applyPermissionUI(){
   const pb=document.getElementById('petBtn'); if(pb)pb.style.display=(ME&&ME.is_super)?'':'none';
   // T-267i91：字数限制配置——仅超级管理员可见（普通管理员亦无权限）
   const tb=document.getElementById('tlBtn'); if(tb)tb.style.display=(ME&&ME.is_super)?'':'none';
+  // T-267i395：维度配置——能力位由后端下发（管理员/架构负责人）；删除与全盘迭代仍仅管理员
+  const dimb=document.getElementById('dimBtn');
+  if(dimb)dimb.style.display=(ME&&ME.can_config_dims)?'':'none';
   ['xlsxImportBtn'].forEach(function(id){
     const el=document.getElementById(id); if(el)el.style.display=canEdit?'':'none';
   });
@@ -6338,6 +6358,7 @@ async function init(){
     document.getElementById('roleTag').className='role-tag '+(_isSuper?'role-super':'role-'+ME.role);
     document.getElementById('roleTag').title=_isSuper?'超级管理员（内置 admin 账号 · 不受架构权限过滤限制）':'';
     applyPermissionUI();
+    loadDims(true);   // T-267i395：维度字典（筛选/下拉的类别与性质选项）
     /* T-267i91：拉取全系统文本字段字数限制（公开只读，登录即可）——
        各输入框用它做字数提示/下限校验；周报等已有字数统计的模块同步上限。 */
     try{ await tlLoadPublicLimits(); _wkApplyLimits(); _wkApplyWorkbenchLimits(); }catch(e){}
@@ -9793,7 +9814,8 @@ const COL_STATUS_OPTS=[['notstarted','未开始'],['progressing','进行中'],['
 let COL_STATUS_SEL=new Set();     // 已选状态（空 = 全部）
 let _colStatusDropOpen=false;
 // ── 专项/日常筛选（#205j 2026-11-18）：按板块性质（看板 attr）客户端过滤，交互镜像板块状态 ──
-const ATTR_OPTS=[['专项','专项'],['日常','日常']];
+// T-267i395：选项改由【维度配置】下发（`applyDimOptions` 覆盖）；此处为默认兜底
+let ATTR_OPTS=[['专项','专项'],['日常','日常']];
 let ATTR_SEL=new Set();           // 已选性质（空 = 全部）
 let _attrDropOpen=false;
 function paintAttr(){
@@ -9852,14 +9874,16 @@ function closeAttrDrop(){
 }
 // ── 类别筛选（T-209 2026-11-24）：按板块类别（board_columns.category）客户端过滤，
 //    交互/分面计数完全镜像性质下拉（#205j/#205v）。存量板块缺省视同「年度重点工作」。
-const CAT_OPTS=[['年度重点工作','年度重点工作'],['业财融合工作','业财融合工作'],
+// T-267i395：选项改由【维度配置】下发（`applyDimOptions` 覆盖）；此处为默认兜底
+let CAT_OPTS=[['年度重点工作','年度重点工作'],['业财融合工作','业财融合工作'],
                 ['财务数智化工作','财务数智化工作'],['其他重点工作','其他重点工作'],
                 ['文化及团队建设','文化及团队建设']];
 // 类别徽标配色映射（T-210）：按枚举序 → cat-c1..c5 五个 CSS 配色类；
 // 未知值（异常数据）回退 c1（年度重点）。function 声明提升 → renderBoard 可前置使用。
 function catBadgeCls(name){
   const i=CAT_OPTS.findIndex(function(o){return o[0]===name;});
-  return 'cat-c'+(i>=0?i+1:1);
+  // T-267i395：维度可增删 → 配色按 5 组循环，避免超出 cat-c5 后无样式
+  return 'cat-c'+((i>=0?i:0)%5+1);
 }
 let CAT_SEL=new Set();            // 已选类别（空 = 全部）
 let _catDropOpen=false;
@@ -11820,6 +11844,183 @@ function bcDeptShapeTree(dept){
 // T-191l：colPickOwner/colClearOwner/colPickParticipants/colClearParticipants 已删除 ——
 // 负责人/参与人改用与事项编辑同款的 member-picker（initPersonPicker：tag + 搜索下拉），
 // 选中值经 colOwnerAccounts()/colPartsAccounts() 反查账号后随 saveColumn 提交。
+/* ============ 维度配置（T-267i395 2026-12-14） ============
+   入口：顶部【更多 → 维度配置】；按界面独立维护维度字典。
+   增加/隐藏/删除只影响筛选与下拉，不改写已写入数据；
+   改名「后续迭代」只改字典（旧值留作隐藏项），「全盘迭代」同步刷历史数据（仅管理员）。 */
+var DIM_DATA=null, DIM_SCOPE='column', DIM_EDIT={id:0};
+function _dimAdmin(){return !!(ME&&(ME.is_admin||ME.username==='admin'||ME.is_super));}
+function loadDims(force){
+  if(DIM_DATA&&!force)return Promise.resolve(DIM_DATA);
+  return api('/api/dims').then(function(d){DIM_DATA=d;applyDimOptions();return d;})
+    .catch(function(){return DIM_DATA;});
+}
+/* 字典 → 筛选/下拉选项（只取未隐藏项；隐藏项仅保留给存量数据回显） */
+function applyDimOptions(){
+  try{
+    var col=((DIM_DATA||{}).scopes||[]).filter(function(s){return s.key==='column';})[0];
+    if(!col)return;
+    (col.dims||[]).forEach(function(dm){
+      var vals=(dm.options||[]).filter(function(o){return !o.hidden;}).map(function(o){return o.value;});
+      if(!vals.length)return;
+      if(dm.key==='category')CAT_OPTS=vals.map(function(v){return [v,v];});
+      if(dm.key==='nature')ATTR_OPTS=vals.map(function(v){return [v,v];});
+      /* 已隐藏/删除的选项若仍在筛选里选中，剔除，避免"看不到却仍在过滤" */
+      var sel=(dm.key==='category')?CAT_SEL:(dm.key==='nature'?ATTR_SEL:null);
+      if(sel&&sel.forEach)[...sel].forEach(function(v){if(vals.indexOf(v)<0)sel.delete(v);});
+    });
+    if(typeof paintCat==='function')paintCat();
+    if(typeof paintAttr==='function')paintAttr();
+    var sb=document.getElementById('syn_board_cat');
+    if(sb){
+      var c=((col.dims||[]).filter(function(d){return d.key==='category';})[0]||{}).options||[];
+      var old=sb.value||'';
+      sb.innerHTML='<option value="">全部类别</option>'+c.filter(function(o){return !o.hidden;})
+        .map(function(o){return '<option value="'+esc(o.value)+'">'+esc(o.value)+'</option>';}).join('');
+      if(old)sb.value=old;
+    }
+  }catch(e){}
+}
+function _dimVisible(dimKey){
+  var col=((DIM_DATA||{}).scopes||[]).filter(function(s){return s.key==='column';})[0]||{};
+  var dm=((col.dims)||[]).filter(function(d){return d.key===dimKey;})[0]||{};
+  return ((dm.options)||[]).filter(function(o){return !o.hidden;}).map(function(o){return o.value;});
+}
+/* 板块弹窗的 性质/类别 下拉：按字典重建；已写入但已隐藏/删除的值仍保留回显 */
+function fillColDimSelects(nature, category){
+  var ns=document.getElementById('c_nature');
+  if(ns){
+    var nv=nature||'日常', nopt=_dimVisible('nature');
+    if(nv&&nopt.indexOf(nv)<0)nopt=[nv].concat(nopt);
+    if(!nopt.length)nopt=[nv];
+    ns.innerHTML=nopt.map(function(v){return '<option value="'+esc(v)+'">'+esc(v)+'</option>';}).join('');
+    ns.value=nv;
+  }
+  var cs=document.getElementById('c_category');
+  if(cs){
+    var cv=category||'年度重点工作', copt=_dimVisible('category');
+    if(cv&&copt.indexOf(cv)<0)copt=[cv].concat(copt);
+    if(!copt.length)copt=[cv];
+    cs.innerHTML=copt.map(function(v){return '<option value="'+esc(v)+'">'+esc(v)+'</option>';}).join('');
+    cs.value=cv;
+  }
+}
+function openDimModal(){
+  DIM_SCOPE='column';DIM_EDIT={id:0};
+  var hint=document.getElementById('dimHint');
+  if(hint)hint.textContent=_dimAdmin()?'':'删除与全盘迭代仅管理员可用';
+  openModal('dimModal');
+  loadDims(true).then(paintDimModal).catch(function(){});
+  var tabs=document.getElementById('dimTabs'), body=document.getElementById('dimBody');
+  if(tabs&&!tabs._bound){tabs._bound=true;
+    tabs.addEventListener('click',function(ev){
+      var b=ev.target.closest('[data-dim-scope]');
+      if(b)dimSwitchScope(b.getAttribute('data-dim-scope'));
+    });}
+  if(body&&!body._bound){body._bound=true;
+    body.addEventListener('click',_dimBodyClick);
+    body.addEventListener('keydown',function(ev){
+      if(ev.key!=='Enter')return;
+      var t=ev.target||{};
+      if(t.id==='dim_rn')dimRenameSave(false);
+      else if(t.id&&t.id.indexOf('dim_add_')===0)dimAdd(t.id.slice(8));
+    });}
+}
+function _dimFind(id){
+  var out=null;
+  ((DIM_DATA||{}).scopes||[]).forEach(function(s){(s.dims||[]).forEach(function(d){
+    (d.options||[]).forEach(function(o){if(o.id===id)out=o;});});});
+  return out;
+}
+function _dimDone(r,msg){
+  DIM_DATA=r;DIM_EDIT={id:0};applyDimOptions();paintDimModal();reload(1);
+  if(msg)toast(msg);
+}
+function dimAdd(key){
+  var el=document.getElementById('dim_add_'+key); if(!el)return;
+  var v=(el.value||'').trim();
+  if(!v){toast('请输入维度名称');return;}
+  api('/api/dims/add',{method:'POST',body:JSON.stringify({scope:DIM_SCOPE,dim_key:key,value:v})})
+    .then(function(r){_dimDone(r,'已增加');}).catch(function(e){toast(e.message||'操作失败')});
+}
+function dimToggleHidden(id,to){
+  api('/api/dims/'+id+'/hidden',{method:'POST',body:JSON.stringify({hidden:to})})
+    .then(function(r){_dimDone(r,to?'已隐藏':'已显示');}).catch(function(e){toast(e.message||'操作失败')});
+}
+function dimRenameSave(globalIter){
+  var el=document.getElementById('dim_rn'); if(!el||!DIM_EDIT.id)return;
+  var v=(el.value||'').trim();
+  if(!v){toast('请输入维度名称');return;}
+  if(globalIter&&!confirm('全盘迭代：同步修改历史数据中的名称。确定？'))return;
+  api('/api/dims/'+DIM_EDIT.id+'/rename',{method:'POST',body:JSON.stringify({value:v,global_iter:!!globalIter})})
+    .then(function(r){_dimDone(r,globalIter?'已全盘迭代':'已改为后续迭代');})
+    .catch(function(e){toast(e.message||'操作失败')});
+}
+function dimDelete(id){
+  var o=_dimFind(id); if(!o)return;
+  if(!confirm('永久删除维度「'+o.value+'」？已写入的数据保持不变，筛选中不再提供该选项。'))return;
+  api('/api/dims/'+id,{method:'DELETE'}).then(function(r){
+    _dimDone(r,r.used?('已删除（存量 '+r.used+' 条保留原值）'):'已删除');
+  }).catch(function(e){toast(e.message||'操作失败')});
+}
+function dimSwitchScope(k){DIM_SCOPE=k;DIM_EDIT={id:0};paintDimModal();}
+function paintDimModal(){
+  var wrap=document.getElementById('dimTabs'), body=document.getElementById('dimBody');
+  if(!wrap||!body||!DIM_DATA)return;
+  wrap.innerHTML=(DIM_DATA.scopes||[]).map(function(s){
+    var on=s.key===DIM_SCOPE;
+    return '<button class="btn-default" data-dim-scope="'+s.key+'" style="padding:4px 12px;font-size:12.5px'
+      +(on?';border-color:var(--primary);color:var(--primary);font-weight:600':'')+'">'+esc(s.name)+'</button>';
+  }).join('');
+  var sc=(DIM_DATA.scopes||[]).filter(function(x){return x.key===DIM_SCOPE;})[0];
+  if(!sc){body.innerHTML='';return;}
+  if(!sc.supported){
+    body.innerHTML='<div class="wk-hint" style="padding:16px 4px">'+esc(sc.name)
+      +'界面暂未开放维度配置（当前仅支持板块的类别与性质）</div>';
+    return;
+  }
+  body.innerHTML=(sc.dims||[]).map(_dimGroupHtml).join('');
+}
+function _dimGroupHtml(dm){
+  var rows=(dm.options||[]).map(function(o){
+    if(DIM_EDIT.id===o.id){
+      return '<div style="display:flex;gap:6px;align-items:center;padding:5px 6px;border-bottom:1px dashed var(--border)">'
+        +'<input class="form-input" id="dim_rn" value="'+esc(o.value)+'" style="flex:1;padding:3px 8px">'
+        +'<button class="btn-default" data-dim-act="rename-local" style="padding:2px 8px;font-size:12px">后续迭代</button>'
+        +(_dimAdmin()?'<button class="btn-default" data-dim-act="rename-global" style="padding:2px 8px;font-size:12px">全盘迭代</button>':'')
+        +'<button class="btn-default" data-dim-act="cancel" style="padding:2px 8px;font-size:12px">取消</button>'
+        +'</div>';
+    }
+    return '<div style="display:flex;gap:8px;align-items:center;padding:5px 6px;border-bottom:1px dashed var(--border)">'
+      +'<span style="flex:1">'+esc(o.value)+(o.hidden?'<span class="wk-hint" style="margin-left:6px">已隐藏</span>':'')+'</span>'
+      +'<button class="btn-default" data-dim-act="edit" data-id="'+o.id+'" style="padding:2px 8px;font-size:12px">改名</button>'
+      +'<button class="btn-default" data-dim-act="hidden" data-id="'+o.id+'" data-to="'+(o.hidden?0:1)+'" style="padding:2px 8px;font-size:12px">'
+      +(o.hidden?'显示':'隐藏')+'</button>'
+      +(_dimAdmin()?'<button class="btn-default" data-dim-act="del" data-id="'+o.id
+        +'" style="padding:2px 8px;font-size:12px;color:var(--danger);border-color:var(--danger)">删除</button>':'')
+      +'</div>';
+  }).join('');
+  return '<div style="margin-bottom:14px">'
+    +'<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px">'
+    +'<b style="font-size:13px">'+esc(dm.name)+'</b>'
+    +'<span style="margin-left:auto;display:flex;gap:6px">'
+    +'<input class="form-input" id="dim_add_'+dm.key+'" placeholder="新增'+esc(dm.name)+'" style="width:150px;padding:3px 8px;font-size:12px">'
+    +'<button class="btn-default" data-dim-act="add" data-key="'+dm.key+'" style="padding:2px 10px;font-size:12px">增加</button>'
+    +'</span></div>'+rows+'</div>';
+}
+function _dimBodyClick(ev){
+  var btn=(ev.target&&ev.target.closest)?ev.target.closest('[data-dim-act]'):null;
+  if(!btn)return;
+  var act=btn.getAttribute('data-dim-act');
+  var id=parseInt(btn.getAttribute('data-id')||'0',10)||0;
+  if(act==='add')dimAdd(btn.getAttribute('data-key'));
+  else if(act==='edit'){DIM_EDIT={id:id};paintDimModal();}
+  else if(act==='cancel'){DIM_EDIT={id:0};paintDimModal();}
+  else if(act==='hidden')dimToggleHidden(id,parseInt(btn.getAttribute('data-to')||'0',10)||0);
+  else if(act==='del')dimDelete(id);
+  else if(act==='rename-local')dimRenameSave(false);
+  else if(act==='rename-global')dimRenameSave(true);
+}
 function openColumnModal(){
   releaseEditLock(COLUMN_LOCK_KEY);COLUMN_LOCK_KEY='';   // 新建模式无编辑锁
   COLUMN_MODE='create';COLUMN_EDIT_KEY='';COLUMN_EDIT_BOARD='';YEAR_TOUCHED=false;
@@ -11844,9 +12045,8 @@ function openColumnModal(){
   const _cwNew=document.getElementById('c_week'); if(_cwNew)_cwNew.value='';
   // 截止日期：新建时默认空（T-0188 倒计时）
   document.getElementById('c_due').value='';
-  document.getElementById('c_nature').value='日常';
-  // 类别（T-209）：新建默认「年度重点工作」
-  document.getElementById('c_category').value='年度重点工作';
+  // 性质/类别（T-209 / T-267i395）：按维度配置重建，新建默认 日常 / 年度重点工作
+  fillColDimSelects('日常','年度重点工作');
   COL_OWNER='';
   Promise.all([bcLoadAclMembers(), ensureOrgTree(false)]).then(colInitPickers);   // T-191l：member-picker 初始化（池加载后）
   // 板块描述（2026-11-09 #93）：新建时清空
@@ -11904,7 +12104,7 @@ async function openColumnEdit(d,fromDetail){
   // T-267i206：周数锁死自动回填 —— 必须在开始/截止都赋值之后计算
   //（原实现在 c_due 赋值前算，会用上一次弹窗残留的截止日期）
   if(typeof colWeekAuto==='function')colWeekAuto();
-  document.getElementById('c_nature').value=d.nature||'日常';
+  /* 性质/类别回填统一放在下方 fillColDimSelects（T-267i395） */
   /* T-267i381：板块级所属小组回显（dataset 里没有就查一次） */
   (function(){
     var _nid=parseInt(d.node||d.node_id||'0',10)||0;
@@ -11915,8 +12115,8 @@ async function openColumnEdit(d,fromDetail){
         .catch(function(){_wkFillNodeSelect('c_node',0);});
     }else _wkFillNodeSelect('c_node',0);
   })();
-  // 类别回填（T-209）：存量板块缺省按默认「年度重点工作」
-  document.getElementById('c_category').value=d.category||'年度重点工作';
+  // 性质/类别回填（T-209 / T-267i395）：按维度配置重建；存量板块缺省按默认
+  fillColDimSelects(d.nature||'日常', d.category||'年度重点工作');
   // 板块完成情况回填（2026-11-04 需求3）→ T-191j：头部按钮承载（与事项编辑一致）
   COL_COMPLETION=d.completion||'open';
   const csOps=document.getElementById('c_status_ops');
