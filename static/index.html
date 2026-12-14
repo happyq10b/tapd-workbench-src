@@ -1594,7 +1594,7 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 /* T-267i93：来源列多名字竖排——上下之间留 4px 空白，避免文字贴太近 */
 /* T-267i400（用户 2026-12-14「词条堆叠，参照事项链接用…替代」）：来源/去向**单行**，
    只显示首个徽标，其余折叠为「…」；悬停 title 看全量。原为竖排堆叠，多来源会撑高行。 */
-.wk-src-list{display:inline-flex;flex-direction:row;align-items:center;gap:4px;max-width:100%;overflow:hidden;vertical-align:middle}
+.wk-src-list{display:inline-flex;flex-direction:row;align-items:center;flex-wrap:wrap;gap:4px;max-width:100%;overflow:visible;vertical-align:middle}
 /* T-267i410（用户 2026-12-14「合并后又无法完整显示」）：来源/去向徽标**一律不省略** ——
    允许换行完整显示（单人多来源仍是「首个 + …」，不会竖排堆叠）。原 92px 行内省略号已移除。 */
 .wk-src-list .wk-badge{white-space:normal;overflow:visible;text-overflow:clip;max-width:100%;
@@ -1638,15 +1638,18 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wkl-cnt.over{color:#cf1322;font-weight:600}
 /* T-267i84：每周进展字数统计（单元格右下角 n/N） */
 .wk-tbl td.wk-pg-td{position:relative}
-/* T-267i223：组员编辑表格【看板】列（超长省略，悬浮看全名） */
-.wk-tbl td.wk-boardname{max-width:112px;color:var(--text2);font-size:12px;white-space:normal}
+/* T-267i223：组员编辑表格【看板】列
+   T-267i423（用户 2026-12-14 18:15「所有字段不能锁死范围做…省略，拉开距离后都要允许全部展示」）：
+   **取消固定宽度与省略号** —— 列宽由拖拽决定，内容超宽就换行，拖宽即完整显示。 */
+.wk-tbl td.wk-boardname{color:var(--text2);font-size:12px;white-space:normal;word-break:break-word}
 .wk-node-tag{font-size:11px;color:var(--text3);border:1px solid var(--border);border-radius:9px;padding:0 6px;margin-left:6px;white-space:nowrap;line-height:18px;overflow:hidden;display:inline-flex;align-items:center;justify-content:space-between;gap:6px;width:100%;box-sizing:border-box}
 .wk-node-tag .nt-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}   /* T-267i313：组名左对齐、超长省略 */
 .wk-node-tag .wk-special-tag,.wk-node-tag .wk-normal-tag,.wk-node-tag .wk-collab-tag{flex:0 0 auto}   /* 标识靠右且不压缩 */   /* T-267i232：栅格拉伸后文字需水平+垂直居中（原左对齐 → 相对于外框偏左） */
 .wk-node-tag:empty{visibility:hidden}   /* T-267i231：无小组标签的行也保留该列占位，保证各行列对齐 */
 .wk-tbl tr.wk-row-locked td{background:#fafbfc}
 .wk-tbl tr.wk-row-locked .wk-ro-cell{display:block;color:var(--text2);white-space:pre-wrap;word-break:break-word}
-.wk-tbl td.wk-boardname .wk-bn-line{display:block;max-width:112px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.5}
+/* T-267i423：看板名不再省略/限宽（拖宽列即完整展示，窄时换行） */
+.wk-tbl td.wk-boardname .wk-bn-line{display:block;white-space:normal;overflow-wrap:anywhere;line-height:1.5}
 .wk-pgcnt{position:absolute;right:6px;bottom:2px;font-size:10.5px;color:var(--text3);background:rgba(255,255,255,.88);padding:0 4px;border-radius:3px;pointer-events:none;line-height:1.5}
 .wk-pgcnt.over{color:var(--danger);font-weight:600}
 .wk-tbl{width:100%;border-collapse:collapse;font-size:12.5px}
@@ -1658,7 +1661,7 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-tbl textarea:focus{border-color:#9db8e8;background:#fff;outline:none}
 /* T-262：周报历史查看内容表 —— 固定布局 + 列宽拖拽手柄（用户自调列宽，localStorage 持久化） */
 .wk-tbl.colrs{table-layout:fixed}
-.wk-tbl.colrs th{position:relative;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wk-tbl.colrs th{position:relative;overflow-wrap:anywhere;white-space:normal}   /* T-267i423：表头也不省略，窄则换行 */
 .wk-tbl.colrs td{word-break:break-word}
 .wk-tbl .col-rs{position:absolute;top:0;right:-3px;width:9px;height:100%;cursor:col-resize;user-select:none;z-index:5}
 .wk-tbl .col-rs::after{content:'';position:absolute;top:15%;right:3px;width:2px;height:70%;background:#c6d4ec;border-radius:2px}
@@ -1748,9 +1751,10 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-rowdel svg{display:block}
 .wk-rowdel:hover{color:#cf1322;background:#fff1f0;border-color:#ffccc7}
 .wk-jump{cursor:pointer;font-size:14px;color:#2563eb}
-/* T-265i：事项链接 chip 化（与来源人 chip 同款底色），随列宽收缩省略防溢出 */
-.wk-linkchip{display:inline-flex;align-items:center;max-width:100%;overflow:hidden;vertical-align:middle}
-.wk-linkchip .wk-lname{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* T-265i：事项链接 chip 化（与来源人 chip 同款底色）
+   T-267i423：**不再省略**（用户口径：所有字段都要能完整展示）—— 窄时换行，拖宽列即整名显示 */
+.wk-linkchip{display:inline-flex;align-items:flex-start;max-width:100%;vertical-align:middle}
+.wk-linkchip .wk-lname{min-width:0;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
 .wk-jump:hover{opacity:.7}
 .wk-add{color:#2563eb;cursor:pointer;font-size:12px;padding:4px 8px;display:inline-block}
 .wk-child{display:flex;align-items:center;gap:10px;padding:8px 6px;border-bottom:1px dashed var(--border);font-size:13px}
