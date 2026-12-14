@@ -12407,7 +12407,7 @@ async function openCopyModal(kind,payload){
   }
   openModal('copyModal');
   if(kind==='column'||kind==='card'||kind==='sub'){
-    await loadCopyColumns();
+    await loadCopyColumns(P.column_id, P.column_name);   /* T-267i392：预选来源板块 */
     if(kind==='sub')await loadCopyParents();
   }
 }
@@ -12423,7 +12423,7 @@ function fillCopyBoards(selected){
   sel.onchange=()=>{loadCopyColumns();if(COPY_CTX&&COPY_CTX.kind==='sub')loadCopyParents()};
 }
 // 目标板块下拉：来源 = /api/boards/{id}/columns（**已按权限过滤**，越权板块不出现）
-async function loadCopyColumns(){
+async function loadCopyColumns(prefId, prefName){
   const bid=document.getElementById('cp_board').value;
   const sel=document.getElementById('cp_col');
   if(!bid){sel.innerHTML='';return}
@@ -12433,6 +12433,14 @@ async function loadCopyColumns(){
     sel.innerHTML=cols.map(c=>`<option value="${esc(c.column_id)}" data-cname="${esc(c.column_name)}">${esc(c.column_name)}</option>`).join('');
     if(!cols.length){
       sel.innerHTML='<option value="">（该看板下没有可见板块）</option>';
+    }else{
+      /* T-267i392（用户 2026-12-14「复制的事项默认跳到别的板块」）：
+         必须**预选来源板块** —— 原来重建 options 后默认选第一个，复制出去就落到别的板块。
+         优先 column_id，取不到再按板块名匹配。 */
+      const _pid=String(prefId||'');
+      const _pnm=String(prefName||'');
+      let hit=cols.find(c=>_pid&&String(c.column_id)===_pid)||(_pnm?cols.find(c=>c.column_name===_pnm):null);
+      if(hit)sel.value=hit.column_id;
     }
   }catch(e){sel.innerHTML='<option value="">（加载失败）</option>'}
 }
