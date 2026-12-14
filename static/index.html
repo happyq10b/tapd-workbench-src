@@ -1595,7 +1595,10 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 /* T-267i400（用户 2026-12-14「词条堆叠，参照事项链接用…替代」）：来源/去向**单行**，
    只显示首个徽标，其余折叠为「…」；悬停 title 看全量。原为竖排堆叠，多来源会撑高行。 */
 .wk-src-list{display:inline-flex;flex-direction:row;align-items:center;gap:4px;max-width:100%;overflow:hidden;vertical-align:middle}
-.wk-src-list .wk-badge{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:92px}
+/* T-267i410（用户 2026-12-14「合并后又无法完整显示」）：来源/去向徽标**一律不省略** ——
+   允许换行完整显示（单人多来源仍是「首个 + …」，不会竖排堆叠）。原 92px 行内省略号已移除。 */
+.wk-src-list .wk-badge{white-space:normal;overflow:visible;text-overflow:clip;max-width:100%;
+  word-break:break-word;line-height:1.5}
 /* T-267i405（用户 2026-12-14「要完整展示」）：**来源链**不截断 —— 允许换行完整显示每个节点 */
 .wk-badge.wk-chain{white-space:normal;overflow:visible;text-overflow:clip;max-width:100%;
   word-break:break-word;line-height:1.5;text-align:left}
@@ -20701,7 +20704,9 @@ function wkRowsHtml(){
       var srcShow=_wkRowSrcNames(r);
       /* T-267i93：来源多个名字**竖排**并留出行间距（原来 join(' ') 只用一个空格 → 上下名字贴太近） */
       /* T-267i400：多来源不堆叠 —— 首个徽标 + 「…」（title 给出全部姓名） */
-      var _isChain=!!(r.src_chain&&r.src_chain.length);   // T-267i405：来源链完整展示
+      /* T-267i409：链 / 合并行 / 长来源都按**完整展示**（换行不省略） */
+      var _isChain=!!((r.src_chain&&r.src_chain.length)||r._grp==='mg'
+                      ||String(srcShow[0]||'').length>14);
       var srcCell=srcShow.length
         ? '<span class="wk-src-list" title="'+wkEsc(srcShow.join('、'))+'">'
           +'<span class="wk-badge'+(_isChain?' wk-chain':'')+'">'+wkEsc(srcShow[0])+'</span>'
@@ -20998,6 +21003,24 @@ function wkMergeRows(catArg){
     progress:_wkMergeProgress(sel),   // T-267i339：合并编号按**事项**计，保留公文层级缩进
     src_card:cards.join(';'),
     src_name:names.join(';'),
+    /* T-267i409（用户 2026-12-14「合并后无法完整显示」）：合并行**继承各行的来源链** ——
+       按勾选先后拼接全部节点（连续同名去重），重排 prev 保持先后关系；来源列完整展示。 */
+    src_chain:(function(){
+      var out2=[];
+      sel.forEach(function(r){
+        var ch=(r.src_chain&&r.src_chain.length)?r.src_chain:[];
+        if(!ch.length&&r.src_label)ch=[{name:String(r.src_label),group:''}];
+        ch.forEach(function(n){
+          var nm2=(n&&n.name)||'';
+          if(!nm2)return;
+          if(out2.length&&out2[out2.length-1].name===nm2)return;
+          out2.push({name:nm2,account:(n&&n.account)||'',role:(n&&n.role)||'',
+                     at:(n&&n.at)||'',group:(n&&n.group)||''});
+        });
+      });
+      out2.forEach(function(n,i){n.prev=i-1;});
+      return out2;
+    })(),
     /* T-267i225：合并行的看板 = 各行看板去重后**换行**拼接（与【看板】列渲染一致） */
     board_name:(function(){
       var bns=[];

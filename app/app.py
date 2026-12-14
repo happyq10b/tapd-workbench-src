@@ -15128,7 +15128,9 @@ def _wk_replace_items(rid, content):
     for i, it in enumerate(content or []):
         _cid_it = next((x.strip() for x in str(it.get('src_card') or it.get('card_id') or '')
                         .replace('；', ';').split(';') if x.strip()), '')
-        if _cid_it and _cid_it in _frozen:
+        # T-267i409：**合并行**（_grp='mg'）允许带合并后的完整链 —— 否则会被首张卡的旧链覆盖
+        #   （链式来源叠加多行时只剩一个节点，来源列又变短）。
+        if _cid_it and _cid_it in _frozen and (it.get('_grp') or '') != 'mg':
             _chain = _frozen[_cid_it]        # 锁死：忽略客户端回传的链
         else:
             # T-267i402：来源链随行持久化（客户端回传的链原样保留；缺失则按 src_name 起链）
