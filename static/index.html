@@ -20698,10 +20698,16 @@ function wkRowsHtml(){
       +'<table class="wk-tbl" data-wkcat="'+wkEsc(cat)+'"><tr>'
       +(picking?'<th class="wk-pick-th"></th>':'')
       /* T-267i87：【板块】→【主要事项（板块）】；【事项】+【每周进展】合并为【完成情况】（data-fld=done） */
-      +(_showBoard?'<th data-fld="boardname" style="width:104px">看板</th>':'')
+      /* T-267i419（用户 2026-12-14 17:40「看板的位置挪到小组前面」）：
+         列序改为 —— 主要事项（板块）/ 完成情况 / **看板** / 小组 / 事项链接 / 来源 / 删除；
+         组员界面维持原样（看板仍在首列，无小组列）。 */
+      /* 组员界面（非 E 模式）：看板仍在**首列**，与行内单元格顺序一致 */
+      +((!_eMode&&_showBoard)?'<th data-fld="boardname" style="width:112px">看板</th>':'')
       +'<th data-fld="board">主要事项（板块）</th><th data-fld="done">完成情况</th>'
-      /* T-267i418：【小组】独立成列（一个事项一般只属于一个小组），紧跟在【完成情况】之后 */
-      +(_eMode?'<th data-fld="grp" style="width:68px">小组</th>':'')
+      +(_eMode
+          ? ((_showBoard?'<th data-fld="boardname" style="width:104px">看板</th>':'')
+             +'<th data-fld="grp" style="width:68px">小组</th>')
+          : '')
       +'<th data-fld="link" style="width:150px">事项链接</th><th data-fld="src" style="width:172px">来源</th>'
       /* T-267i229（用户 2026-12-08）：【去向】在【来源】之后、【删除】之前；样式与【来源】一致 */
       +(_showDest?'<th data-fld="dest" style="width:110px">去向</th>':'')
@@ -20807,8 +20813,8 @@ function wkRowsHtml(){
           })();
           h+='<tr class="'+(_lk?'wk-row-locked':'')+(_k?' wk-subrow':'')+'">'
             +(picking?(_k?'':'<td class="wk-pick-td"'+_rs+'>'+_pickCell+'</td>'):'')
-            +(_showBoard?'<td class="wk-boardname">'+_bnk+'</td>':'')
             +(_k?'':'<td'+_rs+'>'+_boardCell+'</td><td class="wk-pg-td"'+_rs+'>'+_doneCell+'</td>')
+            +(_showBoard?'<td class="wk-boardname">'+_bnk+'</td>':'')
             +'<td class="wk-grpcol">'+(_grp?wkEsc(_grp):'<span style="color:var(--text3)">—</span>')+'</td>'
             +'<td>'+((_it.links||[]).map(_mkChipE).join(' '))
               +(r._locked?'':'<span class="wk-chipadd" title="勾选事项链接（可多选）" onclick="wkPickLink('+e.i+')">＋</span>')+'</td>'
