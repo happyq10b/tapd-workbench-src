@@ -14190,6 +14190,11 @@ def _wk_backfill_src_label(items, owner):
     for it in items or []:
         # T-267i402：链字段统一转为数组下发
         it['src_chain'] = _wk_chain_load(it.get('src_chain'))
+        # T-267i411：合并行的逐事项明细（links / src 分行）→ 对象下发
+        try:
+            it['row_meta'] = json.loads(it.get('row_meta') or '{}') or {}
+        except Exception:
+            it['row_meta'] = {}
         # T-267i404：节点缺组名时用**事项归属小组**补（展示用，不改库）
         if it['src_chain']:
             _g_it = _wk_chain_group_of_item(it.get('src_card'))
@@ -15139,8 +15144,12 @@ def _wk_replace_items(rid, content):
                 _chain = _wk_chain_from_names(
                     [x for x in str(it.get('src_name') or '').replace('；', ';').split(';') if x.strip()])
         _src_nm_it = (_chain[-1].get('name') if _chain else '') or (it.get('src_name') or '')
-        dbe('''INSERT INTO weekly_report_items (report_id, seq, category, board, item, progress, src_card, src_name, src_grp, src_label, src_chain)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?)''',
+        # T-267i411：合并行「未统一」时的**逐事项明细**（链接组 / 来源文本），仅展示用
+        _rm = it.get('row_meta')
+        if isinstance(_rm, (list, dict)):
+            _rm = json.dumps(_rm, ensure_ascii=False)
+        dbe('''INSERT INTO weekly_report_items (report_id, seq, category, board, item, progress, src_card, src_name, src_grp, src_label, src_chain, row_meta)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)''',
             (rid, i, (it.get('category') or '')[:40], (it.get('board') or '')[:_wfm['board']],
              (it.get('item') or '')[:_wfm['item']], (it.get('progress') or '')[:_wfm['progress']],
              (it.get('src_card') or it.get('card_id') or '')[:_wfm['src_card']],   # T-250u：多链接「;」拼接
@@ -15150,7 +15159,8 @@ def _wk_replace_items(rid, content):
              #   前端可能按当前视角小组算错（组长跨组时把统筹的行标成内控组），这里丢弃前端值，
              #   读取时由 `_wk_backfill_src_label` 重新补。
              ('' if (it.get('src_card') or it.get('card_id')) else (it.get('src_label') or ''))[:60],
-             _wk_chain_dump(_chain)))
+             _wk_chain_dump(_chain),
+             str(_rm or '')[:8000]))
 
 
 _WK_PROCESS_ROLES = ('dept_clerk', 'center_clerk')   # 文书 = 加工环节
@@ -15202,7 +15212,7 @@ def weekly_info(week: str = '', role: str = '', username: str = Depends(require_
         rej = next((f for f in flows if f['action'] == 'reject'), None)
         reject = rej['comment'] if rej else ''
         # T-250d：已保存的快照行（含 src_card 跳转来源）随 info 下发，前端恢复表格
-        items = [dict(r) for r in dbq('SELECT seq, category, board, item, progress, src_card, src_name, src_grp, src_label, src_chain'
+        items = [dict(r) for r in dbq('SELECT seq, category, board, item, progress, src_card, src_name, src_grp, src_label, src_chain, row_meta'
                                       ' FROM weekly_report_items WHERE report_id=? ORDER BY seq', (my['id'],))]
         _wk_items_with_board(items)     # T-267i223：组员编辑表格【看板】列
         _wk_backfill_src_label(items, my['username'])   # T-267i366：老数据补「组名-姓名」
@@ -15221,11 +15231,15 @@ def weekly_info(week: str = '', role: str = '', username: str = Depends(require_
                           FROM weekly_reports WHERE week=? AND username=? AND level=1 ORDER BY id''',
                       (week, username)):
             _items = [dict(x) for x in dbq(
-                'SELECT seq, category, board, item, progress, src_card, src_name, src_grp, src_label, src_chain'
+                'SELECT seq, category, board, item, progress, src_card, src_name, src_grp, src_label, src_chain, row_meta'
                 ' FROM weekly_report_items WHERE report_id=? ORDER BY seq', (_r['id'],))]
             _wk_items_with_board(_items)
             for _it in _items:
                 _it['src_chain'] = _wk_chain_load(_it.get('src_chain'))   # T-267i402
+                try:
+                    _it['row_meta'] = json.loads(_it.get('row_meta') or '{}') or {}
+                except Exception:
+                    _it['row_meta'] = {}
                 if _it['src_chain']:
                     _g2 = _wk_chain_group_of_item(_it.get('src_card'))
                     for _n2 in _it['src_chain']:
@@ -16154,7 +16168,7 @@ def weekly_view(week: str = '', target: str = '', level: int = 0, node: int = 0,
         if (not edge or edge['account'] != username) and not (
                 rep['level'] == 1 and _wk_special_leader_covers(username, target)):
             raise HTTPException(403, '您不是该成员的周报审核人，无权查看')
-    items = _wk_backfill_src_label([dict(r) for r in dbq('SELECT seq, category, board, item, progress, src_card, src_name, src_grp, src_label, src_chain FROM weekly_report_items'
+    items = _wk_backfill_src_label([dict(r) for r in dbq('SELECT seq, category, board, item, progress, src_card, src_name, src_grp, src_label, src_chain, row_meta FROM weekly_report_items'
                                   ' WHERE report_id=? ORDER BY seq', (rep['id'],))], rep['username'])
     flows = [dict(r) for r in dbq('SELECT reviewer, action, comment, created_at FROM weekly_report_flows'
                                   ' WHERE report_id=? ORDER BY id DESC LIMIT 10', (rep['id'],))]
@@ -16742,7 +16756,7 @@ def weekly_items(report_id: int = 0, scope: int = 0, username: str = Depends(req
         raise HTTPException(404, '该周报记录不存在（或已删除）')
     if row['username'] != username and not is_admin(username):
         raise HTTPException(403, '仅可读取本人的周报内容')
-    items = [dict(r) for r in dbq('''SELECT seq, category, board, item, progress, src_card, src_name, src_grp, src_label, src_chain
+    items = [dict(r) for r in dbq('''SELECT seq, category, board, item, progress, src_card, src_name, src_grp, src_label, src_chain, row_meta
                                      FROM weekly_report_items WHERE report_id=? ORDER BY seq''', (report_id,))]
     _wk_items_with_board(items)     # T-267i223：组员编辑表格【看板】列
     _wk_backfill_src_label(items, row['username'])   # T-267i366：老数据补「组名-姓名」
