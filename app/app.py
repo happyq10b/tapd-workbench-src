@@ -14098,10 +14098,13 @@ def _wk_backfill_src_label(items, owner):
     来源人按姓名反查账号；查不到或非单人名则退回报告所属节点。"""
     _nm2acc = None
     for it in items or []:
-        if it.get('src_label'):
-            continue
         nm = str(it.get('src_name') or '').strip()
         if not nm or ';' in nm:
+            continue
+        # T-267i401：标签与来源人不一致（历史错标，如「内控组-施志娴」配来源「计涛涛」）
+        #   → 重新按来源人计算，不能因为「已有标签」就跳过。
+        _lab = str(it.get('src_label') or '').strip()
+        if _lab and (_lab == nm or _lab.endswith('-' + nm)):
             continue
         if _nm2acc is None:
             _nm2acc = {r['name']: r['account'] for r in dbq('SELECT name, account FROM team_members')}
@@ -14151,7 +14154,8 @@ def _wk_pull_card_rows(username, week, role_key=''):
     out = {}
     if conds:
         for r in dbq(f'''SELECT cd.card_id AS card_id, cd.card_name AS item,
-                              cd.board_id AS board_id, cd.column_id AS column_id
+                              cd.board_id AS board_id, cd.column_id AS column_id,
+                              cd.owner AS owner
                        FROM cards cd
                        WHERE cd.deleted=0 AND IFNULL(cd.parent_id,'')='' AND cd.week_no LIKE ?
                          AND ({" OR ".join(conds)})''', tuple(args)):
@@ -15201,13 +15205,24 @@ def weekly_pull(week: str = '', scope: str = '', role: str = '', groups: str = '
         # T-267i357：来源展示统一「组名-姓名」（组 = 该行归属的小组）
         _rnid = _wk_row_target_node(r, username, int((_ctx or {}).get('node_id') or 0))
         _rgrp = _wk_node_name(_rnid) if _rnid else ''
+        # T-267i401（用户 2026-12-14）：**来源 = 事项负责人（原始提交来源）**，
+        #   不能写成本人 —— 组员是起始节点、文书是中间角色，都不得改变来源；
+        #   组长直接拉取自己的板块时，同样保留事项负责人（集成才迭代为下级提交人）。
+        _srcs = []
+        for _x in ((r.get('owner') or '').replace('；', ';').replace('，', ',')
+                   .replace('、', ',').replace(';', ',').split(',')):
+            _x = _x.strip()
+            if _x and _x not in _srcs:
+                _srcs.append(_x)
+        _src_nm = ';'.join(_srcs) if _srcs else nm
         out.append({'category': ci['category'] or '其他重点工作', 'board': ci['column_name'],
                     'column_name': ci['column_name'], 'board_name': ci['board_name'], 'item': r['item'],
                     'progress': pr[0]['content'] if pr else '',
                     'src_card': r['card_id'],          # T-250d：来源 id 仅作跳转导航（快照仍零回写）
                     'dest': _dest_map.get(r['board_id'], '') or _dest_fb,   # T-267i228：去向（绑定小组组长）
-                    'src_name': nm,                     # T-250t：拉取行来源=本人姓名
-                    'src_label': (('%s-%s' % (_rgrp, nm)) if _rgrp else nm)})
+                    'src_name': _src_nm,
+                    'src_label': (('%s-%s' % (_rgrp, _src_nm))
+                                  if (_rgrp and _src_nm and ';' not in _src_nm) else _src_nm)})
     # T-267i261（用户 2026-12-09）：组员按勾选小组拉取 —— 只保留事项归属在该组的分片；
     #   勾选但当周无事项的小组 → empty_groups（前端提示「该组当周无汇报事项」）。
     _empty_groups = []
@@ -15323,7 +15338,11 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', username
     _skip_scope = 0      # T-267i277：因「不在本人看板范围」被排除的行数
     _skip_idle = 0       # 因「闲置看板」被排除的行数
     for c in sorted(done, key=lambda x: x['name']):
-        rep = _wk_report_of(week, c['account'])
+        # T-267i401：按**该下级这份分片**（层级+节点）取报告 —— 原来只按账号取第一份，
+        #   跨组兼职者会把别组的报告集成进来（来源链路因此串组）。
+        rep = (_wk_report_of_level(week, c['account'], int(c.get('level') or 1),
+                                   int(c.get('node_id') or 0))
+               or _wk_report_of(week, c['account']))
         if not rep:
             continue
         n = 0
@@ -15342,10 +15361,18 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', username
                 _skip_idle += 1
                 continue
             # T-267i278：不再按看板范围过滤（见上），保留 _skip_scope 计数为 0 兼容前端
-            # T-267i366（用户 2026-12-11「来源要加组名，怎么没加」）：集成行同样带「组名-姓名」标签
-            _nm_src = r['src_name'] or c['name']
-            _nid_row = _wk_row_target_node(r, c['account'], int(c.get('node_id') or 0))
-            _grp_row = _wk_node_name(_nid_row) if _nid_row else (c.get('node_name') or '')
+            # T-267i401（用户 2026-12-14）：**来源迭代按角色** ——
+            #   · 两个文书（部门文书/中心文书）是中间角色，**不得改变来源**，沿用行上原值；
+            #   · 其他角色（组长/部门长/中心负责人…）迭代为**直接下级提交人**（c['name']），
+            #     不再沿用下级行里的原始来源，更不能写成本人。
+            if (ctx.get('role_key') or '') in ('dept_clerk', 'center_clerk'):
+                _nm_src = r['src_name'] or c['name']
+                _nid_row = _wk_row_target_node(r, c['account'], int(c.get('node_id') or 0))
+                _grp_row = _wk_node_name(_nid_row) if _nid_row else (c.get('node_name') or '')
+            else:
+                _nm_src = c['name']
+                # 组名取**实际取用的这份报告**所属节点（跨组兼职时 children 的节点可能不是这份报告）
+                _grp_row = _wk_node_name(int(rep['node_id'] or 0)) or (c.get('node_name') or '')
             rows.append({'category': r['category'] or COLUMN_CATEGORY_DEFAULT, 'board': r['board'],
                          'item': r['item'], 'progress': r['progress'],
                          'src_card': r['src_card'] or '', 'src_name': _nm_src,
