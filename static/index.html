@@ -1592,8 +1592,10 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
   font-weight:700;font-size:12.5px;padding:3px 12px;border-radius:var(--radius-sm)}
 .wk-exit-edit:hover{background:#ffe3e0 !important;border-color:#ff7875 !important;color:#a8071a !important}
 /* T-267i93：来源列多名字竖排——上下之间留 4px 空白，避免文字贴太近 */
-.wk-src-list{display:inline-flex;flex-direction:column;align-items:flex-start;gap:4px;vertical-align:top}
-.wk-src-list .wk-badge{white-space:nowrap}
+/* T-267i400（用户 2026-12-14「词条堆叠，参照事项链接用…替代」）：来源/去向**单行**，
+   只显示首个徽标，其余折叠为「…」；悬停 title 看全量。原为竖排堆叠，多来源会撑高行。 */
+.wk-src-list{display:inline-flex;flex-direction:row;align-items:center;gap:4px;max-width:100%;overflow:hidden;vertical-align:middle}
+.wk-src-list .wk-badge{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:92px}
 .wk-body{flex:1;overflow:auto;padding:16px 20px}
 .wk-sec{background:#fff;border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px;margin-bottom:14px}
 .wk-sec h4{font-size:13.5px;color:var(--text);margin-bottom:8px}
@@ -20690,8 +20692,12 @@ function wkRowsHtml(){
       var ids=String(r.src_card||'').split(';').filter(Boolean);
       var srcShow=_wkRowSrcNames(r);
       /* T-267i93：来源多个名字**竖排**并留出行间距（原来 join(' ') 只用一个空格 → 上下名字贴太近） */
+      /* T-267i400：多来源不堆叠 —— 首个徽标 + 「…」（title 给出全部姓名） */
       var srcCell=srcShow.length
-        ? '<span class="wk-src-list">'+srcShow.map(function(nm){return '<span class="wk-badge">'+wkEsc(nm)+'</span>';}).join('')+'</span>'
+        ? '<span class="wk-src-list" title="'+wkEsc(srcShow.join('、'))+'">'
+          +'<span class="wk-badge">'+wkEsc(srcShow[0])+'</span>'
+          +(srcShow.length>1?'<span class="wk-badge" style="flex-shrink:0">…</span>':'')
+          +'</span>'
         : '<span style="color:var(--text3)">—</span>';
       var linkCell=ids.map(function(id,ii){
           var nm=wkCardName(id)||_wkDoneFirstTitle(r)||'';   // T-267i2：卡不可见时用行内事项名兜底；T-267i90：item 已清空 → 改从完成情况正文首句取
@@ -20719,7 +20725,10 @@ function wkRowsHtml(){
         /* T-267i229：去向列与来源列同款（.wk-src-list + .wk-badge 竖排徽标），位置在删除列之前 */
         +(_showDest?'<td class="wk-destcol">'+(function(){
             var ds=_wkRowDest(r);
-            return ds.length?'<span class="wk-src-list">'+ds.map(function(n){return '<span class="wk-badge">'+wkEsc(n)+'</span>';}).join('')+'</span>'
+            /* T-267i400：去向同样单行 + 「…」折叠 */
+            return ds.length?'<span class="wk-src-list" title="'+wkEsc(ds.join('、'))+'">'
+                              +'<span class="wk-badge">'+wkEsc(ds[0])+'</span>'
+                              +(ds.length>1?'<span class="wk-badge" style="flex-shrink:0">…</span>':'')+'</span>'
                             :'<span style="color:var(--text3)">—</span>';
           })()+'</td>':'')
         +'<td class="wk-delcol">'+(_lk?'':'<button class="wk-rowdel" title="删除此行（可撤回）" onclick="wkDelRow('+e.i+')" aria-label="删除此行">'
