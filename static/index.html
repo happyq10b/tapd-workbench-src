@@ -2954,7 +2954,6 @@ function goLogin(){
       <div id="dimBody"></div>
     </div>
     <div class="modal-footer">
-      <span class="wk-hint" id="dimHint" style="margin-right:auto"></span>
       <button class="btn-default" onclick="closeModal('dimModal')">关闭</button>
     </div>
   </div>
@@ -6091,7 +6090,7 @@ function applyPermissionUI(){
   const pb=document.getElementById('petBtn'); if(pb)pb.style.display=(ME&&ME.is_super)?'':'none';
   // T-267i91：字数限制配置——仅超级管理员可见（普通管理员亦无权限）
   const tb=document.getElementById('tlBtn'); if(tb)tb.style.display=(ME&&ME.is_super)?'':'none';
-  // T-267i395：维度配置——能力位由后端下发（管理员/架构负责人）；删除与全盘迭代仍仅管理员
+  // T-267i395：维度配置——仅管理员（含增加/隐藏/改名/删除/全盘迭代）
   const dimb=document.getElementById('dimBtn');
   if(dimb)dimb.style.display=(ME&&ME.can_config_dims)?'':'none';
   ['xlsxImportBtn'].forEach(function(id){
@@ -11906,9 +11905,8 @@ function fillColDimSelects(nature, category){
   }
 }
 function openDimModal(){
+  if(!(ME&&ME.can_config_dims))return;   // T-267i395：仅管理员
   DIM_SCOPE='column';DIM_EDIT={id:0};
-  var hint=document.getElementById('dimHint');
-  if(hint)hint.textContent=_dimAdmin()?'':'删除与全盘迭代仅管理员可用';
   openModal('dimModal');
   loadDims(true).then(paintDimModal).catch(function(){});
   var tabs=document.getElementById('dimTabs'), body=document.getElementById('dimBody');

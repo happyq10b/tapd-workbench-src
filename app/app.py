@@ -16841,12 +16841,12 @@ def set_text_limits(req: TextLimitsReq, username: str = Depends(require_super)):
 # 权限：查看与常规维护（增加/隐藏/后续迭代）= 管理员 或 架构负责人；
 #       删除 / 全盘迭代 = **仅管理员**。
 def _can_config_dims(username: str) -> bool:
-    if is_admin(username) or username == SUPER_ADMIN:
-        return True
-    try:
-        return bool(_arch_owner_nodes(username))
-    except Exception:
-        return False
+    """维度配置：**统一收束到管理员**（2026-12-14 用户「影响太大」）。
+
+    含 增加/隐藏/改名/删除/全盘迭代 全部操作；架构负责人亦不再具备。
+    读取（GET /api/dims）仍对所有登录用户开放 —— 前端筛选/下拉需要字典。
+    """
+    return bool(is_admin(username) or username == SUPER_ADMIN)
 
 
 def _dims_payload():
@@ -16893,7 +16893,7 @@ class DimAddReq(BaseModel):
 def dim_add(req: DimAddReq, username: str = Depends(require_writer), request: Request = None):
     """增加维度选项（管理员 / 架构负责人）。"""
     if not _can_config_dims(username):
-        raise HTTPException(403, '仅管理员或架构负责人可配置维度')
+        raise HTTPException(403, '仅管理员可配置维度')
     _dim_target(req.scope, req.dim_key)
     val = (req.value or '').strip()
     if not val:
@@ -16924,7 +16924,7 @@ def dim_set_hidden(dim_id: int, req: DimToggleReq,
                    username: str = Depends(require_writer), request: Request = None):
     """隐藏 / 显示选项（只影响筛选与下拉；**不改写已写入数据**）。"""
     if not _can_config_dims(username):
-        raise HTTPException(403, '仅管理员或架构负责人可配置维度')
+        raise HTTPException(403, '仅管理员可配置维度')
     row = dbq('SELECT scope, dim_key, value, hidden FROM dim_options WHERE id=?', (dim_id,))
     if not row:
         raise HTTPException(404, '选项不存在')
@@ -16947,7 +16947,7 @@ def dim_rename(dim_id: int, req: DimRenameReq,
     """改名。后续迭代 = 只改字典（旧值留作隐藏项，历史数据保持旧名）；
     全盘迭代 = 同步刷 board_columns 历史数据（仅管理员）。"""
     if not _can_config_dims(username):
-        raise HTTPException(403, '仅管理员或架构负责人可配置维度')
+        raise HTTPException(403, '仅管理员可配置维度')
     row = dbq('SELECT scope, dim_key, value, sort FROM dim_options WHERE id=?', (dim_id,))
     if not row:
         raise HTTPException(404, '选项不存在')
