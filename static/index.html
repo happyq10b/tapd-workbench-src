@@ -3739,7 +3739,7 @@ function goLogin(){
           </span>
         </div>
         <div id="col_seal_list" style="height:300px;overflow:auto;padding:6px 10px"></div>
-        <div style="padding:6px 12px;font-size:11.5px;color:var(--text3);border-top:1px solid var(--border)">勾选的板块将结存：<b>不可见、不可编辑、不计入徽标</b>；取消勾选（含全不选）= 解封恢复。</div>
+        <div style="padding:6px 12px;font-size:11.5px;color:var(--text3);border-top:1px solid var(--border)">勾选的板块将结存：<b>终态 —— 不可编辑/删除/新增或改写事项，基本信息（小组/负责人/参与人）固化为历史，不计入徽标</b>；默认在板块列表<b>隐藏</b>，可在板块筛选栏 ⋯ 的「结存可见性」切换；取消勾选（含全不选）= 解封，恢复可编辑。</div>
       </div>
     </div>
     <div class="modal-footer"><button class="btn-default" onclick="closeModal('colSealModal')">取消</button><button class="btn-primary" onclick="saveColSeal()">保存</button></div>
@@ -6046,7 +6046,7 @@ async function saveColSeal(){
   try{
     var r=await api('/api/columns-seal/'+encodeURIComponent(SEAL_CFG.board_id),
       {method:'POST',body:JSON.stringify({sealed:[...SEAL_CHECKED]})});
-    toast('结存已保存：新结存 '+r.sealed_on+' 个、解封 '+r.sealed_off+' 个（当前结存 '+r.sealed_total+' 个）');
+    toast('结存已保存：新结存 '+r.sealed_on+' 个、解封 '+r.sealed_off+' 个（当前结存 '+r.sealed_total+' 个）'+(r.sealed_off?'；解封板块已恢复可编辑':''));
     closeModal('colSealModal');
     reload(1);renderProgress();   // 板块可见性/徽标即时刷新
   }catch(e){toast(e.message||'结存保存失败')}
@@ -18717,7 +18717,7 @@ function renderBoardList(){
     // T-213 结存按钮（封存左边）：板块级封存（结存后板块不可见+不可编辑，徽标不计）；
     // 同 can_arch 口径渲染。点击 → 结存筛选弹窗（勾选=结存，取消勾选=解封）。
     const sealBtn=canArch
-      ?'<button class="bc-arch-btn" data-seal-bid="'+esc(b.board_id)+'" onclick="event.stopPropagation();openColSealModal(this.dataset.sealBid,\''+esc(b.board_name).replace(/'/g,'&#39;')+'\')" title="结存该看板下的板块（结存后板块不可见且不可编辑；取消勾选即解封）">结存</button>'
+      ?'<button class="bc-arch-btn" data-seal-bid="'+esc(b.board_id)+'" onclick="event.stopPropagation();openColSealModal(this.dataset.sealBid,\''+esc(b.board_name).replace(/'/g,'&#39;')+'\')" title="结存该看板下的板块（结存=终态：不可编辑/删除/改事项，基本信息固化；默认隐藏，可在板块筛选栏 ⋯ 切换可见性；取消勾选即解封）">结存</button>'
       :'';
     const archBtn=canArch
       ?'<button class="bc-arch-btn'+(b.archived?' on':'')+'" data-arch=\''+esc(JSON.stringify({bid:b.board_id,to:b.archived?0:1}))+'\' onclick="event.stopPropagation();bcArchive(JSON.parse(this.dataset.arch).bid,JSON.parse(this.dataset.arch).to)" title="'
