@@ -14192,25 +14192,72 @@ def _wk_chain_append(arr, username, role='', group=''):
 
 
 def _wk_chain_append_report(rid, username, role=''):
-    """提交时：给该报告的每一行追加来源节点（链尾）。"""
+    """提交时：给该报告的每一行追加来源节点（链尾）。
+
+    T-267i422（用户 2026-12-14 18:09）：提交前先**清掉「后续/更高层级」的节点** ——
+    历史脏链里下级继承了上级的链（如组长的行带着部门长），链条会跨节点显示；
+    在提交这一刻按岗位层级过滤一次，脏节点随本次提交被洗掉。
+    """
+    _lv = _WK_ROLE_LEVEL.get((role or '').strip(), 0)
+    _lvc = {}                                     # 账号→层级 缓存（同一提交里多次查库没必要）
     for it in dbq('SELECT seq, src_name, src_card, src_chain FROM weekly_report_items WHERE report_id=?', (rid,)):
         chain = _wk_chain_load(it['src_chain'])
         _grp = _wk_chain_group_of_item(it['src_card'])
         if not chain:
             chain = _wk_chain_from_names(
                 [x for x in str(it['src_name'] or '').replace('；', ';').split(';') if x.strip()], _grp)
+        if _lv:                                   # 只保留「本级及以下」的真实提交节点
+            _keep = []
+            for n in chain:
+                _a = (n.get('account') or '').strip()
+                if _a:
+                    if _a not in _lvc:
+                        _lvc[_a] = _wk_acc_level(_a)
+                    if _lvc[_a] > _lv:
+                        continue
+                _keep.append(n)
+            chain = _keep
         chain = _wk_chain_append(chain, username, role, _grp)
         tail = (chain[-1] or {}).get('name') if chain else (it['src_name'] or '')
         dbe('UPDATE weekly_report_items SET src_chain=?, src_name=? WHERE report_id=? AND seq=?',
             (_wk_chain_dump(chain), tail, rid, it['seq']))
 
 
-def _wk_chain_of_card(card_id, owner_names, group=''):
-    """拉取：该事项**已有的来源链**优先（最近一份带链的报告），否则以事项负责人起链。"""
+# T-267i422：岗位 → 层级（用于判断链节点是否「在本级之后」）
+_WK_ROLE_LEVEL = {'member': 1, 'group_leader': 2, 'dept_clerk': 3, 'dept_head': 4,
+                  'center_clerk': 5, 'center_backbone': 5, 'center_head': 6, 'gm': 7}
+
+
+def _wk_acc_level(acc):
+    """账号 → 岗位层级（无任命返回 0，视为未知、不参与过滤）"""
+    if not acc:
+        return 0
+    r = dbq('''SELECT a.role_key FROM org_appointments a JOIN team_members m ON m.id=a.member_id
+               WHERE m.account=? ORDER BY a.id DESC LIMIT 1''', (acc,))
+    return _WK_ROLE_LEVEL.get(((r[0]['role_key'] if r else '') or '').strip(), 0)
+
+
+def _wk_chain_of_card(card_id, owner_names, group='', level=0, node_id=0):
+    """拉取/集成：该事项**已有的来源链**优先，否则以事项负责人起链。
+
+    T-267i422（用户 2026-12-14 18:09「这个链条是怎么到 jtt 的」「来源链条必须根据节点逐个显示，
+    不能在下级时跨节点显示以后的节点」）：
+    原实现取「最近一份带链的报告」**不限层级** —— 部门长/文书保存后，下级再拉同一事项就会把
+    上级（后续节点）继承进来，链条跨节点显示。改为：**只从 level < 当前层级**的报告继承，
+    「同节点」优先，「层级最接近」优先。
+    """
     if card_id:
-        row = dbq("""SELECT i.src_chain FROM weekly_report_items i
-                     WHERE instr(i.src_card, ?)>0 AND IFNULL(i.src_chain,'')<>''
-                     ORDER BY i.report_id DESC, i.seq DESC LIMIT 1""", (card_id,))
+        sql = ("SELECT i.src_chain FROM weekly_report_items i "
+               "JOIN weekly_reports r ON r.id = i.report_id "
+               "WHERE instr(i.src_card, ?)>0 AND IFNULL(i.src_chain,'')<>''")
+        args = [card_id]
+        if level:
+            sql += ' AND r.level < ?'
+            args.append(int(level))
+        sql += (' ORDER BY (CASE WHEN r.node_id = ? THEN 0 ELSE 1 END),'
+                ' r.level DESC, i.report_id DESC, i.seq DESC LIMIT 1')
+        args.append(int(node_id or 0))
+        row = dbq(sql, tuple(args))
         if row:
             ch = _wk_chain_load(row[0]['src_chain'])
             # 迁移生成的**单节点 legacy 链**不可靠（旧数据来源可能就是提交人自己）→ 不用；
@@ -15397,7 +15444,9 @@ def weekly_pull(week: str = '', scope: str = '', role: str = '', groups: str = '
                     'src_label': (('%s-%s' % (_rgrp, _src_nm))
                                   if (_rgrp and _src_nm and ';' not in _src_nm) else _src_nm),
                     # T-267i402：**继承已有来源链**（同一事项此前提交过的链），无则按负责人起链
-                    'src_chain': _wk_chain_of_card(r['card_id'], _srcs, _rgrp)})
+                    'src_chain': _wk_chain_of_card(r['card_id'], _srcs, _rgrp,
+                                                   int((_ctx or {}).get('level') or 0),
+                                                   int((_ctx or {}).get('node_id') or 0))})
     # T-267i261（用户 2026-12-09）：组员按勾选小组拉取 —— 只保留事项归属在该组的分片；
     #   勾选但当周无事项的小组 → empty_groups（前端提示「该组当周无汇报事项」）。
     _empty_groups = []
