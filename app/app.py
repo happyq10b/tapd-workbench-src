@@ -15354,6 +15354,38 @@ def weekly_my_groups(week: str = '', role: str = '', username: str = Depends(req
     return {'week': week, 'groups': _wk_member_group_options(username, week)}
 
 
+def _wk_cards_reported_by_children(username, ctx, week):
+    """下级本周**已汇报**的事项卡片集合（拉取时排除，统一交给【集成下级】取回）—— T-267i425。
+
+    治本点：拉取按「板块」取（该板块下全部事项）、集成按「人」取（整份下级周报），
+    两条口径的**范围天然重叠** —— 例如「我负责的板块」里由组员负责的事项：
+    组员在自己的周报里报一次，我再从板块里拉一次 → 两行一模一样。
+    规则改为：**下级已汇报的事项只从集成走**（来源=下级、链条完整），拉取只兜底下级没报的。
+    """
+    out = set()
+    if not ctx or int(ctx.get('level') or 0) <= 1:
+        return out                       # 组员没有下级，无需排除
+    try:
+        kids = _wk_children(username, ctx, week)
+    except Exception:
+        return out
+    for c in kids or []:
+        if not c.get('is_chain'):
+            continue
+        if (c.get('status') or '') not in ('submitted', 'reviewed', 'archived'):
+            continue
+        rep = (_wk_report_of_level(week, c['account'], int(c.get('level') or 1), int(c.get('node_id') or 0))
+               or _wk_report_of(week, c['account']))
+        if not rep:
+            continue
+        for it in dbq('SELECT src_card FROM weekly_report_items WHERE report_id=?', (rep['id'],)):
+            for cid in str(it['src_card'] or '').replace('；', ';').split(';'):
+                cid = cid.strip()
+                if cid:
+                    out.add(cid)
+    return out
+
+
 @app.get('/api/weekly/pull')
 def weekly_pull(week: str = '', scope: str = '', role: str = '', groups: str = '',
                 username: str = Depends(require_auth)):
@@ -15526,8 +15558,20 @@ def weekly_pull(week: str = '', scope: str = '', role: str = '', groups: str = '
             _x['item'] = '\n'.join(_blocks)
             _x['progress'] = ''   # 进展已并入各块，避免「完成情况」再拼一次到末行
     out.sort(key=lambda x: (x['category'], x['board'], x['item']))
+    # T-267i425（用户 2026-12-14 18:27「去重治标不治本，你要找出原因」）：
+    #   **根因**：拉取口径（按板块取该板块下全部事项）与集成口径（按下级取整份下级周报）**范围天然重叠**，
+    #   重叠部分（如「我负责的板块」里由组员负责的事项）会被两边各收一份 → 两条一模一样的行。
+    #   **治本**：拉取时**排除下级本周已汇报过的事项** —— 这部分交给【集成下级】取回（来源=下级、链条完整），
+    #   拉取只兜底「下级没报的」；并把跳过的条数回给前端提示，避免用户以为漏拉。
+    _kids_cards = _wk_cards_reported_by_children(username, _ctx, week)
+    _deferred = 0
+    if _kids_cards and out:
+        _before_out = len(out)
+        out = [x for x in out if (x.get('src_card') or '') not in _kids_cards]
+        _deferred = _before_out - len(out)
     return {'week': week, 'rows': out, 'snapshot': True, 'is_column_owner': True,
             'empty_groups': _empty_groups,
+            'deferred': _deferred,
             'note': '按您负责的板块拉取当周事项'}
 
 
