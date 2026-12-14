@@ -2395,8 +2395,27 @@ DIM_SEED = {'column': {'category': list(COLUMN_CATEGORIES), 'nature': ['日常',
 _DIM_READY = False
 
 
+def _dim_code_prefix(scope, dim_key):
+    """维度业务编号前缀：C-CAT / C-NAT / B-… / I-…（C=板块、B=看板、I=事项）。"""
+    s = {'board': 'B', 'column': 'C', 'card': 'I'}.get(scope, 'X')
+    k = {'category': 'CAT', 'nature': 'NAT'}.get(dim_key, (dim_key or 'DIM')[:3].upper())
+    return '%s-%s' % (s, k)
+
+
+def _next_dim_code(scope, dim_key):
+    """生成下一个维度编号（如 C-CAT-06）——**维度本身的唯一标识**，改名不改变。"""
+    pre = _dim_code_prefix(scope, dim_key) + '-'
+    mx = 0
+    for r in dbq('SELECT dim_code FROM dim_options WHERE dim_code LIKE ?', (pre + '%',)):
+        try:
+            mx = max(mx, int(str(r['dim_code'])[len(pre):]))
+        except Exception:
+            pass
+    return '%s%02d' % (pre, mx + 1)
+
+
 def _ensure_dim_table():
-    """建表 + 首次播种（幂等；进程内只做一次）。"""
+    """建表 + 首次播种 + 维度编号回填（幂等；进程内只做一次）。"""
     global _DIM_READY
     if _DIM_READY:
         return
@@ -2429,6 +2448,14 @@ def _ensure_dim_table():
                 dbe('''INSERT OR IGNORE INTO dim_options
                        (scope, dim_key, value, hidden, sort, created_at, created_by)
                        VALUES (?,?,?,0,999,?,?)''', ('column', key, r['v'], now, 'migrate'))
+    # T-267i398（用户 2026-12-14）：**维度编号** —— 改名不再换身份，唯一性由此字段保证
+    if 'dim_code' not in [r[1] for r in dbq('PRAGMA table_info(dim_options)')]:
+        dbe("ALTER TABLE dim_options ADD COLUMN dim_code TEXT DEFAULT ''")
+    for r in dbq("""SELECT id, scope, dim_key FROM dim_options
+                    WHERE IFNULL(dim_code,'')='' ORDER BY scope, dim_key, sort, id"""):
+        dbe('UPDATE dim_options SET dim_code=? WHERE id=?',
+            (_next_dim_code(r['scope'], r['dim_key']), r['id']))
+    dbe('CREATE UNIQUE INDEX IF NOT EXISTS ux_dim_code ON dim_options(dim_code)')
     _DIM_READY = True
 
 
@@ -2436,7 +2463,7 @@ def _dim_all(scope, dim_key):
     """该维度的全部选项（含已隐藏）。"""
     _ensure_dim_table()
     return [dict(r) for r in dbq(
-        'SELECT id, value, hidden, sort FROM dim_options WHERE scope=? AND dim_key=? '
+        'SELECT id, dim_code, value, hidden, sort FROM dim_options WHERE scope=? AND dim_key=? '
         'ORDER BY sort, id', (scope, dim_key))]
 
 
@@ -2447,6 +2474,12 @@ def _dim_values(scope, dim_key, include_hidden=True):
 def _col_categories():
     """板块类别的合法取值（含隐藏项 —— 已写入数据仍可原样保存）。"""
     return _dim_values('column', 'category') or list(COLUMN_CATEGORIES)
+
+
+def _col_default_category():
+    """新建板块的默认类别 = 字典**第一个可见项**（T-267i398：原名被改名后不能再写死）。"""
+    vis = _dim_values('column', 'category', include_hidden=False)
+    return vis[0] if vis else COLUMN_CATEGORY_DEFAULT
 
 
 def _col_natures():
@@ -4158,8 +4191,8 @@ class ColumnCreate(BaseModel):
     begin_date: str = ''
     week_no: str = ''
     nature: str = '日常'      # 性质：日常 / 专项
-    # 板块类别（T-209 2026-11-24）：必选，默认「年度重点工作」
-    category: str = COLUMN_CATEGORY_DEFAULT
+    # 板块类别（T-209 2026-11-24）：必选；留空 = 取维度配置的第一个可见类别
+    category: str = ''
     year: str = ''           # 归属年份（如 2026）
     # 板块参与人（2026-11-03）：账号列表（逗号分隔）。
     # 参与人 = 可修改该板块的**可见内容**，但无增删与指派权（见 perm.py）。
@@ -4252,7 +4285,7 @@ async def create_column(req: ColumnCreate, username: str = Depends(require_write
         raise HTTPException(400, '性质只能是：%s' % '、'.join(_natures))
     # 类别（T-209）：必选维度，未传取默认「年度重点工作」
     _cats = _col_categories()
-    category = (req.category or '').strip() or COLUMN_CATEGORY_DEFAULT
+    category = (req.category or '').strip() or _col_default_category()
     if category not in _cats:
         raise HTTPException(400, '类别只能是：%s' % '、'.join(_cats))
     created = (req.created_at or '').strip()
@@ -4407,7 +4440,7 @@ async def _update_column_locked(req: ColumnUpdate, username: str, request=None):
         raise HTTPException(400, '性质只能是：%s' % '、'.join(_natures))
     # 类别（T-209）：留空 = 沿用原值（未登记板块回退默认），与 nature 同语义
     _cats = _col_categories()
-    category = (req.category or '').strip() or (old['category'] if old else '') or COLUMN_CATEGORY_DEFAULT
+    category = (req.category or '').strip() or (old['category'] if old else '') or _col_default_category()
     if category not in _cats and not (old and category == (old['category'] or '')):
         raise HTTPException(400, '类别只能是：%s' % '、'.join(_cats))
     # ---- 板块「完成情况」（2026-11-04 需求3）----
@@ -5750,7 +5783,7 @@ async def copy_column(req: CopyColumnReq, username: str = Depends(require_writer
         raise HTTPException(400, '性质只能是：%s' % '、'.join(_natures))
     # 类别（T-209）：留空 = 沿用原板块
     _cats = _col_categories()
-    category = (req.category or (src['category'] if 'category' in src.keys() else '') or '').strip() or COLUMN_CATEGORY_DEFAULT
+    category = (req.category or (src['category'] if 'category' in src.keys() else '') or '').strip() or _col_default_category()
     if category not in _cats and category != (src.get('category') or ''):
         raise HTTPException(400, '类别只能是：%s' % '、'.join(_cats))
     year = _norm_year(req.year) or (src['year'] or '') or created[:4]
@@ -16858,7 +16891,8 @@ def _dims_payload():
             'key': s, 'name': DIM_SCOPE_NAMES.get(s, s),
             'supported': bool(keys),
             'dims': [{'key': k, 'name': n,
-                      'options': [{'id': o['id'], 'value': o['value'], 'hidden': bool(o['hidden'])}
+                      'options': [{'id': o['id'], 'code': o['dim_code'] or '',
+                                   'value': o['value'], 'hidden': bool(o['hidden'])}
                                   for o in _dim_all(s, k)]}
                      for k, n in keys.items()],
         })
@@ -16906,10 +16940,11 @@ def dim_add(req: DimAddReq, username: str = Depends(require_writer), request: Re
     _ensure_dim_table()
     mx = dbq('SELECT IFNULL(MAX(sort),0) m FROM dim_options WHERE scope=? AND dim_key=?',
              (req.scope, req.dim_key))[0]['m']
-    dbe('''INSERT INTO dim_options (scope, dim_key, value, hidden, sort, created_at, created_by)
-           VALUES (?,?,?,0,?,?,?)''',
+    _code = _next_dim_code(req.scope, req.dim_key)   # T-267i398：维度编号（唯一、改名不变）
+    dbe('''INSERT INTO dim_options (scope, dim_key, value, hidden, sort, created_at, created_by, dim_code)
+           VALUES (?,?,?,0,?,?,?,?)''',
         (req.scope, req.dim_key, val, int(mx or 0) + 10,
-         time.strftime('%Y-%m-%d %H:%M:%S'), username))
+         time.strftime('%Y-%m-%d %H:%M:%S'), username, _code))
     audit_log(username, client_ip(request), 'update',
               '维度 %s/%s' % (req.scope, req.dim_key), '增加选项：%s' % val, 'success')
     return {'ok': True, **_dims_payload()}
@@ -16944,11 +16979,14 @@ class DimRenameReq(BaseModel):
 @app.post('/api/dims/{dim_id}/rename')
 def dim_rename(dim_id: int, req: DimRenameReq,
                username: str = Depends(require_writer), request: Request = None):
-    """改名。后续迭代 = 只改字典（旧值留作隐藏项，历史数据保持旧名）；
-    全盘迭代 = 同步刷 board_columns 历史数据（仅管理员）。"""
+    """改名。**维度编号（dim_code）不变** —— 改的是同一维度的名称，不产生新维度。
+
+    后续迭代 = 只改字典名称（历史数据保持旧名，仍可原样保存/展示）；
+    全盘迭代 = 同时刷 board_columns 与周报历史行（仅管理员）。
+    """
     if not _can_config_dims(username):
         raise HTTPException(403, '仅管理员可配置维度')
-    row = dbq('SELECT scope, dim_key, value, sort FROM dim_options WHERE id=?', (dim_id,))
+    row = dbq('SELECT scope, dim_key, value, sort, dim_code FROM dim_options WHERE id=?', (dim_id,))
     if not row:
         raise HTTPException(404, '选项不存在')
     r = row[0]
@@ -16976,16 +17014,14 @@ def dim_rename(dim_id: int, req: DimRenameReq,
         dbe('UPDATE dim_options SET value=? WHERE id=?', (new, dim_id))
         kind = 'global'
     else:
-        # 后续迭代：旧值转隐藏项（历史数据仍能原样展示/保存），新值顶替原位置
-        dbe('UPDATE dim_options SET hidden=1 WHERE id=?', (dim_id,))
-        dbe('''INSERT OR IGNORE INTO dim_options
-               (scope, dim_key, value, hidden, sort, created_at, created_by)
-               VALUES (?,?,?,0,?,?,?)''',
-            (r['scope'], r['dim_key'], new, r['sort'] or 0,
-             time.strftime('%Y-%m-%d %H:%M:%S'), username))
+        # T-267i398（用户 2026-12-14）：后续迭代 = **原地改名**（同一 id / 同一维度编号），
+        #   不再「隐藏旧值 + 追加新值」——否则每改一次就多出一个维度，唯一性被破坏。
+        dbe('UPDATE dim_options SET value=? WHERE id=?', (new, dim_id))
     audit_log(username, client_ip(request), 'update',
               '维度 %s/%s' % (r['scope'], r['dim_key']),
-              '改名：%s → %s（%s）' % (r['value'], new, '全盘迭代' if kind == 'global' else '后续迭代'),
+              '改名：%s → %s（%s，维度编号 %s）' % (r['value'], new,
+                                                '全盘迭代' if kind == 'global' else '后续迭代',
+                                                r['dim_code'] or ''),
               'success')
     return {'ok': True, 'mode': kind, **_dims_payload()}
 
