@@ -16008,6 +16008,8 @@ def weekly_save(req: WeeklySaveReq, username: str = Depends(require_auth), reque
     week = _wk_norm_week(req.week or _wk_default_week())
     if _wk_week_archived(week):
         raise HTTPException(409, '该周周报已归档，仅可查看，不能修改')
+    # T-267i408（用户 2026-12-14）：**所有周报备注**纳入【字数限制】——默认 2000，超管可调
+    text_check_field('wk_extras', req.extras)
     ctx = _weekly_context(username, role)
     if not ctx and not is_admin(username):
         raise HTTPException(403, '您还没有被分配到部门或小组，请联系管理员')
@@ -16059,6 +16061,7 @@ def weekly_submit(req: WeeklySaveReq, username: str = Depends(require_auth), req
     week = _wk_norm_week(req.week or _wk_default_week())
     if _wk_week_archived(week):
         raise HTTPException(409, '该周周报已归档，仅可查看，不能提交')
+    text_check_field('wk_extras', req.extras)   # T-267i408：备注字数上限（同保存）
     ctx = _weekly_context(username, role)
     if not ctx:
         raise HTTPException(403, '您还没有被分配到部门或小组，请联系管理员')

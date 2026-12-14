@@ -2261,7 +2261,7 @@ window.TEXT_FIELDS = [
   /* ── 周报撰写 ── */
   {key:'wk_board',         name:'主要事项（板块）', module:'周报撰写',    page:'周报工作台', loc:'周报编辑表格 · 主要事项列',    max:500,  min:1, storage:1, hint:'周报表格行字段'},
   {key:'wk_done',          name:'完成情况',      module:'周报撰写',      page:'周报工作台', loc:'周报编辑表格 · 完成情况列',      max:9000, min:1, storage:1, hint:'事项+句号+进展 拼接后的正文'},
-  {key:'wk_extras',        name:'周报备注',      module:'周报撰写',      page:'周报工作台', loc:'周报编辑区 · 备注',              max:0,    min:0, storage:1, hint:'选填；前后端原均无上限'},
+  {key:'wk_extras',        name:'周报备注',      module:'周报撰写',      page:'周报工作台', loc:'周报编辑区 · 备注',              max:2000, min:0, storage:1, hint:'选填；默认上限 2000'},
   {key:'wk_progress_desc', name:'每周进展',      module:'事项编辑/新增', page:'事项工作台', loc:'事项详情 · 每周进展输入框',      max:2000, min:0, storage:1, hint:'逐周填写；后端原限 2000'},
   {key:'wk_reject',        name:'驳回意见',      module:'周报撰写',      page:'周报工作台', loc:'下级状态卡 · 驳回意见框',        max:0,    min:0, storage:1, hint:'驳回时必填'},
 
@@ -19953,7 +19953,7 @@ var WK={week:'',info:null,tab:'fill',rows:[],extras:'',viewAcc:'',seq:0,asmSel:{
         editRid:0,editTitle:'',editStatus:'',baseline:null,pendingBackfill:null,
         mygroups:[],mgSel:{}};   /* T-267i261：组员涉及的小组 + 勾选态 */   // T-263：editRid=历史回填的草稿行 id；editStatus=该行状态(draft/rejected)；baseline=未保存脏检查基线；pendingBackfill=历史页回填暂存
 /* T-267i89：工作台输入框字数上限（描述/板块说明/每周进展）——与后端截断口径一致 */
-var WKLEN={desc:8000,colDesc:4000,wp:2000, name:0, colName:0, boardName:0};   /* T-267i102：名称类（默认 0=无限制，配了才提示） */
+var WKLEN={desc:8000,colDesc:4000,wp:2000,extras:2000, name:0, colName:0, boardName:0};   /* T-267i408：extras=周报备注（默认 2000，可配） */   /* T-267i102：名称类（默认 0=无限制，配了才提示） */
 /* T-267i91：工作台字数上限改为**读配置**（超管在【字数限制】页可改）。
    映射：card_desc=事项描述 / column_desc=板块说明 / card_week_progress=每周进展。 */
 function _wkApplyWorkbenchLimits(){
@@ -19965,6 +19965,8 @@ function _wkApplyWorkbenchLimits(){
   if(c)WKLEN.colDesc=c.max||0;
   if(w)WKLEN.wp=w.max||0;
   /* T-267i102：名称类字段（默认 0=无限制 → 徽标自动隐藏） */
+  var ex=window.tlLimit('wk_extras');
+  if(ex)WKLEN.extras=ex.max||0;   /* T-267i408：周报备注上限（【字数限制】页可调） */
   var nm=window.tlLimit('card_name'), cn=window.tlLimit('column_name'), bn=window.tlLimit('board_name');
   if(nm)WKLEN.name=nm.max||0;
   if(cn)WKLEN.colName=cn.max||0;
@@ -20249,6 +20251,8 @@ function wkLoadPage(){
     }
     _wkMergeCardNames(info.items);                 // T-250u：链接名称兜底
     body.innerHTML=wkFillHtml(info);   // T-265：删除【我的周报待办】板块
+    /* T-267i408：备注右下角字数统计（n/N；上限读【字数限制】配置） */
+    try{ if(document.getElementById('wkExtras'))wklMount([{id:'wkExtras',max:WKLEN.extras||0,label:'备注'}]); }catch(e){}
     /* T-267i397：字典未就绪（首屏早于 /api/dims 返回）→ 取到后按真实类别重渲染周报分组 */
     if(!DIM_DATA)loadDims(true).then(function(){if(typeof wkRefreshRows==='function')wkRefreshRows();});
     /* T-267i261（用户 2026-12-09）：组员页列出「我的小组」（任命组 / 协同组），勾选后按组拉取 */
@@ -20268,7 +20272,7 @@ function wkLoadPage(){
        组长带多个组时在集成列表里**直接合并展示两组成员**（行上带小组名称）。 */
     var tf=document.getElementById('wkTopFlow');
     if(tf)tf.innerHTML=info.ctx?wkFlowBar(info):'';   // T-267i52：管理员无任命(ctx=null)时流程条留空，不炸
-    if(pb){var ex0=document.getElementById('wkExtras');if(ex0)ex0.value=pb.extras||'';wkHistReset();}
+    if(pb){var ex0=document.getElementById('wkExtras');if(ex0){ex0.value=pb.extras||'';try{wklCntUpdate(ex0);}catch(e){}}wkHistReset();}
     WK.baseline=_wkSnap();                         // T-263：装载/回填完成即建立未保存脏检查基线
     wkHistBtns();_wkSrcFilterLabel();   // T-250q/T-250z4：按钮初始可见性同步（T-267i45：拉取/集成按钮已迁卡，wkAsmBtns 移除）
     wkEditBadgeRefresh();                            // T-267i37：装载后即刷新编辑标识（历史回填/跨页恢复的会话立即可见）
@@ -20631,7 +20635,7 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
     /* T-267i94：勾选按钮组填入编辑头（退出编辑之后） */
     setTimeout(function(){wkPickBarRefresh();},0);
     /* T-267i48：备注块仅在表格有数据时显示（空态隐藏）——wkRefreshRows 随行数联动 */
-    h+='<div id="wkExtrasWrap" style="margin-top:8px;display:'+(WK.rows.length?'':'none')+'"><b style="font-size:12.5px">备注</b><textarea id="wkExtras" class="wk-tbl" style="width:100%;min-height:56px;border:1px solid var(--border);margin-top:4px" placeholder="可填写补充说明 / 风险协调等（随周报上推，展示在上级的周报集成卡）"></textarea></div>';
+    h+='<div id="wkExtrasWrap" style="margin-top:8px;display:'+(WK.rows.length?'':'none')+'"><b style="font-size:12.5px">备注</b><textarea id="wkExtras" class="wk-tbl" style="width:100%;min-height:56px;border:1px solid var(--border);margin-top:4px" oninput="wklCntUpdate(this)" placeholder="可填写补充说明 / 风险协调等（随周报上推，展示在上级的周报集成卡）"></textarea></div>';
   }else{
     /* T-267i51：周数条已删除（组员视图） */
     h+='<div class="wk-sec" id="wkFillSec"><div style="display:flex;align-items:center;gap:16px"><h4 style="margin:0">周报编辑</h4><span id="wkEditBadgeSlot" style="display:contents"></span><span style="flex:1"></span>'+wkUndoRedoHtml()+'</div>';
@@ -20640,7 +20644,7 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
       h+=wkEditBanner(info);   // T-267i46：流程条移至页面顶栏
       h+='<div id="wkRows"'+(wkReadOnly()?' class="wk-ro"':'')+'>'+wkRowsHtml(info.ctx.level)+'</div>';
       /* T-267i48：备注块仅在表格有数据时显示 */
-      h+='<div id="wkExtrasWrap" style="margin-top:8px;display:'+(WK.rows.length?'':'none')+'"><b style="font-size:12.5px">备注</b><textarea id="wkExtras" class="wk-tbl" style="width:100%;min-height:56px;border:1px solid var(--border);margin-top:4px" placeholder="可填写补充说明 / 风险协调等（随周报上推，展示在上级的周报集成卡）"></textarea></div>';
+      h+='<div id="wkExtrasWrap" style="margin-top:8px;display:'+(WK.rows.length?'':'none')+'"><b style="font-size:12.5px">备注</b><textarea id="wkExtras" class="wk-tbl" style="width:100%;min-height:56px;border:1px solid var(--border);margin-top:4px" oninput="wklCntUpdate(this)" placeholder="可填写补充说明 / 风险协调等（随周报上推，展示在上级的周报集成卡）"></textarea></div>';
     }
   }
   /* T-267i48：移除底部「已提交待审核/已审核通过/已归档」提示条（用户：没用且不能擅自加提示） */
@@ -22341,6 +22345,7 @@ function wkSave(onDone){   /* T-267i111：可选 onDone —— 保存成功后�
   _wkSyncEditing();                                            // T-267i84：先同步未失焦的编辑值
   var verr=_wkValidateRows();if(verr){wxAlert('必填项未填写',verr);return}
   var lerr=_wkCheckLen();if(lerr.length){wxAlert('内容超出长度上限，无法保存',lerr.join('\n'));return}   // T-267i84
+  if(wklGuard([{id:'wkExtras',max:WKLEN.extras,label:'备注'}]))return;   // T-267i408：备注超限拦截
   sgBegin();                                         // T-265e：保存/提交全流程转圈遮罩（防重复交互）
   var ex=document.getElementById('wkExtras');
   api('/api/weekly/save?role='+encodeURIComponent(WK.role||''),{method:'POST',body:JSON.stringify({week:WK.week,content:_wkSendRows(),extras:ex?ex.value:'',report_id:WK.editRid||0})})
@@ -22394,6 +22399,7 @@ function wkSubmit(){
   }
   var verr=_wkValidateRows();if(verr){wxAlert('必填项未填写',verr);return}
   var lerr=_wkCheckLen();if(lerr.length){wxAlert('内容超出长度上限，无法提交',lerr.join('\n'));return}   // T-267i84
+  if(wklGuard([{id:'wkExtras',max:WKLEN.extras,label:'备注'}]))return;   // T-267i408：备注超限拦截
   /* T-267i248（用户 2026-12-09）：提交后**不能重复提交覆盖** —— 提交前明确提醒；
      如需修改，必须由上级【打回】或【反审核】后重新提交。 */
   var _goSubmit=function(){
