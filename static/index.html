@@ -20705,17 +20705,28 @@ function wkRowsHtml(){
       var _lg=(_rmeta.links&&_rmeta.links.length>1)?_rmeta.links:null;      // T-267i411：逐事项链接组
       var srcShow=_wkRowSrcNames(r);
       var _srcRows=(_rmeta.src&&_rmeta.src.length>1)?_rmeta.src:null;      // T-267i411：逐事项来源文本
+      /* T-267i416（用户 2026-12-14「怎么会有 5 个链接、4 个来源」）：
+         不统一的合并行必须**逐事项成对**——链接组与来源按**同一索引**配对，
+         某事项缺来源时补占位「—」，两列行数永远一致（不再出现 5 链接 / 4 来源的错位观感）。 */
+      var _pairs=null;
+      if(_lg||_srcRows){
+        var _np=Math.max(_lg?_lg.length:0,_srcRows?_srcRows.length:0);
+        _pairs=[];
+        for(var _pk=0;_pk<_np;_pk++)
+          _pairs.push({links:(_lg&&_lg[_pk])||[],src:(_srcRows&&_srcRows[_pk])||[]});
+      }
       /* T-267i409：链 / 合并行 / 长来源都按**完整展示**（换行不省略） */
       var _isChain=!!((r.src_chain&&r.src_chain.length)||r._grp==='mg'
                       ||String(srcShow[0]||'').length>14);
       var srcCell;
       /* T-267i412：来源**逐人一行**（换行不拼接，不再用「、」或「…」省略） */
       var _lnBadge=function(t){return t?'<span class="wk-badge wk-chain">'+wkEsc(t)+'</span>':'';};
-      if(_srcRows){
-        /* T-267i411：链接或来源不一致的合并行 → **每事项一行**（各自字段独立，不统一） */
+      if(_pairs){
+        /* T-267i411/416：链接或来源不一致的合并行 → **每事项一行**，与【事项链接】列逐行对齐 */
         srcCell='<span class="wk-src-list" style="flex-direction:column;align-items:flex-start;gap:2px">'
-          +_srcRows.map(function(arr){
-              return (arr||[]).map(_lnBadge).join('');
+          +_pairs.map(function(it){
+              var t=(it.src||[]).map(_lnBadge).join('');
+              return t||'<span class="wk-badge" style="color:var(--text3)">—</span>';
             }).join('')
           +'</span>';
       }else if(srcShow.length>1){
@@ -20737,9 +20748,9 @@ function wkRowsHtml(){
         return '<span class="wk-chip wk-linkchip" title="打开事项详情（工作台）"><span class="wk-lname wk-jump" style="font-size:11px" onclick="wkOpenCard(\''+wkEsc(id)+'\')">'+wkEsc(nm||'事项')+'</span>'
           +(r._locked?'':'<span class="wk-chipx" title="移除该链接" onclick="wkDelLinkAt('+e.i+','+ii+')">✕</span>')+'</span>';
       };
-      /* T-267i412：不同事项的链接**默认换行**（有逐事项分组→按组分行；无分组→一链接一行） */
-      var linkCell=(_lg
-          ? _lg.map(function(g){return g.map(_mkChip).join(' ');}).join('<br>')
+      /* T-267i412：不同事项的链接**默认换行**；T-267i416：有逐事项配对时按配对分行（与【来源】列对齐） */
+      var linkCell=(_pairs
+          ? _pairs.map(function(it){return (it.links||[]).map(_mkChip).join(' ');}).join('<br>')
           : ids.map(_mkChip).join(ids.length>1?'<br>':' '))
         +(r._locked?'':'<span class="wk-chipadd" title="勾选事项链接（可多选）" onclick="wkPickLink('+e.i+')">＋</span>');
       var _bns=_wkBoardsOf(r);
@@ -21047,14 +21058,27 @@ function wkMergeRows(catArg){
   var _sigL=function(r){return _idsOf(r).slice().sort().join('|');};
   var _sigS=function(r){return _srcOf(r).join('|');};
   var _unify=sel.every(function(r){return _sigL(r)===_sigL(sel[0])&&_sigS(r)===_sigS(sel[0]);});
+  /* T-267i416：`src_name` 只存**纯姓名**（去重）——链文本（`A（组） › B（组）`）绝不能当姓名写进
+     src_name：后端起链时会把整段链文本当成一个节点（历史脏链里 name 带「›」「（内控组）（管理部）」的来源）。
+     展示仍用 row_meta.src（逐事项链文本），两者职责分开。 */
+  var _pureNames=function(r){
+    var o=[];
+    (_srcOf(r)||[]).forEach(function(t){
+      String(t).split('\u203a').forEach(function(p){
+        var nm=String(p).replace(/\s*[（(][^（）()]*[）)]\s*$/,'').trim();
+        if(nm&&o.indexOf(nm)<0)o.push(nm);
+      });
+    });
+    return o;
+  };
   var cards=[],names=[];
   if(_unify){
     cards=_idsOf(sel[0]).slice();
-    names=_srcOf(sel[0]).slice();
+    names=_pureNames(sel[0]);
   }else{
     sel.forEach(function(r){
       _idsOf(r).forEach(function(id){cards.push(id);});   // 保留逐事项顺序与重复（删除索引对齐）
-      _srcOf(r).forEach(function(n){if(n&&names.indexOf(n)<0)names.push(n);});
+      _pureNames(r).forEach(function(n){if(names.indexOf(n)<0)names.push(n);});
     });
   }
   /* T-267i87：合并行的完成情况 = 各行「事项标题 + 句号 + 进展」逐行换行拼接；
@@ -23198,20 +23222,31 @@ function _hkItemsTable(items,rep,flows){
           var nm2=(n&&n.name)||'', g2=(n&&n.group)||'';
           return nm2?(nm2+(g2?'（'+g2+'）':'')):'';
         }).filter(Boolean).join(' › ') : '';
-    /* T-267i411：链接/来源不一致的合并行 → 每事项一行（不统一字段）
-       T-267i412：同一事项多人来源也**逐人一行**，不再用「、」拼接 */
-    var nms=(_rm.src&&_rm.src.length>1)
-      ? _rm.src.reduce(function(acc,a){return acc.concat((a||[]).filter(Boolean));},[])
-      : (_chain?[_chain]:String(row.src_name||'').split(';').filter(Boolean));
+    /* T-267i416：不统一的合并行按**同一索引**配对（链接组 ↔ 来源），缺来源补「—」，
+       两列行数一致；同一事项多人来源逐人一行。 */
     var _groups=(_rm.links&&_rm.links.length>1)?_rm.links:[String(row.src_card||'').split(';').filter(Boolean)];
+    var _srcG=(_rm.src&&_rm.src.length>1)?_rm.src:null;
+    var _np=Math.max(_groups.length,_srcG?_srcG.length:0);
+    var _pairs=[];
+    for(var _pk=0;_pk<_np;_pk++)_pairs.push({g:_groups[_pk]||[],s:(_srcG&&_srcG[_pk])||[]});
+    var nms;
+    if(_srcG){
+      nms=[];
+      _pairs.forEach(function(p){
+        var t=(p.s||[]).filter(Boolean);
+        if(!t.length)nms.push('—');else t.forEach(function(x){nms.push(x);});
+      });
+    }else{
+      nms=(_chain?[_chain]:String(row.src_name||'').split(';').filter(Boolean));
+    }
     var _chipOf=function(id){
       var nm=wkCardName(id)||row.item||'';
       return '<span class="wk-chip wk-linkchip" title="打开事项详情（工作台）"><span class="wk-lname wk-jump" style="font-size:11px" onclick="wkOpenCard(\''+wkEsc(id)+'\')">'+wkEsc(nm||'事项')+'</span></span>';
     };
     /* T-267i412：不同事项链接默认换行（有逐事项分组→按组分行；无分组→一链接一行） */
     var links=(_rm.links&&_rm.links.length>1)
-      ? _groups.map(function(g){return g.map(_chipOf).join(' ');}).join('<br>')
-      : _groups[0].map(_chipOf).join('<br>');
+      ? _pairs.map(function(p){return p.g.map(_chipOf).join(' ');}).join('<br>')
+      : _pairs[0].g.map(_chipOf).join('<br>');
     return {row:row,nms:nms,links:links};
   });
   var fl=(flows||[]).filter(function(f){return f.action!=='edit';})

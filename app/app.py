@@ -14096,14 +14096,55 @@ def _wk_role_cn(account):
 # ── 来源链（T-267i402 用户 2026-12-14）──────────────────────────────────────
 # 来源改为**链式结构**：每个提交节点都保留，顺序与前后关系（prev）不覆盖、不合并；
 # 每次提交只在链尾追加当前提交人。存 `weekly_report_items.src_chain`（JSON 数组）。
+_WK_NM_GRP = re.compile(r'\s*[（(]([^（）()]{1,20})[）)]\s*$')
+_WK_CH_SEP = re.compile(r'\s*(?:›|→)\s*')
+
+
+def _wk_chain_split_name(raw):
+    """姓名清洗：`柯培琳（内控组）（管理部）` → 姓名「柯培琳」+ 组名「内控组」（取最内层括号）。
+
+    T-267i416（用户 2026-12-14「怎么会有 5 个链接、4 个来源」「（内控组）（管理部）」）：
+    历史脏数据里 `src_name` 曾把**整段链文本**当姓名写进去（形如 `A（组） › B（组）`），
+    后端起链时被拆成单个节点 → 节点 name 里带「›」和重复括号。读链时在这里统一拆干净。
+    """
+    core = str(raw or '').strip()
+    if not core:
+        return None, ''
+    grp = ''
+    while True:
+        m = _WK_NM_GRP.search(core)
+        if not m:
+            break
+        if not grp:
+            grp = m.group(1).strip()
+        core = core[:m.start()].strip()
+    return (core or None), grp
+
+
+def _wk_chain_clean(arr):
+    """链节点清洗：拆开「链文本当姓名」的脏节点、去掉名字里重复的组名括号、重排 prev。"""
+    out = []
+    for n in (arr or []):
+        if not isinstance(n, dict):
+            continue
+        for part in [x for x in _WK_CH_SEP.split(str(n.get('name') or '').strip()) if x.strip()]:
+            nm, g_inner = _wk_chain_split_name(part)
+            if not nm:
+                continue
+            out.append({'name': nm, 'account': n.get('account') or '', 'role': n.get('role') or '',
+                        'at': n.get('at') or '', 'group': g_inner or (n.get('group') or ''),
+                        'prev': len(out) - 1})
+    return out
+
+
 def _wk_chain_load(s):
     if isinstance(s, list):
-        return s
+        return _wk_chain_clean(s)
     try:
         arr = json.loads(s or '[]')
     except Exception:
         arr = []
-    return arr if isinstance(arr, list) else []
+    return _wk_chain_clean(arr) if isinstance(arr, list) else []
 
 
 def _wk_chain_dump(arr):
