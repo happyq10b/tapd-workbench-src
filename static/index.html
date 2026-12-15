@@ -21287,7 +21287,8 @@ function _wkRowSrcNames(r){
     /* T-267i404：每个节点显示「姓名（事项归属小组）」——组名不是默认小组 */
     var _ct=r.src_chain.map(function(n){
       var nm2=(n&&n.name)||'', g2=(n&&n.group)||'';
-      return nm2?(nm2+(g2?'（'+g2+'）':'')):'';
+      /* T-267i428：无 account 的历史节点（无法按 id 识别）→ 标「〔未识别〕」（用六角括号，不被去组名规则吞掉） */
+      return nm2?(nm2+(g2?'（'+g2+'）':'')+(n.legacy?'〔未识别〕':'')):'';
     }).filter(Boolean).join(' › ');
     if(_ct)return [_ct];
   }

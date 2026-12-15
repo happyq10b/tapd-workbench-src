@@ -14131,20 +14131,50 @@ def _wk_chain_clean(arr):
             nm, g_inner = _wk_chain_split_name(part)
             if not nm:
                 continue
-            out.append({'name': nm, 'account': n.get('account') or '', 'role': n.get('role') or '',
+            it_nm = nm
+            out.append({'name': it_nm, 'account': (n.get('account') or ''), 'role': n.get('role') or '',
                         'at': n.get('at') or '', 'group': g_inner or (n.get('group') or ''),
                         'prev': len(out) - 1})
     return out
 
 
+_WK_NM2ACC = {}          # 姓名 → 账号 小缓存（T-267i429：避免每次读链都查库；上限 500）
+
+
+def _wk_chain_fill_acc(arr):
+    """T-267i429（用户 2026-12-15「贺凡成〔未识别〕是什么意思」）：
+    历史节点**只有姓名没有 account** → 读的时候先按「姓名 → 账号」解析补上 account（真正的成员不该被标未识别）；
+    只有**架构里查不到账号**的节点才标 `legacy`（前端显示〔未识别〕），提交时丢弃并重建。
+    注意：这是「把缺 id 的历史节点按 id 补全」，不是用名字当身份去匹配业务对象。"""
+    for n in arr or []:
+        if (n.get('account') or '').strip():
+            n.pop('legacy', None)
+            continue
+        nm = str(n.get('name') or '').strip()
+        acc = ''
+        if nm:
+            if nm in _WK_NM2ACC:
+                acc = _WK_NM2ACC[nm]
+            else:
+                acc = _wk_acc_of_name(nm)
+                if acc and len(_WK_NM2ACC) < 500:      # 只缓存**命中**（不缓存未命中，免得新建成员后被旧空值挡住）
+                    _WK_NM2ACC[nm] = acc
+        if acc:
+            n['account'] = acc
+            n.pop('legacy', None)
+        else:
+            n['legacy'] = 1
+    return arr
+
+
 def _wk_chain_load(s):
     if isinstance(s, list):
-        return _wk_chain_clean(s)
+        return _wk_chain_fill_acc(_wk_chain_clean(s))
     try:
         arr = json.loads(s or '[]')
     except Exception:
         arr = []
-    return _wk_chain_clean(arr) if isinstance(arr, list) else []
+    return _wk_chain_fill_acc(_wk_chain_clean(arr)) if isinstance(arr, list) else []
 
 
 def _wk_chain_dump(arr):
@@ -14169,14 +14199,48 @@ def _wk_chain_group_of_item(src_card):
     return _wk_node_name(nid) if nid else ''
 
 
+def _wk_acc_of_name(nm):
+    """姓名 → 账号（team_members 精确名匹配，唯一命中才认；用于把**人名**换成 id 口径的 account）"""
+    nm = str(nm or '').strip()
+    if not nm:
+        return ''
+    r = dbq('SELECT account FROM team_members WHERE name=? LIMIT 2', (nm,))
+    if len(r) == 1 and (r[0]['account'] or '').strip():
+        return r[0]['account'].strip()
+    if dbq('SELECT 1 FROM team_members WHERE account=?', (nm,)):
+        return nm                                   # 名字本身就是账号
+    return ''
+
+
+def _wk_label_by_id(src_card, names, fallback_group=''):
+    """来源标签「组名-姓名」**只按 id 链算**：组名 ← node_id（card→板块→看板→架构），
+    姓名 ← account（姓名→账号→team_members.name）。T-267i428。取不到 account 的名字不算 id 身份。"""
+    names = [str(x or '').strip() for x in (names or []) if str(x or '').strip()]
+    grp = fallback_group or _wk_chain_group_of_item(src_card) or ''
+    if len(names) > 1:
+        return ';'.join(names)
+    acc = _wk_acc_of_name(names[0]) if names else ''
+    nm = _wk_member_name(acc) if acc else ''
+    if grp and nm:
+        return '%s-%s' % (grp, nm)
+    return nm or (names[0] if names else '')
+
+
 def _wk_chain_from_names(names, group=''):
+    """按**负责人/来源人**起链（无历史链时）：能解析到 account 的写 account，解析不到的标 legacy。
+
+    T-267i428：链节点身份 = account（id 口径）；只有人名、查不到账号的 → 标 legacy（未识别）。"""
     out = []
     for nm in names or []:
         nm = str(nm or '').strip()
         if not nm:
             continue
-        out.append({'name': nm, 'account': '', 'role': '', 'at': '',
-                    'group': group or '', 'prev': len(out) - 1})
+        acc = _wk_acc_of_name(nm)
+        node = {'name': ( _wk_member_name(acc) if acc else nm), 'account': acc, 'role': '', 'at': '',
+                'group': group or '', 'prev': len(out) - 1}
+        if not acc:
+            node['legacy'] = 1
+        out.append(node)
     return out
 
 
@@ -14217,6 +14281,13 @@ def _wk_chain_append_report(rid, username, role=''):
                         continue
                 _keep.append(n)
             chain = _keep
+        # T-267i428（用户 2026-12-15「清掉」）：**legacy 节点（无 account、无法按 id 识别）不保留** ——
+        #   提交这一刻按 id 重建：用事项负责人（姓名→账号）重新起链，再接当前提交人。
+        if any(not (n.get('account') or '').strip() for n in chain):
+            chain = [n for n in chain if (n.get('account') or '').strip()]
+        if not chain:
+            _own = [x.strip() for x in str(it['src_name'] or '').replace('；', ';').split(';') if x.strip()]
+            chain = [n for n in _wk_chain_from_names(_own, _grp) if n.get('account')]
         chain = _wk_chain_append(chain, username, role, _grp)
         tail = (chain[-1] or {}).get('name') if chain else (it['src_name'] or '')
         dbe('UPDATE weekly_report_items SET src_chain=?, src_name=? WHERE report_id=? AND seq=?',
@@ -15473,8 +15544,8 @@ def weekly_pull(week: str = '', scope: str = '', role: str = '', groups: str = '
                     'src_card': r['card_id'],          # T-250d：来源 id 仅作跳转导航（快照仍零回写）
                     'dest': _dest_map.get(r['board_id'], '') or _dest_fb,   # T-267i228：去向（绑定小组组长）
                     'src_name': _src_nm,
-                    'src_label': (('%s-%s' % (_rgrp, _src_nm))
-                                  if (_rgrp and _src_nm and ';' not in _src_nm) else _src_nm),
+                    # T-267i428：标签按 id 链算（组名←node_id，姓名←account）
+                    'src_label': _wk_label_by_id(r['card_id'], _srcs, _rgrp),
                     # T-267i402：**继承已有来源链**（同一事项此前提交过的链），无则按负责人起链
                     'src_chain': _wk_chain_of_card(r['card_id'], _srcs, _rgrp,
                                                    int((_ctx or {}).get('level') or 0),
@@ -15649,7 +15720,7 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', username
             rows.append({'category': r['category'] or COLUMN_CATEGORY_DEFAULT, 'board': r['board'],
                          'item': r['item'], 'progress': r['progress'],
                          'src_card': r['src_card'] or '', 'src_name': _tail,
-                         'src_label': (('%s-%s' % (_grp_row, _tail)) if _grp_row else _tail),
+                         'src_label': _wk_label_by_id(r['src_card'] or '', [_tail], _grp_row),   # T-267i428：id 链
                          'src_chain': _chain,
                          'board_name': _wk_join_board_names(r['src_card'], _bn_map)})
             n += 1
