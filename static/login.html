@@ -6,19 +6,32 @@
 <title>登录 - 财务综合事务平台 FISP</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
-body{min-height:100vh;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#f0f2f5 0%,#e6f0fa 100%);font-family:-apple-system,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif}
+/* 页面底色：左暖（贴合插画的奶油色天空）→ 右冷（平台既有浅蓝），整屏渐变过渡，不再出现「两个白盒子漂在灰底上」 */
+body{min-height:100vh;background:linear-gradient(102deg,#FCF4E6 0%,#F8F3EA 34%,#F0F4FA 58%,#E7EFF9 100%);
+  font-family:-apple-system,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif}
 .card{background:#fff;border-radius:12px;padding:40px 36px;width:360px;box-shadow:0 2px 8px rgba(0,0,0,.08);position:relative}
-/* ===== 登录页整体布局（2026-12-15）：左「鹈鹕骑车」动画 + 右登录框 =====
+/* ===== 登录页整体布局（2026-12-15 定稿）：左「鹈鹕骑车」动画 + 右登录框 =====
    只动外层布局：.card 登录框本体（尺寸 / 内边距 / 内部元素）保持原样，一像素不动。
-   动画走 iframe 隔离（各自一套 CSS 动画与脚本，互不污染）；宽屏左右并排，窄屏上下堆叠。 */
-.login-wrap{display:flex;align-items:center;justify-content:center;gap:44px;width:100%;max-width:1240px;padding:24px}
-.scene{flex:1 1 auto;min-width:0;max-width:760px;border-radius:18px;overflow:hidden;
-  box-shadow:0 20px 50px rgba(38,70,83,.22);background:#FDF3E3}
+   动画走 iframe 隔离（各自一套 CSS 动画与脚本，互不污染）。
+   版式口径（专业 UI）：
+     · 整屏渐变底：左侧奶油暖色呼应插画天空 → 右侧浅蓝呼应平台品牌，视觉上一体而非两个孤盒；
+     · 宽屏整组居中（动画 + 间距 + 登录框 作为一个整体对齐页面中轴），两者垂直中心等高；
+     · 动画框宽 clamp(480px, 46vw, 820px)：约为登录框面积的 1.6~2.1 倍 —— 主视觉足够大但不压过表单；
+     · 间距随视口流体缩放 clamp(48px, 6vw, 110px)，任何宽度下两块的「呼吸间距」成比例；
+     · ≤900px：上下堆叠（动画在上等比缩放，登录框在下且尺寸不变）。 */
+.login-wrap{display:flex;align-items:center;justify-content:center;gap:clamp(48px,6vw,110px);
+  min-height:100vh;width:100%;padding:40px}
+.scene{flex:0 1 auto;width:clamp(480px,46vw,820px);min-width:0;border-radius:20px;overflow:hidden;
+  box-shadow:0 28px 64px -22px rgba(38,70,83,.30),0 6px 18px rgba(38,70,83,.07);
+  background:#FDF3E3}
 .scene iframe{display:block;width:100%;aspect-ratio:900/540;border:0;background:transparent;pointer-events:none}
-@media (max-width:960px){
-  body{align-items:flex-start}
-  .login-wrap{flex-direction:column;gap:24px;padding:20px 16px}
-  .scene{width:min(92vw,560px)}
+@media (max-width:900px){
+  .login-wrap{flex-direction:column;align-items:center;justify-content:flex-start;gap:24px;
+    padding:32px 16px 40px}
+  .scene{width:100%;max-width:560px;border-radius:16px}
+}
+@media (max-height:700px) and (min-width:901px){
+  .login-wrap{padding:20px 40px}
 }
 /* 登录页小精灵挂件（T-013）：趴在卡片左下角提示行旁；纯装饰不挡点击。
    drop-shadow 沿像素剪影投影（比 box-shadow 更贴形），提升立体感 */
