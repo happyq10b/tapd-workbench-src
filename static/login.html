@@ -8,6 +8,18 @@
 *{margin:0;padding:0;box-sizing:border-box}
 body{min-height:100vh;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#f0f2f5 0%,#e6f0fa 100%);font-family:-apple-system,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif}
 .card{background:#fff;border-radius:12px;padding:40px 36px;width:360px;box-shadow:0 2px 8px rgba(0,0,0,.08);position:relative}
+/* ===== 登录页整体布局（2026-12-15）：左「鹈鹕骑车」动画 + 右登录框 =====
+   只动外层布局：.card 登录框本体（尺寸 / 内边距 / 内部元素）保持原样，一像素不动。
+   动画走 iframe 隔离（各自一套 CSS 动画与脚本，互不污染）；宽屏左右并排，窄屏上下堆叠。 */
+.login-wrap{display:flex;align-items:center;justify-content:center;gap:44px;width:100%;max-width:1240px;padding:24px}
+.scene{flex:1 1 auto;min-width:0;max-width:760px;border-radius:18px;overflow:hidden;
+  box-shadow:0 20px 50px rgba(38,70,83,.22);background:#FDF3E3}
+.scene iframe{display:block;width:100%;aspect-ratio:900/540;border:0;background:transparent;pointer-events:none}
+@media (max-width:960px){
+  body{align-items:flex-start}
+  .login-wrap{flex-direction:column;gap:24px;padding:20px 16px}
+  .scene{width:min(92vw,560px)}
+}
 /* 登录页小精灵挂件（T-013）：趴在卡片左下角提示行旁；纯装饰不挡点击。
    drop-shadow 沿像素剪影投影（比 box-shadow 更贴形），提升立体感 */
 /* bottom 与通知区对齐（#147 用户反馈「重新保存后位置回到原样」）：
@@ -104,6 +116,10 @@ button:focus-visible{border-radius:8px}
 </style>
 </head>
 <body>
+<div class="login-wrap">
+<div class="scene" aria-hidden="true">
+  <iframe src="/static/pelican-bike.html?v=1" title="鹈鹕骑自行车动画" tabindex="-1" scrolling="no"></iframe>
+</div>
 <div class="card">
   <div class="pet" id="pet" aria-hidden="true"><img id="petImg" alt=""></div>
   <div class="logo">
@@ -130,6 +146,7 @@ button:focus-visible{border-radius:8px}
        未配置时隐藏不占位 -->
   <div class="ver" id="appVer" hidden></div>
 </div>
+</div><!-- /login-wrap -->
 <script>
 const u=document.getElementById('u'),p=document.getElementById('p'),btn=document.getElementById('btn'),
       msg=document.getElementById('msg'),lockBox=document.getElementById('lockBox'),eye=document.getElementById('pwdEye'),

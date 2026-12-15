@@ -13870,6 +13870,7 @@ def pet_uploaded_sprite(iid: int):
 # 用白名单而非通用静态目录挂载 —— 避免路径穿越把任意文件暴露出去。
 _STATIC_FILES = {
     '/static/default-photo.jpg': 'default-photo.jpg',
+    '/static/pelican-bike.html': 'pelican-bike.html',   # 登录页左侧动画（iframe 嵌入）
 }
 
 @app.get('/static/{filename}')
