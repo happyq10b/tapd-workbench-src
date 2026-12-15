@@ -895,6 +895,59 @@ def _account_member_name(acc: str) -> str:
     return acc
 
 
+# ==================== T-267i430 人员锚点层（用户 2026-12-15：人名调度一律以账号为锚点，界面统一显示中文姓名） ====================
+# 唯一的「人」的 id 是 team_members.account；cards.owner/cc 现在按**账号**存储（历史数据可能仍是姓名，
+# 所有入口都经过 _p_accs/_p_set 归一，所以新旧混存都能贯通取数）。展示时用 _p_names() 转回中文姓名。
+def _people_split(s):
+    """人名/账号串 → token 列表（; ； , ， 、 都算分隔）。"""
+    return [x.strip() for x in re.split(r'[;；,，、]', str(s or '')) if x.strip()]
+
+
+def _name_to_account_uniq():
+    """姓名 → 账号（仅**唯一**姓名映射；重名不映射，避免张冠李戴）。"""
+    bag = {}
+    for r in dbq("SELECT name, account FROM team_members WHERE IFNULL(account,'')<>'' AND IFNULL(name,'')<>''"):
+        bag.setdefault(r['name'], set()).add(r['account'])
+    return {k: next(iter(v)) for k, v in bag.items() if len(v) == 1}
+
+
+def _p_acc_tok(tok, a2n=None, n2a=None):
+    """单个 token → 账号：已是账号保留；是唯一姓名 → 映射账号；都不是 → 原样（未知人，不丢数据）。"""
+    t = str(tok or '').strip()
+    if not t:
+        return ''
+    if a2n is None:
+        a2n = _account_name_map()
+    if t in a2n:
+        return t
+    if n2a is None:
+        n2a = _name_to_account_uniq()
+    return n2a.get(t, t)
+
+
+def _p_accs(text):
+    """任意人名/账号串 → 账号串（去重、有序、';' 连接）—— **写入存储用**。"""
+    a2n = _account_name_map()
+    n2a = _name_to_account_uniq()
+    out = []
+    for t in _people_split(text):
+        a = _p_acc_tok(t, a2n, n2a)
+        if a and a not in out:
+            out.append(a)
+    return ';'.join(out)
+
+
+def _p_names(text):
+    """账号/姓名串 → 中文姓名串 —— **只用于展示**（未匹配到账号的原样返回）。"""
+    a2n = _account_name_map()
+    return ';'.join(a2n.get(t, t) for t in _people_split(text))
+
+
+def _p_set(text):
+    """→ 账号集合（比较/判权用）。"""
+    return set(_people_split(_p_accs(text)))
+
+
 # ==================== 小组归属（T-267i154，2026-12-04 用户口径） ====================
 # 业务规则：**板块负责人必须与看板负责人属于同一小组**；
 #           **事项负责人不受此限**（事项允许跨组协作，卡片层不做同组校验）。
@@ -2619,6 +2672,10 @@ def visible_columns(username, boards, columns, board_id=None, counts=None, board
 # ---------------- 卡片查询 ----------------
 def card_dict(r) -> dict:
     d = dict(r)
+    # T-267i430：库里 owner/cc 存**账号**（锚点），对外展示统一转中文姓名（界面不变）
+    for _k in ('owner', 'cc'):
+        if _k in d:
+            d[_k] = _p_names(d[_k])
     return d
 
 def subtask_stats(card_ids) -> dict:
@@ -3736,8 +3793,8 @@ def filter_options(board_ids: Optional[str] = None, status: Optional[str] = None
         departed_names = {r['name'] for r in dbq("SELECT name FROM team_members WHERE status='departed'")}
         people, cc_people, weeks = set(), set(), set()
         for c in cards_f:
-            for n in (c.get('owner') or '').split(';'):
-                n = n.strip()
+            for n in _people_split(c.get('owner') or ''):
+                n = _p_names(n)                       # T-267i430：账号 → 中文姓名（筛选候选展示）
                 if n and n not in departed_names:
                     people.add(n)
             for n in (c.get('cc') or '').split(';'):
@@ -3758,8 +3815,8 @@ def filter_options(board_ids: Optional[str] = None, status: Optional[str] = None
     #   只是不能再作为筛选条件选中）
     departed_names = {r['name'] for r in dbq("SELECT name FROM team_members WHERE status='departed'")}
     for r in rows:
-        for n in (r.get('owner') or '').split(';'):
-            n = n.strip()
+        for n in _people_split(r.get('owner') or ''):
+            n = _p_names(n)                           # T-267i430：账号 → 中文姓名
             if n and n not in departed_names:
                 people.add(n)
         # #205p：多周按「;」拆分
@@ -3797,8 +3854,7 @@ def overview(board_id: Optional[str] = None, board_ids: Optional[str] = None,
             by_board[r['board_id']]['progressing'] += 1
         elif r['status'] == 'notstarted':
             by_board[r['board_id']]['notstarted'] += 1
-        for name in (r['owner'] or '').split(';'):
-            name = name.strip()
+        for name in _people_split(_p_names(r['owner'] or '')):      # T-267i430：账号 → 姓名后聚合
             if not name:
                 continue
             owner_cnt[name] += 1
@@ -4004,30 +4060,29 @@ def _filter_cards_for_user(username, boards, columns, *, board_id=None, board_id
                     return True
                 return False
             mine = [r for r in mine if _status_hit(r)]
+    # T-267i430：人员筛选参数可能是中文姓名（前端），库里存的是**账号**→ 统一归一到账号空间再比
     if owner == OWNER_NONE:
         mine = [r for r in mine if not (r.get('owner') or '').strip()]
     elif owner:
-        onames = [x.strip() for x in owner.split(',') if x.strip()]
-        if len(onames) > 1:
-            mine = [r for r in mine
-                    if any(nm in (r.get('owner') or '') for nm in onames)]
+        oaccs = set(_people_split(_p_accs(owner)))
+        if len(oaccs) > 1:
+            mine = [r for r in mine if (_p_set(r.get('owner') or '') & oaccs)]
         else:
-            mine = [r for r in mine if owner in (r.get('owner') or '')]
+            mine = [r for r in mine if (oaccs & _p_set(r.get('owner') or ''))]
     if cc:
-        cnames = [x.strip() for x in cc.split(',') if x.strip()]
-        if cnames:
-            mine = [r for r in mine
-                    if any(nm in (r.get('cc') or '') for nm in cnames)]
+        caccs = set(_people_split(_p_accs(cc)))
+        if caccs:
+            mine = [r for r in mine if (_p_set(r.get('cc') or '') & caccs)]
     if person:
         pnames = [x.strip() for x in person.split(',') if x.strip()]
         if pnames:
             want_none = OWNER_NONE in pnames
-            real = [p for p in pnames if p != OWNER_NONE]
+            real = set(_people_split(_p_accs([p for p in pnames if p != OWNER_NONE])))
             def _person_hit(r):
                 o = r.get('owner') or ''
                 if want_none and not o.strip():
                     return True
-                return any(nm in o for nm in real)
+                return bool(real & _p_set(o))
             if want_none or real:
                 mine = [r for r in mine if _person_hit(r)]
     if column:
@@ -4962,14 +5017,18 @@ async def update_card(card_id: str, req: CardUpdate, username: str = Depends(req
     try:
         _pnames = _parent_card_allowed_names(cur[0]['parent_id']) \
             if cur[0]['parent_id'] else None
+        # T-267i430：assign_fields 里的 owner/cc 先归一到账号
+        for _k in ('owner', 'cc'):
+            if _k in assign_fields:
+                assign_fields[_k] = _p_accs(assign_fields[_k] or '')
         if _pnames is not None:
             _orig_names = set()
             for _k0 in ('owner', 'cc'):
-                _orig_names |= {x.strip() for x in (cur[0][_k0] or '').split(';') if x.strip()}
-            _allowed_names = _pnames | _orig_names
+                _orig_names |= _p_set(cur[0][_k0] or '')
+            _allowed_names = {_p_acc_tok(x) for x in _pnames} | _orig_names
             for _k in ('owner', 'cc'):
                 if _k in assign_fields:
-                    _vals = [x.strip() for x in (assign_fields[_k] or '').split(';') if x.strip()]
+                    _vals = _people_split(assign_fields[_k] or '')
                     _kept = [x for x in _vals if x in _allowed_names]
                     _removed_assign += [x for x in _vals if x not in _allowed_names]
                     assign_fields[_k] = ';'.join(_kept)
@@ -4981,15 +5040,14 @@ async def update_card(card_id: str, req: CardUpdate, username: str = Depends(req
             _card_allowed = _card_allowed_accounts(cur[0]['board_id'], _tgt_col, username,
                                                    column_name=_tgt_cname)
             if _card_allowed is not None:
-                _nm = _account_name_map()          # account → name
-                _allowed_names = {_nm.get(a, a) for a in _card_allowed}
+                _allowed_names = set(_card_allowed)        # 账号空间（T-267i430）
                 # 存量放行（2026-11-17）：卡片原有人员可原样保存（与子事项分支、
                 # 前端 poolViolation 的 origNames 放行同口径）
                 for _k0 in ('owner', 'cc'):
-                    _allowed_names |= {x.strip() for x in (cur[0][_k0] or '').split(';') if x.strip()}
+                    _allowed_names |= _p_set(cur[0][_k0] or '')
                 for _k in ('owner', 'cc'):
                     if _k in assign_fields:
-                        _vals = [x.strip() for x in (assign_fields[_k] or '').split(';') if x.strip()]
+                        _vals = _people_split(assign_fields[_k] or '')
                         _kept = [x for x in _vals if x in _allowed_names]
                         _removed_assign += [x for x in _vals if x not in _allowed_names]
                         assign_fields[_k] = ';'.join(_kept)
@@ -5170,12 +5228,17 @@ async def create_card(req: CardCreate, username: str = Depends(require_writer), 
     # 子事项层级约束（2026-11-17 用户要求）：候选 = **父事项**的负责人+参与人
     # （与前端 parentCardPool 同口径；此前子事项 board_id 为空走 fail-open 无约束）
     _removed_create = []
+    # T-267i430：owner/cc **以账号为锚点**落库（入参给人名也先归一到账号，比较全部在账号空间进行）
+    for _k in ('owner', 'cc'):
+        if _flds.get(_k):
+            _flds[_k] = _p_accs(_flds[_k])
     try:
         _pnames = _parent_card_allowed_names(req.parent_id) if req.parent_id else None
         if _pnames is not None:
+            _pnames = {_p_acc_tok(x) for x in _pnames}
             for _k in ('owner', 'cc'):
                 if _flds.get(_k):
-                    _vals = [x.strip() for x in _flds[_k].split(';') if x.strip()]
+                    _vals = _people_split(_flds[_k])
                     _kept = [x for x in _vals if x in _pnames]
                     _removed_create += [x for x in _vals if x not in _pnames]
                     _flds[_k] = ';'.join(_kept)
@@ -5183,11 +5246,10 @@ async def create_card(req: CardCreate, username: str = Depends(require_writer), 
             _cc_allowed = _card_allowed_accounts(req.board_id, str(req.column_id or ''), username,
                                                  column_name=str(_flds.get('column_name') or ''))
             if _cc_allowed is not None:
-                _nm = _account_name_map()
-                _allowed_names = {_nm.get(a, a) for a in _cc_allowed}
+                _allowed_names = set(_cc_allowed)          # 账号空间（T-267i430）
                 for _k in ('owner', 'cc'):
                     if _flds.get(_k):
-                        _vals = [x.strip() for x in _flds[_k].split(';') if x.strip()]
+                        _vals = _people_split(_flds[_k])
                         _kept = [x for x in _vals if x in _allowed_names]
                         _removed_create += [x for x in _vals if x not in _allowed_names]
                         _flds[_k] = ';'.join(_kept)
@@ -5915,6 +5977,9 @@ def _deep_copy_column_cards(src_col, dst_board_id, dst_col_name, dst_column_id):
         vals['card_id'] = new_cid
         vals['copy_from'] = orig_cid
         vals['parent_id'] = card_id_map.get(c.get('parent_id') or '', '')
+        for _k in ('owner', 'cc'):                     # T-267i430：整看板复制也存账号
+            if vals.get(_k):
+                vals[_k] = _p_accs(vals[_k])
         cols = list(vals.keys())
         marks = ','.join('?' * len(cols))
         conn.execute('INSERT INTO cards (%s) VALUES (%s)' % (','.join(cols), marks),
@@ -6172,19 +6237,22 @@ async def copy_card(req: CopyCardReq, username: str = Depends(require_writer),
     # cards 存姓名：板块池经账号映射比对，父名单直接姓名比对；池外除名。
     _removed_copy = []
     try:
+        for _k in ('owner', 'cc'):                     # T-267i430：复制也统一存账号
+            if vals.get(_k):
+                vals[_k] = _p_accs(vals[_k])
         if is_sub and parent_id:
             _alw = _parent_card_allowed_names(parent_id)
-            _alw_names = _alw      # 姓名集
+            _alw_names = {_p_acc_tok(x) for x in _alw}   # 账号空间
         elif not is_sub:
             _alw = _card_allowed_accounts(req.board_id, str(req.column_id or ''), username,
                                           column_name=str(req.column_name or ''))
-            _alw_names = None if _alw is None else {_account_name_map().get(a, a) for a in _alw}
+            _alw_names = None if _alw is None else set(_alw)
         else:
             _alw_names = None
         if _alw_names is not None:
             for _k in ('owner', 'cc'):
                 if vals.get(_k):
-                    _vals = [x.strip() for x in vals[_k].split(';') if x.strip()]
+                    _vals = _people_split(vals[_k])
                     _kept = [x for x in _vals if x in _alw_names]
                     _removed_copy += [x for x in _vals if x not in _alw_names]
                     vals[_k] = ';'.join(_kept)
@@ -12286,7 +12354,7 @@ def get_dept_page(dept: str, username: str = Depends(require_auth)):
                 stat['open'] += 1
             if r['due'] and st != 'done' and r['due'] < today:
                 stat['overdue'] += 1
-            names = [n.strip() for n in (r['owner'] or '').split(';') if n.strip()]
+            names = _people_split(_p_names(r['owner'] or ''))   # T-267i430：账号 → 姓名
             if not names:
                 stat['owner_missing'] += 1
             for n in names:
@@ -13255,8 +13323,13 @@ async def import_data(req: ImportReq, username: str = Depends(require_admin), re
                 cols = [k for k in CARD_FIELDS if k in c]
                 if not cols:
                     continue
+                _vals = [c[k] for k in cols]
+                # T-267i430：恢复备份时人员字段也归一到账号（旧备份里存的是姓名）
+                for _i, _k in enumerate(cols):
+                    if _k in ('owner', 'cc', 'follower'):
+                        _vals[_i] = _p_accs(_vals[_i])
                 conn.execute(f'INSERT OR REPLACE INTO cards ({",".join(cols)}) VALUES ({",".join("?"*len(cols))})',
-                             [c[k] for k in cols])
+                             _vals)
             # 清掉旧子事项，恢复导入的子事项
             conn.execute('DELETE FROM card_subtasks')
             for s in req.subtasks:
@@ -13643,7 +13716,7 @@ async def import_xlsx(request: Request, username: str = Depends(require_super)):
                 'workspace_id': '', 'card_name': card_name,
                 'status': status, 'status_name': status_name,
                 'priority': cell('priority'), 'creator': cell('creator') or username,
-                'owner': cell('owner'), 'cc': cell('cc'), 'follower': cell('follower'),
+                'owner': _p_accs(cell('owner')), 'cc': _p_accs(cell('cc')), 'follower': cell('follower'),   # T-267i430: 导入也存账号
                 'begin': cell('begin'), 'due': cell('due'), 'completed': cell('completed'),
                 'created': cell('created') or time.strftime('%Y-%m-%d %H:%M:%S'),
                 'modified': cell('modified') or time.strftime('%Y-%m-%d %H:%M:%S'),
@@ -15532,9 +15605,8 @@ def weekly_pull(week: str = '', scope: str = '', role: str = '', groups: str = '
         #   不能写成本人 —— 组员是起始节点、文书是中间角色，都不得改变来源；
         #   组长直接拉取自己的板块时，同样保留事项负责人（集成才迭代为下级提交人）。
         _srcs = []
-        for _x in ((r.get('owner') or '').replace('；', ';').replace('，', ',')
-                   .replace('、', ',').replace(';', ',').split(',')):
-            _x = _x.strip()
+        for _x in _people_split(r.get('owner') or ''):     # T-267i430：账号 → 姓名（来源展示）
+            _x = _p_names(_x)
             if _x and _x not in _srcs:
                 _srcs.append(_x)
         _src_nm = ';'.join(_srcs) if _srcs else nm
@@ -16025,7 +16097,10 @@ def weekly_card_owners(ids: str = '', username: str = Depends(require_auth)):
     #   不能只比板块名（不同看板下可能有同名板块，改名/重复名都会误判）。
     cols = {cid: {'board_id': (_rows[cid] or {}).get('board_id') or '',
                   'column_id': (_rows[cid] or {}).get('column_id') or ''} for cid in _rows}
-    return {'owners': out, 'groups': grps, 'dest': dests, 'roles': roles, 'cols': cols,
+    # T-267i430: owners → 中文姓名（展示）；owner_accs → 账号（身份锚点）
+    out_names = {cid: _p_names(v) for cid, v in out.items()}
+    out_accs = {cid: _p_accs(v) for cid, v in out.items()}
+    return {'owners': out_names, 'owner_accs': out_accs, 'groups': grps, 'dest': dests, 'roles': roles, 'cols': cols,
             'node_ids': node_ids}
 
 
