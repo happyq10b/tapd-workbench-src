@@ -15647,9 +15647,10 @@ def weekly_pull(week: str = '', scope: str = '', role: str = '', groups: str = '
     # T-267i431（用户 2026-12-17）：**打回的周报已锁定小组** → 重新拉取/追加拉取仅限该小组：
     #   前端编辑打回件时按锁定小组传 groups=<node_id>；此处不再限定 member 角色
     #   （组长及以上同样生效，避免把其他小组的板块事项再拉一遍）。
-    _empty_groups = []
+    _empty_groups, _empty_gids = [], []
     if (groups or '').strip():
-        _gids = _wk_scope_node_ids([x for x in groups.split(',') if x.strip().isdigit()])
+        _req_gids = [int(x) for x in groups.split(',') if x.strip().isdigit()]
+        _gids = _wk_scope_node_ids(_req_gids)
         if _gids:
             _kept, _hit = [], set()
             for _r in out:
@@ -15657,7 +15658,8 @@ def weekly_pull(week: str = '', scope: str = '', role: str = '', groups: str = '
                 if _nid in _gids:
                     _kept.append(_r)
                     _hit.add(_nid)
-            _empty_groups = [_wk_node_name(g) for g in sorted(_gids - _hit)]
+            _empty_gids = [g for g in _req_gids if not (_wk_scope_node_ids([g]) & _hit)]
+            _empty_groups = [_wk_node_name(g) for g in _empty_gids]
             out = _kept
     # T-267i104：**追加拉取（scope=board）按已保存的事项 ID 过滤**
     #   合并行会把被合并的多个事项 ID 存在同一行 src_card（';' 分隔）→ 必须拆开比对，
@@ -15735,8 +15737,43 @@ def weekly_pull(week: str = '', scope: str = '', role: str = '', groups: str = '
         _before_out = len(out)
         out = [x for x in out if (x.get('src_card') or '') not in _kids_cards]
         _deferred = _before_out - len(out)
+    # T-267i434（用户 2026-12-17 16:50「这个提示不知所谓，明明有集成到事项」）：
+    #   empty_groups 只说「该组无可拉取事项」，不能写成「当周无汇报事项」——
+    #   组里可能明明有事项（只是由下级汇报/集成进来的，不在本人负责的板块下）。
+    #   这里按「该组当周是否有下级已汇报的事项」给出准确原因，前端优先用 empty_group_notes。
+    _empty_notes = []
+    if _empty_gids and _rk != 'member':
+        _rep_nodes = set()
+        try:
+            for _c in (_wk_children(username, _ctx, week) if _ctx else []):
+                if not _c.get('is_chain') or (_c.get('status') or '') not in ('submitted', 'reviewed', 'archived'):
+                    continue
+                _rep = (_wk_report_of_level(week, _c['account'], int(_c.get('level') or 1),
+                                            int(_c.get('node_id') or 0))
+                        or _wk_report_of(week, _c['account']))
+                if not _rep:
+                    continue
+                for _it in dbq('SELECT src_card FROM weekly_report_items WHERE report_id=?', (_rep['id'],)):
+                    for _cid in str(_it['src_card'] or '').replace('；', ';').split(';'):
+                        _cid = _cid.strip()
+                        if not _cid:
+                            continue
+                        _cr = dbq('SELECT board_id, column_id FROM cards WHERE card_id=?', (_cid,))
+                        if _cr:
+                            _n = _wk_row_group_node(_cr[0]['board_id'], _cr[0]['column_id'], _cid, username)
+                            if _n:
+                                _rep_nodes.add(int(_n))
+        except Exception:
+            _rep_nodes = set()
+        for _g in _empty_gids:
+            _nm = _wk_node_name(_g)
+            if _g in _rep_nodes:
+                _empty_notes.append('【%s】无可拉取事项：该组当周事项已由下级汇报，请用【集成】取回' % _nm)
+            else:
+                _empty_notes.append('【%s】无可拉取事项（您负责的板块下当周没有该组事项）' % _nm)
     return {'week': week, 'rows': out, 'snapshot': True, 'is_column_owner': True,
             'empty_groups': _empty_groups,
+            'empty_group_notes': _empty_notes,
             'deferred': _deferred,
             'note': '按您负责的板块拉取当周事项'}
 

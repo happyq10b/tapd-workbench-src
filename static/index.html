@@ -22621,7 +22621,10 @@ function wkPull(scope){
   api('/api/weekly/pull?week='+encodeURIComponent(WK.week)+'&scope='+scope+'&role='+encodeURIComponent(WK.role||'')+_gq).then(function(r){
     /* T-267i261（用户 2026-12-09）：勾选的小组当周没有事项 → 明确提示是哪个组 */
     var _empt=(r.empty_groups||[]);
-    var _emptTip=_empt.length?('【'+_empt.join('、')+'】当周无汇报事项'):'';
+    /* T-267i434：后端给了准确原因（如「已由下级汇报，请用【集成】取回」）优先用它，
+       不再一律写成「当周无汇报事项」（组里明明有事项时会自相矛盾） */
+    var _emptTip=(r.empty_group_notes&&r.empty_group_notes.length)?r.empty_group_notes.join('；')
+      :(_empt.length?('【'+_empt.join('、')+'】当周无汇报事项'):'');
     /* T-267i425：下级已汇报过的事项**不再重复拉取**（统一从【集成下级】取回，来源=下级、链条完整） */
     var _defTip=(r.deferred?('；'+r.deferred+' 条已由下级汇报，请用【集成下级】取回（来源链更完整）'):'');
     if(!r.rows.length){
