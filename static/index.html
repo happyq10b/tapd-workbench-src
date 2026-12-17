@@ -20630,7 +20630,7 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
     var _asmTip='';
     /* T-267i431：打回锁定的周报 → 标题旁明示「拉取仅限该组」 */
     var _lg0=(typeof _wkLockedGroup==='function')?_wkLockedGroup():null;
-    if(_lg0)_asmTip='<span class="wk-hint" style="font-size:12px;color:var(--text3);margin:0" title="打回的周报已锁定对应小组，拉取/追加只拉该组的事项">打回锁定【'+wkEsc(_lg0.name||'当前小组')+'】：拉取仅限该组</span>';
+    if(_lg0)_asmTip='<span class="wk-hint" style="font-size:12px;color:var(--text3);margin:0" title="打回的周报已锁定对应小组，拉取与集成只处理该组的事项">打回锁定【'+wkEsc(_lg0.name||'当前小组')+'】：拉取/集成仅限该组</span>';
     h+='<div class="wk-sec" id="wkAsmSec"><div style="display:flex;align-items:center;gap:10px"><h4 style="margin:0">周报集成</h4>'+_asmTip+'<span style="flex:1"></span>'
       +'<span style="display:flex;gap:8px;flex:none">'
       +'<button class="wk-btn" id="wkSelAllBtn" onclick="wkSelAll()" title="全选 / 取消全选本卡中所有可勾选对象">全选</button>'
@@ -22064,7 +22064,10 @@ function _wkAsmSelAccounts(){
   return sel;
 }
 function _wkAsmFetch(sel){
-  return api('/api/weekly/assemble?week='+encodeURIComponent(WK.week)+'&accounts='+encodeURIComponent(sel.join(','))+'&role='+encodeURIComponent(WK.role||''));
+  /* T-267i433：打回锁定的周报 → 集成下级同样只取锁定小组 */
+  var _lg=(typeof _wkLockedGroup==='function')?_wkLockedGroup():null;
+  var _gq=_lg?('&groups='+_lg.id):'';
+  return api('/api/weekly/assemble?week='+encodeURIComponent(WK.week)+'&accounts='+encodeURIComponent(sel.join(','))+'&role='+encodeURIComponent(WK.role||'')+_gq);
 }
 function _wkAsmScroll(){var sec=document.getElementById('wkRows');if(sec)sec.scrollIntoView({behavior:'smooth'})}
 /* T-250z：集成组——【集成下级】(组 a1) 与【追加集成】(组 a2) 相互独立，互不向对方结果写入。
@@ -22160,10 +22163,12 @@ function wkAssemble(){
       _wkAsmClearSel();                              // 清空勾选框
       wkRefreshRows();_wkAsmScroll();
       /* T-267i278：成功提示不再附「未提交」名单（那是全组名单，容易误读成被集成的人） */
+      var _lkg=_wkLockedGroup();
       toast('已集成 '+r.sources.length+' 人的 '+incoming.length+' 条事项'
             +(dup.length?'，重复的已更新':'')
             +(_rep?('，其中 '+_rep+' 条由拉取行改为集成行'):'')
-            +(_skipDup?('，跳过 '+_skipDup+' 条与表中重复的事项'):''));
+            +(_skipDup?('，跳过 '+_skipDup+' 条与表中重复的事项'):'')
+            +(_lkg?('（打回锁定【'+_lkg.name+'】，仅集成该组）'):''));
     };
     if(dup.length){wxConfirm('覆盖集成确认','以下人员已在表格里：'+dup.join('、')+'。\n继续会用他们最新的周报更新（其他人不受影响）',doApply,{danger:true,okText:'覆盖更新'});return}
     doApply();
@@ -22194,8 +22199,10 @@ function wkAssembleAppend(){
     _wkMergeCardNames(r.rows);
     _wkAsmClearSel();
     wkRefreshRows();_wkAsmScroll();
+    var _lka=_wkLockedGroup();
     toast('已追加 '+r.sources.length+' 人的 '+_add.length+' 条事项（原有内容不变）'
-          +(_skipA?('，跳过 '+_skipA+' 条与表中重复的事项'):''));
+          +(_skipA?('，跳过 '+_skipA+' 条与表中重复的事项'):'')
+          +(_lka?('（打回锁定【'+_lka.name+'】，仅追加该组）'):''));
   }).catch(function(e){wkErrPrompt(e,'追加失败')});
 }
 /* T-250q：清空集成——剔除全部集成行（本级行与拉取行保留，撤回栈保护） */
@@ -22584,6 +22591,18 @@ function _wkLockedGroup(){
   }
   return null;
 }
+/* T-267i433：打回锁定小组时，集成清单只保留该小组的下级（组长场景：下级 node_id 即其小组节点）；
+   部门长/文书等锁定节点是上级节点，下级小组都归属它 → 列表不按小组收窄（行级由后端 groups 过滤）。 */
+function _wkVisibleChildren(info){
+  var subs=((info&&info.children)||[]).filter(function(c){return c.is_chain;});
+  var lg=(typeof _wkLockedGroup==='function')?_wkLockedGroup():null;
+  if(!lg)return subs;
+  var rk=(info&&info.ctx&&info.ctx.role_key)||'';
+  if(rk==='group_leader'){
+    return subs.filter(function(c){return parseInt(c.node_id||0,10)===lg.id;});
+  }
+  return subs;
+}
 function wkPull(scope){
   var grp=scope==='board'?'p2':'p1';
   var label=scope==='board'?'追加拉取':'拉取事项';
@@ -22660,7 +22679,7 @@ function wkChildrenBrief(info){
   // T-267i45：大改——【我】行排第一（勾选=拉取组操作）；本人其他角色提交行=第三人用姓名独立行；点姓名=来源人筛选
   var el=document.getElementById('wkChildrenBrief');
   var arch=!!info.week_archived;
-  var subs=(info.children||[]).filter(function(c){return c.is_chain;});
+  var subs=_wkVisibleChildren(info);
   /* T-267i251（用户 2026-12-09）：组长页排序 —— ① 常规在前、协同在后；② 已提交在前、未提交在后；
      ③ 提交时间升序；④ 姓名排序。
      T-267i283（用户 2026-12-10）：① 细化为 **常规小组 → 专项小组 → 跨组协同**（之前只分了协同，
@@ -22699,6 +22718,11 @@ function wkChildrenBrief(info){
   /* T-267i214（用户 2026-12-08）：**文书角色不出现【我】勾选项**，防止与拉取/集成重复。 */
   var _rk=info.ctx?info.ctx.role_key:'';
   var _isClerk=(_rk==='dept_clerk'||_rk==='center_clerk');
+  /* T-267i433：打回锁定小组（组长）→ 集成清单只保留该组成员，清掉之前勾选的其他组成员 */
+  if(_rk==='group_leader'&&_wkLockedGroup()){
+    var _okAcc={};subs.forEach(function(c){_okAcc[c.account]=1;});
+    Object.keys(WK.asmSel||{}).forEach(function(k){if(k!=='__me__'&&!_okAcc[k])delete WK.asmSel[k];});
+  }
   /* T-267i261：组员「我的小组」勾选条（常规=任命组，协同=跨组协同组；显示当周可拉条数） */
   /* T-267i263（用户 2026-12-09）：**竖着列示** —— 每个小组一行（勾选 / 组名 / 常规·协同 / 当周条数），
      与人名列表同样的逐行结构，不做横向堆叠。 */
@@ -22771,7 +22795,7 @@ function wkChildrenBrief(info){
       var _gs=(WK.mygroups||[]).filter(function(g){return (parseInt(g.count||0,10)||0)>0;});
       _on=_gs.length>0&&_gs.every(function(g){return WK.mgSel[g.node_id]===true;});
     }else{
-      var _keys=(info.children||[]).filter(function(c){return c.is_chain&&!arch&&(c.status==='reviewed'||c.status==='archived');}).map(function(c){return c.account;});
+      var _keys=_wkVisibleChildren(info).filter(function(c){return !arch&&(c.status==='reviewed'||c.status==='archived');}).map(function(c){return c.account;});
       var _clerk=(_rk==='dept_clerk'||_rk==='center_clerk');
       _on=_keys.length>0&&_keys.every(function(k){return !!WK.asmSel[k];})&&(_clerk||arch||!!WK.asmSel['__me__']);
     }
@@ -22793,7 +22817,7 @@ function wkSelAll(){
     gs.forEach(function(g){WK.mgSel[g.node_id]=!allOn;});
   }else{
     var arch=!!info.week_archived;
-    var subs=(info.children||[]).filter(function(c){return c.is_chain&&!arch&&(c.status==='reviewed'||c.status==='archived');});
+    var subs=_wkVisibleChildren(info).filter(function(c){return !arch&&(c.status==='reviewed'||c.status==='archived');});
     var clerk=(rk==='dept_clerk'||rk==='center_clerk');
     var keys=subs.map(function(c){return c.account;});
     if(!keys.length&&(arch||clerk)){toast('没有可勾选的对象');return}

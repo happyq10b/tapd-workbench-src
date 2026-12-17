@@ -14151,6 +14151,25 @@ def _wk_row_target_node(row, username, fallback):
     return _wk_row_group_node(cr[0]['board_id'], cr[0]['column_id'], cards[0], username) or int(fallback or 0)
 
 
+def _wk_scope_node_ids(raw_ids):
+    """T-267i433：打回锁定节点 → 归属节点集合。
+    小组/专项 = 自身；部门/中心 = 自身 + 全部后代（周报行归属落在小组节点上）。"""
+    out = set()
+    for x in raw_ids or []:
+        try:
+            nid = int(x)
+        except Exception:
+            continue
+        if not nid:
+            continue
+        r = dbq('SELECT node_type FROM org_nodes WHERE id=?', (nid,))
+        t = ((r[0]['node_type'] if r else '') or '').strip()
+        out.add(nid)
+        if t not in ('group', 'special'):
+            out |= {int(d) for d in _org_node_descendants(nid)}
+    return out
+
+
 _WK_ROLE_CN = {'member': '组员', 'group_leader': '组长', 'dept_clerk': '部门文书',
                'dept_head': '部门长', 'center_clerk': '中心文书', 'center_head': '中心负责人',
                'center_backbone': '中心骨干', 'gm': '总经理'}
@@ -15630,7 +15649,7 @@ def weekly_pull(week: str = '', scope: str = '', role: str = '', groups: str = '
     #   （组长及以上同样生效，避免把其他小组的板块事项再拉一遍）。
     _empty_groups = []
     if (groups or '').strip():
-        _gids = {int(x) for x in groups.split(',') if x.strip().isdigit()}
+        _gids = _wk_scope_node_ids([x for x in groups.split(',') if x.strip().isdigit()])
         if _gids:
             _kept, _hit = [], set()
             for _r in out:
@@ -15723,7 +15742,8 @@ def weekly_pull(week: str = '', scope: str = '', role: str = '', groups: str = '
 
 
 @app.get('/api/weekly/assemble')
-def weekly_assemble(week: str = '', accounts: str = '', role: str = '', username: str = Depends(require_auth)):
+def weekly_assemble(week: str = '', accounts: str = '', role: str = '', groups: str = '',
+                    username: str = Depends(require_auth)):
     """T-250o：上级集成——把链上下级**已审核**的周报行拼接排序（按类别→来源人→板块→事项），
     每行标注 src_name（来源人），供上级在填报表格中增删改后作为本级周报保存/提交。
     T-250o2（用户口径）：仅手动触发；accounts=逗号分隔勾选名单（前端仅✅已审核可勾选）——
@@ -15742,6 +15762,11 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', username
     _board_scope = None
     children = _wk_children(username, ctx, week)
     chain = [c for c in children if c['is_chain']]
+    # T-267i433（用户 2026-12-17）：**打回锁定小组** → 集成下级也只取该小组（前端编辑打回件时传 groups=<node_id>）；
+    #   下级按分片节点收窄、行再按归属小组过滤（部门/中心节点自动展开到后代小组）。
+    _gids = _wk_scope_node_ids([x for x in (groups or '').split(',') if x.strip().isdigit()])
+    if _gids:
+        chain = [c for c in chain if int(c.get('node_id') or 0) in _gids]
     done = [c for c in chain if c['status'] in ('reviewed', 'archived')]
     want = {a.strip() for a in (accounts or '').split(',') if a.strip()}
     if want:
@@ -15775,6 +15800,12 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', username
             if _bids_all and all(_wk_board_idle(b) for b in _bids_all):
                 _skip_idle += 1
                 continue
+            # T-267i433：打回锁定小组 → 只保留归属在该节点（或其下级小组）的行
+            if _gids:
+                _rnid = _wk_row_target_node(r, username, int(rep.get('node_id') or 0))
+                if _rnid not in _gids:
+                    _skip_scope += 1
+                    continue
             # T-267i278：不再按看板范围过滤（见上），保留 _skip_scope 计数为 0 兼容前端
             # T-267i402（用户 2026-12-14）：**来源链原样继承** —— 下级行已有的全部节点
             #   （含先后与 prev 关系）一并带入，不覆盖、不合并；链尾不是该下级时补一个节点
