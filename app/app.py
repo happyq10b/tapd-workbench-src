@@ -15623,10 +15623,13 @@ def weekly_pull(week: str = '', scope: str = '', role: str = '', groups: str = '
                     'src_chain': _wk_chain_of_card(r['card_id'], _srcs, _rgrp,
                                                    int((_ctx or {}).get('level') or 0),
                                                    int((_ctx or {}).get('node_id') or 0))})
-    # T-267i261（用户 2026-12-09）：组员按勾选小组拉取 —— 只保留事项归属在该组的分片；
+    # T-267i261（用户 2026-12-09）：按勾选小组拉取 —— 只保留事项归属在该组的分片；
     #   勾选但当周无事项的小组 → empty_groups（前端提示「该组当周无汇报事项」）。
+    # T-267i431（用户 2026-12-17）：**打回的周报已锁定小组** → 重新拉取/追加拉取仅限该小组：
+    #   前端编辑打回件时按锁定小组传 groups=<node_id>；此处不再限定 member 角色
+    #   （组长及以上同样生效，避免把其他小组的板块事项再拉一遍）。
     _empty_groups = []
-    if (groups or '').strip() and _rk == 'member':
+    if (groups or '').strip():
         _gids = {int(x) for x in groups.split(',') if x.strip().isdigit()}
         if _gids:
             _kept, _hit = [], set()

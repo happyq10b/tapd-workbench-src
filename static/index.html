@@ -20160,7 +20160,7 @@ function openWeekly(){
     if(tmp&&tmp.rows&&tmp.rows.length){
       wxConfirm('检测到临时保存','发现 '+wkEsc(new Date(tmp.ts).toLocaleString())+' 的未提交周报临时保存（'+wkEsc(tmp.week||WK.week)+'，'+tmp.rows.length+' 行）。是否恢复到编辑区？',function(){
         WK.week=tmp.week||WK.week;
-        WK.pendingBackfill={week:tmp.week,rid:tmp.rid||0,title:tmp.title||'',extras:tmp.extras||'',rows:tmp.rows};
+        WK.pendingBackfill={week:tmp.week,rid:tmp.rid||0,title:tmp.title||'',status:tmp.status||'',node_name:tmp.node_name||'',node_id:parseInt(tmp.node_id||0,10)||0,extras:tmp.extras||'',rows:tmp.rows};
         wkTmpClear();
         wkLoadPage();
       },{okText:'恢复',onCancel:function(){wkTmpClear();wkLoadPage();}});   // T-267i26：取消后也要正常装载（原实现漏掉 load 导致编辑区空白）
@@ -20209,7 +20209,7 @@ function wkTmpSave(){
   if(WK_VIEW!=='int'||!WK.rows.length)return;
   if(!(typeof _wkDirty==='function'&&_wkDirty()))return;
   var ex=document.getElementById('wkExtras');
-  try{localStorage.setItem('wkTmpDraft',JSON.stringify({week:WK.week,rid:WK.editRid||0,title:WK.editTitle||'',extras:ex?ex.value:'',rows:WK.rows,ts:Date.now()}))}catch(e){}
+  try{localStorage.setItem('wkTmpDraft',JSON.stringify({week:WK.week,rid:WK.editRid||0,title:WK.editTitle||'',status:WK.editStatus||'',node_name:(WK.pendingBackfill&&WK.pendingBackfill.node_name)||'',node_id:parseInt((WK.pendingBackfill&&WK.pendingBackfill.node_id)||0,10)||0,extras:ex?ex.value:'',rows:WK.rows,ts:Date.now()}))}catch(e){}
 }
 function wkTmpClear(){try{localStorage.removeItem('wkTmpDraft')}catch(e){}}
 function wkStashEdit(){
@@ -20217,6 +20217,7 @@ function wkStashEdit(){
   var ex=document.getElementById('wkExtras');
   WK.pendingBackfill={week:WK.week,rid:WK.editRid||0,title:WK.editTitle||'',status:WK.editStatus||'',
     node_name:(WK.pendingBackfill&&WK.pendingBackfill.node_name)||(WK.info&&WK.info.ctx&&WK.info.ctx.node_name)||'',
+    node_id:parseInt((WK.pendingBackfill&&WK.pendingBackfill.node_id)||(WK.info&&WK.info.ctx&&WK.info.ctx.node_id)||0,10)||0,
     extras:ex?ex.value:'',rows:WK.rows};
   WK.baseline=_wkSnap();                           // 已暂存 → 视为干净（页签切换不再弹确认）
   wkTmpSave();
@@ -20270,6 +20271,12 @@ function wkLoadPage(){
     if(info.ctx&&info.ctx.role_key==='member'){
       api('/api/weekly/my_groups?week='+encodeURIComponent(WK.week)+'&role='+encodeURIComponent(WK.role||'')).then(function(g){
         WK.mygroups=(g&&g.groups)||[];
+        /* T-267i431：打回锁定的周报 → 「我的小组」只保留锁定小组并默认勾选（拉取仅限该组） */
+        var _lg=(typeof _wkLockedGroup==='function')?_wkLockedGroup():null;
+        if(_lg){
+          var _h=WK.mygroups.filter(function(x){return parseInt(x.node_id||0,10)===_lg.id;});
+          if(_h.length){WK.mygroups=_h;WK.mgSel[_lg.id]=true;}
+        }
         try{ wkChildrenBrief(WK.info); }catch(e){}
       }).catch(function(){});
     }
@@ -20621,6 +20628,9 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
        「本周无需要汇报的板块，如有其他事项，可手工增加。」（小号灰字，随标题同行） */
     /* T-267i264（用户 2026-12-09）：这句改到「我的小组」每一行分别显示（无事项的组显示「该组当周无汇报事项」） */
     var _asmTip='';
+    /* T-267i431：打回锁定的周报 → 标题旁明示「拉取仅限该组」 */
+    var _lg0=(typeof _wkLockedGroup==='function')?_wkLockedGroup():null;
+    if(_lg0)_asmTip='<span class="wk-hint" style="font-size:12px;color:var(--text3);margin:0" title="打回的周报已锁定对应小组，拉取/追加只拉该组的事项">打回锁定【'+wkEsc(_lg0.name||'当前小组')+'】：拉取仅限该组</span>';
     h+='<div class="wk-sec" id="wkAsmSec"><div style="display:flex;align-items:center;gap:10px"><h4 style="margin:0">周报集成</h4>'+_asmTip+'<span style="flex:1"></span>'
       +'<span style="display:flex;gap:8px;flex:none">'
       +'<button class="wk-btn" id="wkSelAllBtn" onclick="wkSelAll()" title="全选 / 取消全选本卡中所有可勾选对象">全选</button>'
@@ -22543,12 +22553,47 @@ function _wkMgSelected(){
   if(!gs.length)return [];
   return gs.filter(function(g){return (parseInt(g.count||0,10)||0)>0&&WK.mgSel[g.node_id]===true;}).map(function(g){return g.node_id;});
 }
+/* T-267i431（用户 2026-12-17）：**打回的周报已锁定所属小组** —— 重新拉取/追加拉取只拉该小组的事项，
+   不再把其他小组的板块事项一起拉进来（与「打回件只展示/只编辑本组」同口径）。 */
+function _wkGroupNameOf(nid){
+  nid=parseInt(nid||0,10);if(!nid)return '';
+  var arr=(WK.info&&WK.info.parts)||[];
+  for(var i=0;i<arr.length;i++)if(parseInt(arr[i].node_id||0,10)===nid)return arr[i].node_name||'';
+  if(WK.info&&WK.info.ctx&&parseInt(WK.info.ctx.node_id||0,10)===nid)return WK.info.ctx.node_name||'';
+  var gs=WK.mygroups||[];
+  for(var j=0;j<gs.length;j++)if(parseInt(gs[j].node_id||0,10)===nid)return gs[j].name||'';
+  return '';
+}
+function _wkLockedGroup(){
+  var pb=WK.pendingBackfill||{};
+  var my=(WK.info&&WK.info.my)||null;
+  var rid=parseInt(pb.rid||WK.editRid||0,10);
+  var st=String(pb.status||WK.editStatus||'');
+  var nid=parseInt(pb.node_id||0,10);
+  var nm=String(pb.node_name||'').trim();
+  if(st==='rejected'&&nid)return {id:nid,name:nm||_wkGroupNameOf(nid)||'当前小组'};
+  /* 页面刷新 / 非历史回填：编辑的正是本周这份被打回件 → 用 info.my 的节点 */
+  if(st!=='submitted'&&st!=='reviewed'&&st!=='archived'&&my&&my.status==='rejected'
+     && rid&&parseInt(my.id,10)===rid&&parseInt(my.node_id||0,10)){
+    nid=parseInt(my.node_id,10);
+    return {id:nid,name:nm||_wkGroupNameOf(nid)||'当前小组'};
+  }
+  return null;
+}
 function wkPull(scope){
   var grp=scope==='board'?'p2':'p1';
   var label=scope==='board'?'追加拉取':'拉取事项';
   var _verb=scope==='board'?'追加':'拉取';   /* T-267i257：提示用动词（用户可读） */
-  var _gids=_wkMgSelected();
-  if((WK.mygroups||[]).length&&!_gids.length){toast('请先勾选要拉取的小组');return}
+  /* T-267i431：打回锁定小组 → 拉取范围强制限定为该小组（忽略勾选列表） */
+  var _lock=_wkLockedGroup();
+  var _gids;
+  if(_lock){
+    _gids=[_lock.id];
+  }else{
+    _gids=_wkMgSelected();
+    if((WK.mygroups||[]).length&&!_gids.length){toast('请先勾选要拉取的小组');return}
+  }
+  var _lockTip=_lock?('；打回锁定【'+(_lock.name||'当前小组')+'】，仅拉取该组事项'):'';
   var _gq=_gids.length?('&groups='+_gids.join(',')):'';
   api('/api/weekly/pull?week='+encodeURIComponent(WK.week)+'&scope='+scope+'&role='+encodeURIComponent(WK.role||'')+_gq).then(function(r){
     /* T-267i261（用户 2026-12-09）：勾选的小组当周没有事项 → 明确提示是哪个组 */
@@ -22580,7 +22625,7 @@ function wkPull(scope){
         x._grp=grp;fresh.push(x);
       });
       if(!fresh.length){toast('没有新事项可以'+_verb+(skip?('——'+skip+' 项已在当前周报中'):'')+(_defTip||''));return}
-      var _tail=(skip?('，跳过 '+skip+' 项（已在周报中）'):'')+(_defTip||'')+(_emptTip?('；'+_emptTip):'');
+      var _tail=(skip?('，跳过 '+skip+' 项（已在周报中）'):'')+(_defTip||'')+(_emptTip?('；'+_emptTip):'')+_lockTip;
       if(grp==='p2'){
         WK.rows=WK.rows.concat(fresh);                     // T-267i39：真·追加——已有 p2 行保留
         toast('已追加 '+fresh.length+' 条事项'+_tail);
@@ -22831,6 +22876,8 @@ function wkSave(onDone){   /* T-267i111：可选 onDone —— 保存成功后�
                           /* T-267i370：保存后标题不能变 —— 保留小组名，否则「（内控组打回）」退回「（打回）」 */
                           node_name:(WK.pendingBackfill&&WK.pendingBackfill.node_name)
                                     ||(WK.info&&WK.info.ctx&&WK.info.ctx.node_name)||'',
+                          node_id:parseInt((WK.pendingBackfill&&WK.pendingBackfill.node_id)
+                                    ||(WK.info&&WK.info.ctx&&WK.info.ctx.node_id)||0,10)||0,
                           extras:(document.getElementById('wkExtras')||{}).value||'',rows:WK.rows};
       wkTmpClear();                                  // 内容已落库 → 临时保存清除
       wkReload();
@@ -23581,7 +23628,7 @@ function _wkEditDraftGo(rid){
     var open=function(rows){
       /* T-267i22：回填时记录来源行状态——编辑中名称区分 打回/草稿 */
       WK.editStatus=rep.status||'';
-      WK.pendingBackfill={week:rep.week||WK.week,rid:rid,title:rep.title||'',status:WK.editStatus,extras:rep.extras||'',rows:rows,node_name:rep.node_name||''};
+      WK.pendingBackfill={week:rep.week||WK.week,rid:rid,title:rep.title||'',status:WK.editStatus,extras:rep.extras||'',rows:rows,node_name:rep.node_name||'',node_id:parseInt(rep.node_id||0,10)||0};
       if(rep.week&&rep.week!==WK.week)WK.week=rep.week;      // 同步到草稿所属周
       if(WK_VIEW!=='int'){WK.rows=[];wkShow('int');}
       else wkLoadPage();
