@@ -20941,23 +20941,27 @@ function _wkPickOrder(r){
 /* T-267i94：进入勾选态——**所有类别自动展开并全部进入勾选态**（勾选组件已收束为编辑头唯一入口）。
    pickAll=1 表示全局勾选态（跨类别勾选）；合并时仍按类别过滤 → 禁止跨类别合并。 */
 /* T-267i275：行勾选态的「全选」——把每个类别里已填好的行全部勾上/取消 */
+/* T-267i432（用户 2026-12-17「全选按钮失效，并没有全部勾选」）：
+   pickSel 存的是**行对象**（wkPickToggle 用 WK.rows[i] 入列），而旧代码把**索引 i** 传进
+   _wkPickHas(i) 比对 → 永远不命中；点击后还把索引数组塞进 pickSel → 一行都勾不上。
+   统一为：索引只用于定位，pickSel 一律存行对象；可勾选判定与 _wkPickBox 同口径（板块/事项/进展任一非空）。 */
 function _wkPickableIdx(){
   var out=[];
   (WK.rows||[]).forEach(function(r,i){
-    if(String(r.board||'').trim()||String(r.progress||'').trim())out.push(i);
+    if(String(r.board||'').trim()||String(r.item||'').trim()||String(r.progress||'').trim())out.push(i);
   });
   return out;
 }
 function _wkPickAllOn(){
   var idx=_wkPickableIdx();
   if(!idx.length)return false;
-  return idx.every(function(i){return _wkPickHas(i);});
+  return idx.every(function(i){return _wkPickHas(WK.rows[i]);});
 }
 function wkPickToggleAll(){
   var idx=_wkPickableIdx();
   if(!idx.length){toast('没有可勾选的事项');return}
   var on=!_wkPickAllOn();
-  WK.pickSel=on?idx.slice():[];
+  WK.pickSel=on?idx.map(function(i){return WK.rows[i];}):[];
   wkRefreshRows();
   wkPickBarRefresh();
 }
