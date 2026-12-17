@@ -20723,7 +20723,7 @@ function wkRowsHtml(){
           ? ((_showBoard?'<th data-fld="boardname" style="width:104px">看板</th>':'')
              +'<th data-fld="grp" style="width:68px">小组</th>')
           : '')
-      +'<th data-fld="link" style="width:150px">事项链接</th><th data-fld="src" style="width:172px">来源</th>'
+      +'<th data-fld="link" style="width:150px">事项链接</th><th data-fld="src" style="width:172px">来源链</th>'
       /* T-267i229（用户 2026-12-08）：【去向】在【来源】之后、【删除】之前；样式与【来源】一致 */
       +(_showDest?'<th data-fld="dest" style="width:110px">去向</th>':'')
       +'<th data-fld="del" style="width:44px">删除</th></tr>';
@@ -21632,7 +21632,7 @@ function _wkCheckLen(){
     [['board','主要事项（板块）',r.board,WK_MAX.board],
      ['done','完成情况',done,_wkDoneLimit()],
      ['src_card','事项链接',r.src_card,WK_MAX.src_card],
-     ['src_name','来源',r.src_name,WK_MAX.src_name]].forEach(function(f){
+     ['src_name','来源链',r.src_name,WK_MAX.src_name]].forEach(function(f){
       var n=String(f[2]||'').length,max=f[3];
       if(!max)return;                              /* T-267i101：0=无限制 → 不校验 */
       if(n>max)bad.push('「'+_pos.cat+'」第 '+_pos.pos+' 行：'+f[1]+' '+n+'/'+max+' 字，超出 '+(n-max)+' 字');
@@ -22219,7 +22219,7 @@ function wkAssemble(){
           if(id&&!exist[id])exist[id]={row:x,grp:x._grp||''};
         });
       });
-      var incoming=[],_rep=0;
+      var incoming=[],_rep=0,_chainFix=0;
       r.rows.forEach(function(x){
         var ids=String(x.src_card||'').split(';').map(function(s){return s.trim();}).filter(Boolean);
         if(!ids.length){incoming.push(x);return;}
@@ -22232,7 +22232,23 @@ function wkAssemble(){
             incoming.push(x);
             return;
           }
-          return;                                          // 已是集成/手工行 → 跳过
+          /* T-267i437（用户 2026-12-17 17:32「直接集成，来源链条也没了」）：
+             表里已有同事项的集成/手工行、但来源链更短（旧链只有「施志娴」）→
+             用本次集成带来的更完整链补全该行（不新增行、不动正文）。 */
+          var _old=hit.row.src_chain||[],_new=x.src_chain||[];
+          if(_new.length>_old.length){
+            var _ok=true;
+            for(var _k=0;_k<_old.length;_k++){
+              if(String((_old[_k]||{}).name||'')!==String((_new[_k]||{}).name||'')){_ok=false;break;}
+            }
+            if(_ok){
+              hit.row.src_chain=_new.map(function(n,kk){return {name:n.name||'',account:n.account||'',role:n.role||'',at:n.at||'',group:n.group||'',prev:kk-1};});
+              hit.row.src_name=hit.row.src_chain.map(function(n){return n.name;}).join(';');
+              hit.row.src_label=(hit.row.src_chain.length===1&&hit.row.src_chain[0].group)?(hit.row.src_chain[0].group+'-'+hit.row.src_chain[0].name):'';
+              _chainFix++;
+            }
+          }
+          return;                                          // 已是集成/手工行 → 跳过（链已按需补全）
         }
         ids.forEach(function(id){exist[id]={row:x,grp:'a1'};});
         incoming.push(x);
@@ -22253,6 +22269,7 @@ function wkAssemble(){
             +(dup.length?'，重复的已更新':'')
             +(_rep?('，其中 '+_rep+' 条由拉取行改为集成行'):'')
             +(_skipDup?('，跳过 '+_skipDup+' 条与表中重复的事项'):'')
+            +(_chainFix?('，补全 '+_chainFix+' 条来源链'):'')
             +(_lkg?('（打回锁定【'+_lkg.name+'】，仅集成该组）'):''));
     };
     if(dup.length){wxConfirm('覆盖集成确认','以下人员已在表格里：'+dup.join('、')+'。\n继续会用他们最新的周报更新（其他人不受影响）',doApply,{danger:true,okText:'覆盖更新'});return}
@@ -22684,7 +22701,17 @@ function _wkVisibleChildren(info){
   if(!lg)return subs;
   var rk=(info&&info.ctx&&info.ctx.role_key)||'';
   if(rk==='group_leader'){
-    return subs.filter(function(c){return parseInt(c.node_id||0,10)===lg.id;});
+    var _out=[];
+    subs.forEach(function(c){
+      var _st=(c.slice_status&&c.slice_status[String(lg.id)]);
+      var _has=(parseInt(c.node_id||0,10)===lg.id)||(_st!==undefined);
+      if(!_has)return;
+      /* T-267i437：跨组兼职者在本组有分片 → 用**本组分片**的状态/节点展示（不能拿主组状态） */
+      var cc=Object.assign({},c);
+      if(_st!==undefined){cc.status=_st;cc.node_id=lg.id;cc.node_name=lg.name||cc.node_name;}
+      _out.push(cc);
+    });
+    return _out;
   }
   return subs;
 }
@@ -22808,7 +22835,12 @@ function wkChildrenBrief(info){
   var _isClerk=(_rk==='dept_clerk'||_rk==='center_clerk');
   /* T-267i433：打回锁定小组（组长）→ 集成清单只保留该组成员，清掉之前勾选的其他组成员 */
   if(_rk==='group_leader'&&_wkLockedGroup()){
-    var _okAcc={};subs.forEach(function(c){_okAcc[c.account]=1;});
+    var _okAcc={},_lgc=_wkLockedGroup();
+    subs.forEach(function(c){
+      _okAcc[c.account]=1;
+      var sn=c.slice_nodes||[];
+      for(var i=0;i<sn.length;i++)if(parseInt(sn[i],10)===_lgc.id){c.node_name=_lgc.name||c.node_name;break;}
+    });
     Object.keys(WK.asmSel||{}).forEach(function(k){if(k!=='__me__'&&!_okAcc[k])delete WK.asmSel[k];});
   }
   /* T-267i261：组员「我的小组」勾选条（常规=任命组，协同=跨组协同组；显示当周可拉条数） */
@@ -23717,7 +23749,7 @@ function _hkItemsTable(items,rep,flows){
         return ids.length?ids.map(function(id){return _chipOf(id,x.row);}).join(' ')
                          :'<span style="color:var(--text3)">—</span>';
       }},
-      {label:'来源',w:12,align:'center',render:function(x){
+      {label:'来源链',w:12,align:'center',render:function(x){
         /* T-267i418：组名已在【小组】列，来源只写人名链 */
         var t=_wkStripGroups((x.sub&&x.sub.src)||'');
         return t?'<span class="wk-badge wk-chain">'+wkEsc(t)+'</span>'

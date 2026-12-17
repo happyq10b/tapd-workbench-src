@@ -14281,6 +14281,31 @@ def _wk_chain_load(s):
     return _wk_chain_fill_acc(_wk_chain_clean(arr)) if isinstance(arr, list) else []
 
 
+def _wk_chain_ensure_owner(chain, src_card, group=''):
+    """T-267i437（用户 2026-12-17 17:32「直接集成，来源链条也没了」）：
+    集成/拉取带入的链若缺「事项负责人」，把负责人补到链尾（已在链里不重复）。
+    例：施志娴报的事项（负责人=贺凡成）→ 链 = 施志娴 › 贺凡成，不再只有施志娴一人。"""
+    out = [dict(n) for n in (chain or [])]
+    cids = [x.strip() for x in str(src_card or '').replace('；', ';').split(';') if x.strip()]
+    if not cids:
+        return out
+    cr = dbq('SELECT owner FROM cards WHERE card_id=?', (cids[0],))
+    if not cr:
+        return out
+    a2n = _account_name_map()
+    have = {str(n.get('name') or '') for n in out}
+    for tok in _people_split(cr[0]['owner'] or ''):
+        nm = a2n.get(tok, tok)
+        if not nm or nm in have:
+            continue
+        out.append({'name': nm, 'account': (tok if tok in a2n else ''), 'role': '', 'at': '',
+                    'group': group or '', 'prev': len(out) - 1})
+        have.add(nm)
+    for k, n in enumerate(out):
+        n['prev'] = k - 1
+    return out
+
+
 def _wk_chain_dump(arr):
     return json.dumps(arr or [], ensure_ascii=False)
 
@@ -15215,6 +15240,15 @@ def _wk_children(username, ctx, week):
             _rj = dbq("SELECT created_at FROM weekly_report_flows WHERE report_id=? "
                       "AND action IN ('reject','unreview') ORDER BY id DESC LIMIT 1", (rep['id'],))
             _rej_at = (_rj[0]['created_at'] or '') if _rj else ''
+        _sl_nodes, _sl_status = [], {}
+        for _sr in dbq("""SELECT node_id, status FROM weekly_reports
+                          WHERE week=? AND username=? AND level=?
+                          ORDER BY CASE WHEN status IN ('submitted','reviewed','archived') THEN 0 ELSE 1 END,
+                                   id DESC""", (week, acc, lv_c)):
+            _sn = int(_sr['node_id'] or 0)
+            if _sn and _sn not in _sl_status:
+                _sl_status[_sn] = _sr['status'] or ''
+                _sl_nodes.append(_sn)
         out.append({'account': acc, 'name': _wk_member_name(acc), 'role_key': rk,
                     'role_name': _WEEKLY_ROLE_NAME.get(rk, ''),
                     'level': lv_c, 'is_chain': 1,
@@ -15226,7 +15260,11 @@ def _wk_children(username, ctx, week):
                     'rejected_at': _rej_at,                    # T-267i253：打回时间（reject / 反审核）
                     'no_items': bool(no_items),
                     'is_collab': bool(collab),                 # T-267i250：跨组协同人（其他组组员）
-                    'extras': (rep['extras'] or '') if rep else ''})
+                    'extras': (rep['extras'] or '') if rep else '',
+                    # T-267i437：该成员本周**有分片报告的节点**（跨组兼职者在多个组各有分片；
+                    #   锁定小组视图据此判断「他是否在本组有分片」及其在本组的提交状态）
+                    'slice_nodes': _sl_nodes,
+                    'slice_status': _sl_status})
 
     if lv == 2:                     # 组长 → 本组成员（任命 ∪ 组名绑定）
         # T-267i211（用户 2026-12-08）：组长可能同时带多个组（常规组 + 专项组）——
@@ -15650,9 +15688,11 @@ def weekly_pull(week: str = '', scope: str = '', role: str = '', groups: str = '
                     # T-267i428：标签按 id 链算（组名←node_id，姓名←account）
                     'src_label': _wk_label_by_id(r['card_id'], _srcs, _rgrp),
                     # T-267i402：**继承已有来源链**（同一事项此前提交过的链），无则按负责人起链
-                    'src_chain': _wk_chain_of_card(r['card_id'], _srcs, _rgrp,
-                                                   int((_ctx or {}).get('level') or 0),
-                                                   int((_ctx or {}).get('node_id') or 0))})
+                    'src_chain': _wk_chain_ensure_owner(
+                        _wk_chain_of_card(r['card_id'], _srcs, _rgrp,
+                                          int((_ctx or {}).get('level') or 0),
+                                          int((_ctx or {}).get('node_id') or 0)),
+                        r['card_id'], _rgrp)})   # T-267i437：缺事项负责人 → 补到链尾
     # T-267i261（用户 2026-12-09）：按勾选小组拉取 —— 只保留事项归属在该组的分片；
     #   勾选但当周无事项的小组 → empty_groups（前端提示「该组当周无汇报事项」）。
     # T-267i431（用户 2026-12-17）：**打回的周报已锁定小组** → 重新拉取/追加拉取仅限该小组：
@@ -15813,8 +15853,34 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', groups: 
     # T-267i433（用户 2026-12-17）：**打回锁定小组** → 集成下级也只取该小组（前端编辑打回件时传 groups=<node_id>）；
     #   下级按分片节点收窄、行再按归属小组过滤（部门/中心节点自动展开到后代小组）。
     _gids = _wk_scope_node_ids([x for x in (groups or '').split(',') if x.strip().isdigit()])
+
+    def _wk_rep_at(acc, lv, g):
+        """精确取「该成员在该节点」的分片（不用 _wk_pick_level_row 的常规组回退，避免串到主组）"""
+        rr = dbq("""SELECT * FROM weekly_reports WHERE week=? AND username=? AND level=? AND node_id=?
+                    ORDER BY CASE WHEN status IN ('submitted','reviewed','archived') THEN 0 ELSE 1 END,
+                             id DESC LIMIT 1""", (week, acc, int(lv), int(g)))
+        return dict(rr[0]) if rr else None
+
     if _gids:
-        chain = [c for c in chain if int(c.get('node_id') or 0) in _gids]
+        # T-267i437：跨组兼职者 children.node_id 可能指向主组（如施志娴=内控组），
+        #   但只要他在锁定小组下有分片报告（统筹2 第44周），就属于本组可集成的人 —— 不能只看 node_id
+        _keep = []
+        for c in chain:
+            _lv1 = int(c.get('level') or 1)
+            _rp, _gn = None, 0
+            for _g in sorted(_gids):
+                _rp = _wk_rep_at(c['account'], _lv1, _g)
+                if _rp:
+                    _gn = int(_g)
+                    break
+            if _rp:          # 锁定小组里有他的分片 → 以该分片的状态/节点为准（跨组兼职者）
+                c['status'] = _rp['status']
+                c['node_id'] = int(_rp['node_id'] or _gn)
+                c['node_name'] = _wk_node_name(c['node_id']) or c.get('node_name') or ''
+                _keep.append(c)
+            elif int(c.get('node_id') or 0) in _gids:
+                _keep.append(c)
+        chain = _keep
     done = [c for c in chain if c['status'] in ('reviewed', 'archived')]
     want = {a.strip() for a in (accounts or '').split(',') if a.strip()}
     if want:
@@ -15828,9 +15894,17 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', groups: 
     for c in sorted(done, key=lambda x: x['name']):
         # T-267i401：按**该下级这份分片**（层级+节点）取报告 —— 原来只按账号取第一份，
         #   跨组兼职者会把别组的报告集成进来（来源链路因此串组）。
-        rep = (_wk_report_of_level(week, c['account'], int(c.get('level') or 1),
-                                   int(c.get('node_id') or 0))
-               or _wk_report_of(week, c['account']))
+        # T-267i437：锁定小组时优先取该小组的分片（跨组兼职者 children.node_id 可能是主组）
+        rep = None
+        if _gids:
+            for _g in sorted(_gids):
+                rep = _wk_rep_at(c['account'], int(c.get('level') or 1), _g)
+                if rep:
+                    break
+        if not rep:
+            rep = (_wk_report_of_level(week, c['account'], int(c.get('level') or 1),
+                                       int(c.get('node_id') or 0))
+                   or _wk_report_of(week, c['account']))
         if not rep:
             continue
         n = 0
@@ -15871,6 +15945,8 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', groups: 
                     _n['group'] = _grp_row
             if (not _chain) or (_chain[-1].get('name') != c['name']):
                 _chain = _wk_chain_append(_chain, c['account'], c.get('role_key') or '', _grp_row)
+            # T-267i437：集成直接带入的链若缺事项负责人 → 补到链尾（施志娴 › 贺凡成）
+            _chain = _wk_chain_ensure_owner(_chain, r['src_card'], _grp_row)
             _tail = (_chain[-1].get('name') if _chain else '') or (r['src_name'] or c['name'])
             rows.append({'category': r['category'] or COLUMN_CATEGORY_DEFAULT, 'board': r['board'],
                          'item': r['item'], 'progress': r['progress'],
