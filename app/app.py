@@ -15883,7 +15883,7 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', groups: 
 
 @app.get('/api/weekly/link_cards')
 def weekly_link_cards(names: str = '', role: str = '', week: str = '', mine: int = 0,
-                      cat: str = '', username: str = Depends(require_auth)):
+                      cat: str = '', groups: str = '', username: str = Depends(require_auth)):
     """T-250v：事项链接勾选候选——按来源人锁定范围（owner 与来源姓名有交集的事项）。
     板块树由前端分组。
 
@@ -15908,6 +15908,8 @@ def weekly_link_cards(names: str = '', role: str = '', week: str = '', mine: int
     T-267i247（2026-12-09 用户口径）：**类别限制** —— 传 cat 时只返回「板块类别 == cat」的事项
     （周报行按类别分栏，链接候选不能跨类别串台）；未传则不限制。"""
     wk = (week or '').strip()
+    # T-267i435（用户 2026-12-17 16:57）：打回锁定小组 → 事项链接候选同样只保留该组事项
+    _gids = _wk_scope_node_ids([x for x in (groups or '').split(',') if x.strip().isdigit()])
     ctx = _weekly_context(username, role)
     people = {username, _account_member_name(username)}
     if ctx:
@@ -15948,6 +15950,7 @@ def weekly_link_cards(names: str = '', role: str = '', week: str = '', mine: int
         _fgrp0 = _wk_node_name(int((ctx or {}).get('node_id') or 0))
         _dest_fb = ('%s-%s' % (_fgrp0, _fnm0)) if (_fgrp0 and _fnm0) else _fnm0
     _grp_name_cache = {}
+    _grp_node_cache = {}
     # T-267i374：组长 → 本组看板集合（None 表示不适用该规则）
     _grp_boards = None
     if ctx and ctx['role_key'] == 'group_leader':
@@ -16001,13 +16004,21 @@ def weekly_link_cards(names: str = '', role: str = '', week: str = '', mine: int
         if _ck not in _grp_name_cache:
             _nid_c = _wk_row_group_node(r.get('board_id') or '', r.get('column_id') or '', _ck, username)
             _grp_name_cache[_ck] = _wk_node_name(_nid_c) if _nid_c else ''   # T-267i381：事项→板块→看板
+            _grp_node_cache[_ck] = int(_nid_c or 0)
+        # T-267i435：打回锁定小组 → 候选仅限该组事项（取不到归属节点的也不进）
+        if _gids and _grp_node_cache.get(_ck, 0) not in _gids:
+            continue
         out.append({'card_id': r['card_id'], 'card_name': r['card_name'],
                     'group_name': _grp_name_cache.get(_ck, ''),
                     'board_name': r.get('board_name') or '', 'column_name': r.get('column_name') or '',
                     'category': _category,            # T-267i247：板块类别（前端展示/校验用）
                     'dest': _wk_dest_of_card(r['card_id'], username) or _dest_fb,   # T-267i381：事项级去向
                     'owner': r.get('owner') or ''})   # T-267i4：补 column_name——选择树按 看板→板块→事项 两级折叠
-    return {'cards': out, 'scoped': bool(want), 'mine_cols': len(own_cols), 'cat': _cat_want}
+    _mine_cnt = len(own_cols)
+    if _gids:      # T-267i435：锁定小组时，「我负责的板块」数量也只算该组（为 0 → 前端自动取消勾选）
+        _mine_cnt = sum(1 for _b, _c in own_cols
+                        if _wk_row_group_node(_b, _c, '', username) in _gids)
+    return {'cards': out, 'scoped': bool(want), 'mine_cols': _mine_cnt, 'cat': _cat_want}
 
 
 class SealToggleReq(BaseModel):
