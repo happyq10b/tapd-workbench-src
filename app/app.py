@@ -943,6 +943,17 @@ def _p_names(text):
     return ';'.join(a2n.get(t, t) for t in _people_split(text))
 
 
+def _p_labels(text):
+    """T-267i436（用户 2026-12-17 17:04「要显示：人名（账号）」）：
+    账号/姓名串 → 「姓名（账号）」串（展示用；只有姓名或查不到账号的原样返回）。"""
+    a2n = _account_name_map()
+    out = []
+    for t in _people_split(text):
+        nm = a2n.get(t)
+        out.append('%s（%s）' % (nm, t) if (nm and nm != t) else t)
+    return '；'.join(out)
+
+
 def _p_set(text):
     """→ 账号集合（比较/判权用）。"""
     return set(_people_split(_p_accs(text)))
@@ -16010,10 +16021,14 @@ def weekly_link_cards(names: str = '', role: str = '', week: str = '', mine: int
             continue
         out.append({'card_id': r['card_id'], 'card_name': r['card_name'],
                     'group_name': _grp_name_cache.get(_ck, ''),
+                    'node_name': _grp_name_cache.get(_ck, ''),      # T-267i436：小组字段（编辑表【小组】列按 id 链取）
+                    'node_id': _grp_node_cache.get(_ck, 0),
                     'board_name': r.get('board_name') or '', 'column_name': r.get('column_name') or '',
                     'category': _category,            # T-267i247：板块类别（前端展示/校验用）
                     'dest': _wk_dest_of_card(r['card_id'], username) or _dest_fb,   # T-267i381：事项级去向
-                    'owner': r.get('owner') or ''})   # T-267i4：补 column_name——选择树按 看板→板块→事项 两级折叠
+                    'owner': _p_names(r.get('owner') or ''),        # T-267i436：展示姓名（不再直接给账号）
+                    'owner_label': _p_labels(r.get('owner') or ''), # T-267i436：人名（账号）
+                    'board_id': r.get('board_id') or '', 'column_id': r.get('column_id') or ''})
     _mine_cnt = len(own_cols)
     if _gids:      # T-267i435：锁定小组时，「我负责的板块」数量也只算该组（为 0 → 前端自动取消勾选）
         _mine_cnt = sum(1 for _b, _c in own_cols
@@ -16137,7 +16152,7 @@ def set_column_node(board_id: str, column_id: str, req: NodeBindReq, username: s
 
 
 @app.get('/api/weekly/card_owners')
-def weekly_card_owners(ids: str = '', username: str = Depends(require_auth)):
+def weekly_card_owners(ids: str = '', role: str = '', username: str = Depends(require_auth)):
     """T-267i7：链接卡负责人批量查询——来源自动回填的兜底。
 
     前端 _cardIdx 由 /api/cards 预载（分页可能漏卡）与行数据合并（无 owner）构建，
@@ -16150,7 +16165,7 @@ def weekly_card_owners(ids: str = '', username: str = Depends(require_auth)):
         r = dbq('SELECT card_id, owner, board_id, column_id FROM cards WHERE card_id=? AND deleted=0', (cid,))
         if not r:
             continue
-        _rows[cid] = r[0]
+        _rows[cid] = dict(r[0])          # T-267i436：sqlite3.Row 无 .get，后续按 dict 取值
         if r[0]['board_id']:
             _bids.add(r[0]['board_id'])
         if r[0]['owner']:
@@ -16183,8 +16198,37 @@ def weekly_card_owners(ids: str = '', username: str = Depends(require_auth)):
     # T-267i430: owners → 中文姓名（展示）；owner_accs → 账号（身份锚点）
     out_names = {cid: _p_names(v) for cid, v in out.items()}
     out_accs = {cid: _p_accs(v) for cid, v in out.items()}
+    # T-267i436（用户 2026-12-17 17:04「来源链条不完整，分明是施志娴-贺凡成」）：
+    #   手工加链接时继承该事项**已有的来源链**（只取本级以下报告），并把事项负责人补到链尾 ——
+    #   例：卡片负责人=贺凡成、此前 施志娴 报过 → 链 = 施志娴 › 贺凡成（不再只剩贺凡成一人）。
+    chains = {}
+    try:
+        _ctx = _weekly_context(username, role) if username else None
+        _lv = int((_ctx or {}).get('level') or 0)
+        _nid = int((_ctx or {}).get('node_id') or 0)
+        for cid in _rows:
+            _nms = [x.strip() for x in (out_names.get(cid) or '').replace('；', ';').split(';') if x.strip()]
+            _accs = [x.strip() for x in (out_accs.get(cid) or '').split(';') if x.strip()]
+            _grp = grps.get(cid, '')
+            _ch = _wk_chain_of_card(cid, _nms, _grp, _lv, _nid)
+            _nm2acc = {_nm: (_accs[_i] if _i < len(_accs) else '') for _i, _nm in enumerate(_nms)}
+            _have = {str(n.get('name') or '') for n in _ch}
+            for _i, _nm in enumerate(_nms):
+                if _nm in _have:
+                    continue
+                _ch.append({'name': _nm, 'account': (_accs[_i] if _i < len(_accs) else ''),
+                            'role': '', 'at': '', 'group': _grp, 'prev': len(_ch) - 1})
+                _have.add(_nm)
+            for _k, _n in enumerate(_ch):
+                if not _n.get('account') and _n.get('name') in _nm2acc:
+                    _n['account'] = _nm2acc[_n['name']]
+                _n['prev'] = _k - 1
+            chains[cid] = _ch
+    except Exception:
+        chains = {}
     return {'owners': out_names, 'owner_accs': out_accs, 'groups': grps, 'dest': dests, 'roles': roles, 'cols': cols,
-            'node_ids': node_ids}
+            'node_ids': node_ids, 'chains': chains,
+            'owner_labels': {cid: _p_labels(v) for cid, v in out.items()}}
 
 
 def _wk_member_parts_state(week, username, level=1):
@@ -17021,6 +17065,15 @@ def _wk_items_with_board(items):
     name_map = _wk_board_name_map([it.get('src_card') for it in items])
     for it in items:
         it['board_name'] = _wk_join_board_names(it.get('src_card'), name_map)
+        # T-267i436：回填行也带【小组】（事项→板块→看板绑定 node，按 id 链解析；前端不再显示「—」）
+        _cid0 = next((x.strip() for x in str(it.get('src_card') or '').replace('；', ';').split(';') if x.strip()), '')
+        if _cid0:
+            _cr = dbq('SELECT board_id, column_id FROM cards WHERE card_id=?', (_cid0,))
+            if _cr:
+                _nid = _wk_row_group_node(_cr[0]['board_id'], _cr[0]['column_id'], _cid0, '')
+                if _nid:
+                    it['node_id'] = int(_nid)
+                    it['group_name'] = _wk_node_name(int(_nid))
     return items
 
 

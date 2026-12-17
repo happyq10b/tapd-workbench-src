@@ -20292,6 +20292,7 @@ function wkLoadPage(){
     if(tf)tf.innerHTML=info.ctx?wkFlowBar(info):'';   // T-267i52：管理员无任命(ctx=null)时流程条留空，不炸
     if(pb){var ex0=document.getElementById('wkExtras');if(ex0){ex0.value=pb.extras||'';try{wklCntUpdate(ex0);}catch(e){}}wkHistReset();}
     WK.baseline=_wkSnap();                         // T-263：装载/回填完成即建立未保存脏检查基线
+    if(typeof _wkPrimeCardGroups==='function')_wkPrimeCardGroups();   // T-267i436：补齐回填行的卡片小组/负责人索引
     wkHistBtns();_wkSrcFilterLabel();   // T-250q/T-250z4：按钮初始可见性同步（T-267i45：拉取/集成按钮已迁卡，wkAsmBtns 移除）
     wkEditBadgeRefresh();                            // T-267i37：装载后即刷新编辑标识（历史回填/跨页恢复的会话立即可见）
     wkApplyColW();                                   // T-263d：撰写页表格列宽自适应/拖拽持久化
@@ -21333,21 +21334,21 @@ function _wkItemsOfRow(r){
     out.push({links:l,src:String(s||''),group:String(grp||'')});
   };
   if(rm.items&&rm.items.length){                       // 新结构：逐事项明细
-    rm.items.forEach(function(it){_one(it&&it.links,it&&it.src,it&&it.group);});
+    rm.items.forEach(function(it){_one(it&&it.links,it&&it.src,(it&&it.group)||(r&&r.group_name)||'');});
     return out;
   }
   if(rm.links&&rm.links.length){                        // T-267i411 旧结构：links/src 平行数组
-    rm.links.forEach(function(g,k){_one(g,(rm.src&&rm.src[k])||[]);});
+    rm.links.forEach(function(g,k){_one(g,(rm.src&&rm.src[k])||[],(r&&r.group_name)||'');});
     return out;
   }
   var ids=String((r&&r.src_card)||'').split(';').map(function(x){return x.trim();}).filter(Boolean);
   var tx=(_wkRowSrcNames(r)||[]).filter(Boolean);
   /* 老合并行没有明细：链接数与来源数一致时按**下标配对**（尽量还原事项边界）；否则整行算 1 项 */
   if((r&&r._grp==='mg')&&ids.length>1&&tx.length===ids.length){
-    ids.forEach(function(id,k){_one([id],tx[k]);});
+    ids.forEach(function(id,k){_one([id],tx[k],(r&&r.group_name)||'');});
     return out;
   }
-  _one(ids,tx.join('\u3001'));
+  _one(ids,tx.join('\u3001'),(r&&r.group_name)||'');
   return out;
 }
 /* T-267i426/427：一行的【板块】身份 —— **按 id 判定**（board_id + column_id），名字只用于提示。
@@ -21432,7 +21433,7 @@ function _wkGroupOfItem(r,it){
     /* T-267i427：**只走 id 链** —— card_id → (board_id, column_id) → node_id → 组名；
        组名由后端按 node_id 解析下发，缓存也按 node_id 存，绝不用名字去反查。 */
     if(c.node_id&&WK._nodeNames&&WK._nodeNames[c.node_id])return WK._nodeNames[c.node_id];
-    if(c.node_name||c.role_name)return (c.node_name||c.role_name);
+    if(c.node_name||c.group_name||c.role_name)return (c.node_name||c.group_name||c.role_name);
   }
   return '';                                            /* 取不到就显示「—」，不再从文本里抠「（组名）」 */
 }
@@ -21717,6 +21718,41 @@ function _wkMergeCardNames(rows){
     if(id&&x.item&&!WK._cardIdx[id])WK._cardIdx[id]={card_name:x.item};
   });
 }
+/* T-267i436：批量补齐行内链接卡的【小组/负责人/板块 id】—— 编辑表【小组】列按 id 链取 node_name，
+   集成/回填/手工行的卡片索引常缺 node_name → 一直显示「—」。按 card_id 精确查一次并缓存。 */
+var _wkPrimedIds={};
+function _wkPrimeCardGroups(){
+  var ids=[],seen={};
+  (WK.rows||[]).forEach(function(r){
+    String((r&&r.src_card)||'').split(';').forEach(function(id){
+      id=id.trim();if(!id||seen[id]||_wkPrimedIds[id])return;
+      var c=(WK._cardIdx||{})[id];
+      if(c&&(c.node_name||c.node_id)){_wkPrimedIds[id]=1;return;}
+      seen[id]=1;ids.push(id);
+    });
+  });
+  if(!ids.length)return;
+  ids.forEach(function(id){_wkPrimedIds[id]=1;});
+  api('/api/weekly/card_owners?ids='+encodeURIComponent(ids.join(';'))+'&role='+encodeURIComponent(WK.role||'')).then(function(res){
+    var gm=res.groups||{},ni=res.node_ids||{},om=res.owners||{},ds=res.dest||{},cols=res.cols||{},ch=false;
+    WK._cardIdx=WK._cardIdx||{};WK._nodeNames=WK._nodeNames||{};
+    ids.forEach(function(id){
+      var c=WK._cardIdx[id]=WK._cardIdx[id]||{};var chg=false;
+      if(gm[id]&&!c.node_name){c.node_name=gm[id];chg=true;}
+      if(ni[id]){
+        if(!c.node_id){c.node_id=ni[id];chg=true;}
+        if(gm[id]&&!WK._nodeNames[ni[id]])WK._nodeNames[ni[id]]=gm[id];
+      }
+      if(om[id]&&!c.owner){c.owner=om[id];chg=true;}
+      if(ds[id]&&!c.dest){c.dest=ds[id];chg=true;}
+      var cl=cols[id]||{};
+      if(cl.board_id&&!c.board_id){c.board_id=cl.board_id;chg=true;}
+      if(cl.column_id&&!c.column_id){c.column_id=cl.column_id;chg=true;}
+      if(chg)ch=true;
+    });
+    if(ch&&typeof wkRefreshRows==='function')wkRefreshRows();
+  }).catch(function(){});
+}
 /* T-267i6：来源改自动回填后，来源人手动候选池（_wkPeopleCandidates）与 wkPickSrc/wkDelSrcAt 一并废除 */
 /* 通用勾选弹窗：items=[{key,label}]，selected 预勾，onOk(选中的 key 数组) */
 function wkPickOpen(title,items,selected,onOk){
@@ -21788,10 +21824,12 @@ function _wkSyncSrcFromLinks(i,done,dropNames){
   r.src_name=out.join(';');
   /* T-267i378：组名**只认事项所属小组**（取不到留空，由后端按来源人补），不回退当前视角小组 */
   r.src_label=(out.length===1&&grpOf[out[0]])?(grpOf[out[0]]+'-'+out[0]):'';
-  /* T-267i369：手工行的【去向】按首个链接卡实时取一次（同一接口顺带返回 dest / 组名） */
+  /* T-267i369：手工行的【去向】按首个链接卡实时取一次（同一接口顺带返回 dest / 组名）；
+     T-267i436：手工行单选链接还要取「继承来源链」（chains：历史链 + 负责人），否则来源只剩负责人一人 */
   var needQ=(miss.length?miss:(r.dest?[]:[ids[0]])).filter(Boolean);
+  if(r._grp==='m'&&ids.length===1&&needQ.indexOf(ids[0])<0)needQ.push(ids[0]);
   if(!needQ.length){if(done)done();return}
-  api('/api/weekly/card_owners?ids='+encodeURIComponent(needQ.join(';'))).then(function(res){
+  api('/api/weekly/card_owners?ids='+encodeURIComponent(needQ.join(';'))+'&role='+encodeURIComponent(WK.role||'')).then(function(res){
     var om=res.owners||{},gm=res.groups||{},rm=res.roles||{},ch=false;
     WK._cardIdx=WK._cardIdx||{};
     Object.keys(om).forEach(function(id){
@@ -21813,6 +21851,32 @@ function _wkSyncSrcFromLinks(i,done,dropNames){
     });
     var ds=res.dest||{};
     if(ids[0]&&ds[ids[0]]&&!r.dest){r.dest=ds[ids[0]];ch=true;}
+    /* T-267i436：手工行单选链接 → 继承该事项已有来源链（例：施志娴 › 贺凡成），不再只剩负责人一人 */
+    var _chs=res.chains||{};
+    if(r._grp==='m'&&ids.length===1&&_chs[ids[0]]&&_chs[ids[0]].length){
+      var curR=WK.rows[i]||r;
+      var merged=[],seenN={};
+      _chs[ids[0]].forEach(function(n){
+        var nm=String((n&&n.name)||'').trim();if(!nm||seenN[nm])return;
+        if(drop[nm]&&out.indexOf(nm)<0&&!(n&&n.at))return;
+        seenN[nm]=1;
+        merged.push({name:nm,account:(n&&n.account)||'',role:(n&&n.role)||'',at:(n&&n.at)||'',group:(n&&n.group)||'',prev:merged.length-1});
+      });
+      (curR.src_chain||[]).forEach(function(n){
+        var nm=String((n&&n.name)||'').trim();if(!nm||seenN[nm])return;
+        seenN[nm]=1;
+        merged.push({name:nm,account:(n&&n.account)||'',role:(n&&n.role)||'',at:(n&&n.at)||'',group:(n&&n.group)||'',prev:merged.length-1});
+      });
+      merged.forEach(function(n,k){n.prev=k-1;});
+      var _oldSig=(curR.src_chain||[]).map(function(n){return n.name;}).join('>');
+      var _newSig=merged.map(function(n){return n.name;}).join('>');
+      if(merged.length&&_newSig!==_oldSig){
+        curR.src_chain=merged;
+        curR.src_name=merged.map(function(n){return n.name;}).join(';');
+        curR.src_label=(merged.length===1&&merged[0].group)?(merged[0].group+'-'+merged[0].name):'';
+        ch=true;
+      }
+    }
     if(ch){
       /* 回包后给仍缺组名的节点补齐（按「该链接负责人含此节点姓名」定位） */
       var cur=WK.rows[i]||r;
@@ -21876,16 +21940,22 @@ function wkPickLink(i){
       var cards=(r.cards||[]).slice();
       /* 候选卡片并入名称索引（链接文本=事项名称）；已有条目缺 owner 时补齐（T-267i7） */
       WK._cardIdx=WK._cardIdx||{};
+      WK._nodeNames=WK._nodeNames||{};
       cards.forEach(function(c){
         if(!WK._cardIdx[c.card_id])WK._cardIdx[c.card_id]={card_name:c.card_name,board_name:c.board_name,owner:c.owner||'',dest:c.dest||'',
-                                                           board_id:c.board_id||'',column_id:c.column_id||''};
+                                                           board_id:c.board_id||'',column_id:c.column_id||'',
+                                                           node_name:c.node_name||c.group_name||'',node_id:c.node_id||0};
         else{
-          if(c.owner&&!WK._cardIdx[c.card_id].owner)WK._cardIdx[c.card_id].owner=c.owner;
-          if(c.dest)WK._cardIdx[c.card_id].dest=c.dest;   // T-267i228：【去向】列随链接候选回填
           var _cc=WK._cardIdx[c.card_id];
+          if(c.owner&&!_cc.owner)_cc.owner=c.owner;
+          if(c.dest)_cc.dest=c.dest;   // T-267i228：【去向】列随链接候选回填
           if(c.board_id&&!_cc.board_id)_cc.board_id=c.board_id;      // T-267i427
           if(c.column_id&&!_cc.column_id)_cc.column_id=c.column_id;
+          /* T-267i436：小组字段随候选回填（编辑表【小组】列按 id 链取 node_name） */
+          if(!_cc.node_name&&(c.node_name||c.group_name))_cc.node_name=c.node_name||c.group_name;
+          if(!_cc.node_id&&c.node_id)_cc.node_id=c.node_id;
         }
+        if(c.node_id&&(c.node_name||c.group_name)&&!WK._nodeNames[c.node_id])WK._nodeNames[c.node_id]=c.node_name||c.group_name;
       });
       var known={};cards.forEach(function(c){known[c.card_id]=1;});
       // T-267i247：类别限制后，**存量跨类别链接**不在候选内 —— 仍要显示（保持勾选，避免一保存就丢），
@@ -21943,7 +22013,7 @@ function wkPickLink(i){
                     return '<label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;padding:2px 4px">'
                       +'<input type="checkbox" '+(sel[c.card_id]?'checked':'')+' data-key="'+wkEsc(c.card_id)+'">'
                       +'<span>'+wkEsc(c.card_name||c.card_id)+'</span>'
-                      +(c.owner?'<span style="font-size:10.5px;color:var(--text3)">负责人：'+wkEsc(c.owner)+'</span>':'')
+                      +((c.owner_label||c.owner)?'<span style="font-size:10.5px;color:var(--text3)">负责人：'+wkEsc(c.owner_label||c.owner)+'</span>':'')   /* T-267i436：人名（账号） */
                       +'</label>';
                   }).join('')+'</div>')
                 +'</div>';
@@ -22032,7 +22102,17 @@ function wkToggleCat(cat){
   wkRefreshRows();
 }
 /* T-250o2：集成完全手动——先勾选下级（仅✅已审核可勾），单击按钮才执行 */
-function _wkItemRow(x){return {category:x.category,board:x.board,item:x.item,progress:x.progress,src_card:x.src_card||'',src_name:x.src_name||'',src_label:x.src_label||'',board_name:x.board_name||'',dest:x.dest||'',_grp:x.src_grp||''}}   /* T-267i366：带上来源展示标签 */
+function _wkItemRow(x){
+  /* T-267i436：回填行必须带上来源链/逐事项明细/小组（之前丢掉 src_chain → 打回件重开时
+     来源退化成「组名-姓名」或单人名，链条不完整；小组也查不到而显示「—」） */
+  var ch=x.src_chain;
+  if(typeof ch==='string'){try{ch=JSON.parse(ch||'[]');}catch(e){ch=[];}}
+  if(!Array.isArray(ch))ch=[];
+  var rm=x.row_meta;
+  if(typeof rm==='string'){try{rm=JSON.parse(rm||'{}');}catch(e){rm={};}}
+  if(!rm||typeof rm!=='object')rm={};
+  return {category:x.category,board:x.board,item:x.item,progress:x.progress,src_card:x.src_card||'',src_name:x.src_name||'',src_label:x.src_label||'',board_name:x.board_name||'',dest:x.dest||'',_grp:x.src_grp||'',src_chain:ch,row_meta:rm,group_name:x.group_name||'',node_id:x.node_id||0};
+}   /* T-267i366：带上来源展示标签 */
 function wkAsmSel(acc,on){WK.asmSel[acc]=on}
 /* T-267i45：wkAsmBtns 已移除——拉取/集成按钮迁入【周报集成】卡常显，按勾选调度（wkIntegrate/wkIntegrateAppend/wkIntegrateClear） */
 /* T-250t/u：拉取行=有事项链接且来源含本人（或旧数据无来源）；集成行=来源为下级他人 */
@@ -22519,7 +22599,7 @@ function _wkTaFit(t){
 function _wkAutoGrow(){
   [].slice.call(document.querySelectorAll('#wkRows textarea')).forEach(function(t){_wkTaFit(t);});
 }
-function wkRefreshRows(){var el=document.getElementById('wkRows');if(el)el.innerHTML=wkRowsHtml();wkApplyColW();_wkAutoGrow();_wkSrcFilterLabel();if(typeof wkEditBadgeRefresh==='function')wkEditBadgeRefresh();if(typeof wkPickBarRefresh==='function')wkPickBarRefresh();var exw=document.getElementById('wkExtrasWrap');if(exw)exw.style.display=WK.rows.length?'':'none'}   // T-267i25/i48：行变更同步编辑标识与备注块显隐
+function wkRefreshRows(){var el=document.getElementById('wkRows');if(el)el.innerHTML=wkRowsHtml();wkApplyColW();_wkAutoGrow();_wkSrcFilterLabel();if(typeof wkEditBadgeRefresh==='function')wkEditBadgeRefresh();if(typeof wkPickBarRefresh==='function')wkPickBarRefresh();var exw=document.getElementById('wkExtrasWrap');if(exw)exw.style.display=WK.rows.length?'':'none';if(typeof _wkPrimeCardGroups==='function')_wkPrimeCardGroups();}   // T-267i25/i48：行变更同步编辑标识与备注块显隐；T-267i436：补小组/负责人索引
 /* ---------- 行级撤回/前进（T-250i）----------
    全量快照栈：每次行级变更（改单元格/加行/删行/拉取覆盖）前压入当前行集快照（上限 50 步），
    撤回/前进 = 弹栈整集恢复 —— 行序、跨类别行与索引天然一致；
