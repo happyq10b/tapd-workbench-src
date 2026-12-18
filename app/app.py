@@ -16038,6 +16038,10 @@ def weekly_link_cards(names: str = '', role: str = '', week: str = '', mine: int
         _dest_fb = ('%s-%s' % (_fgrp0, _fnm0)) if (_fgrp0 and _fnm0) else _fnm0
     _grp_name_cache = {}
     _grp_node_cache = {}
+    # T-267i438（用户 2026-12-18 15:08）：板块负责人（列表里「板块名 后面追加 负责人 姓名（账号）」）
+    _col_owner_map = {}
+    for _bc in dbq('SELECT board_id, column_id, owner FROM board_columns'):
+        _col_owner_map[(_bc['board_id'] or '', _bc['column_id'] or '')] = _bc['owner'] or ''
     # T-267i374：组长 → 本组看板集合（None 表示不适用该规则）
     _grp_boards = None
     if ctx and ctx['role_key'] == 'group_leader':
@@ -16104,6 +16108,8 @@ def weekly_link_cards(names: str = '', role: str = '', week: str = '', mine: int
                     'dest': _wk_dest_of_card(r['card_id'], username) or _dest_fb,   # T-267i381：事项级去向
                     'owner': _p_names(r.get('owner') or ''),        # T-267i436：展示姓名（不再直接给账号）
                     'owner_label': _p_labels(r.get('owner') or ''), # T-267i436：人名（账号）
+                    'column_owner': _p_names(_col_owner_map.get((r.get('board_id') or '', r.get('column_id') or ''), '')),
+                    'column_owner_label': _p_labels(_col_owner_map.get((r.get('board_id') or '', r.get('column_id') or ''), '')),
                     'board_id': r.get('board_id') or '', 'column_id': r.get('column_id') or ''})
     _mine_cnt = len(own_cols)
     if _gids:      # T-267i435：锁定小组时，「我负责的板块」数量也只算该组（为 0 → 前端自动取消勾选）

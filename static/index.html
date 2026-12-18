@@ -21907,18 +21907,19 @@ function wkPickLink(i){
   /* T-267i376（用户 2026-12-11）：**仅组员**默认勾选【我负责的板块】；
      组长及以上（本身是审批/加工角色，要看全量范围）默认**不勾选**。 */
   var mine=((WK.info&&WK.info.ctx&&WK.info.ctx.role_key)==='member');
-  var groups={},order=[],folded={},foldC={};
+  var groups={},order=[],folded={},foldC={},colOwner={};   /* T-267i438：colOwner=板块负责人「姓名（账号）」 */
   var wrap=null,tree=null,mineCb=null;
   /* T-267i435：打回的周报已锁定小组 → 事项链接候选只列该组事项 */
   var _lkg=(typeof _wkLockedGroup==='function')?_wkLockedGroup():null;
 
   var boardGrp={};   /* T-267i375：看板 → 小组名（顶级标题后展示） */
   function buildTree(cards){
-    groups={};order=[];boardGrp={};
+    groups={};order=[];boardGrp={};colOwner={};
     cards.forEach(function(c){
       var b=c.board_name||'未分组', col=c.column_name||'未分组';
       if(!groups[b]){groups[b]={};order.push(b);boardGrp[b]=c.group_name||'';}
       if(!groups[b][col])groups[b][col]=[];
+      if(c.column_owner_label&&!colOwner[b+'\u0001'+col])colOwner[b+'\u0001'+col]=c.column_owner_label;
       groups[b][col].push(c);
     });
     order.sort();
@@ -22006,6 +22007,7 @@ function wkPickLink(i){
               return '<div style="padding:3px 0 0 14px">'
                 +'<div class="wk-tree-hd" data-b="'+wkEsc(b)+'" data-c="'+wkEsc(col)+'" style="display:flex;align-items:center;gap:6px;padding:3px 8px;background:var(--bg2,#f5f7fa);border:1px solid var(--border);border-radius:6px;cursor:pointer;font-size:12px;font-weight:500">'
                 +'<span class="wk-foldico">'+(cf?'▸':'▾')+'</span>'+wkEsc(col)
+                +(colOwner[ck]?('<span style="font-weight:400;color:var(--text3);font-size:11.5px;margin-left:4px">负责人：'+wkEsc(colOwner[ck])+'</span>'):'')
                 +'<span style="flex:1"></span>'
                 +'<span class="wk-tree-all" style="font-size:11px;color:#2563eb;font-weight:400">全选</span></div>'
                 +(cf?'':'<div style="padding:2px 0 0 14px;display:flex;flex-direction:column;gap:4px">'
