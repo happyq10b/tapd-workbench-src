@@ -17462,8 +17462,15 @@ def weekly_items(report_id: int = 0, scope: int = 0, username: str = Depends(req
     #   历史遗留的跨组行（早前编辑把别组行一起存进同一份）不再跟着回到编辑区。
     if scope and int(row.get('node_id') or 0):
         _nid0 = int(row['node_id'])
-        items = [it for it in items
-                 if _wk_row_target_node(it, row['username'], _nid0) == _nid0]
+        # T-267i453（用户 2026-12-18 17:15「打回的部分点击进去是空的」）：
+        #   打回件节点可能是**部门/中心**（如 管理部打回），而周报行归属落在下级小组节点上 →
+        #   精确相等会把全部行滤掉（编辑区空白）。改用 _wk_scope_node_ids 展开（小组=自身，部门/中心=自身+后代）；
+        #   同时防御：若过滤后为空但原记录本身有行，保留原行（不能把打回内容清空）。
+        _scope_ids = _wk_scope_node_ids([_nid0])
+        _kept = [it for it in items
+                 if _wk_row_target_node(it, row['username'], _nid0) in _scope_ids]
+        if _kept or not items:
+            items = _kept
     if (row['level'] or 0) == 1:
         _wk_items_with_dest(items, username, row['node_id'])   # T-267i228：组员【去向】列
     flows = [dict(r) for r in dbq('''SELECT reviewer, action, comment, created_at FROM weekly_report_flows
