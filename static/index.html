@@ -22706,20 +22706,17 @@ function _wkGroupNameOf(nid){
   return '';
 }
 function _wkLockedGroup(){
+  /* T-267i443（用户 2026-12-18 15:40）：锁定**只**用于「从周报历史的打回编辑进入」的那份记录
+     （pendingBackfill.status=rejected 且带 rid/node_id；保存/暂存继续沿用同一会话）。
+     普通进入周报页（哪怕本周有多份打回件）**不锁定**，拉取/集成仍按全范围；
+     多个小组被打回时不能凭 info.my 随便锁一个组。 */
   var pb=WK.pendingBackfill||{};
-  var my=(WK.info&&WK.info.my)||null;
-  var rid=parseInt(pb.rid||WK.editRid||0,10);
-  var st=String(pb.status||WK.editStatus||'');
+  if(!pb||!pb.rid)return null;
+  var st=String(pb.status||'');
   var nid=parseInt(pb.node_id||0,10);
+  if(st!=='rejected'||!nid)return null;
   var nm=String(pb.node_name||'').trim();
-  if(st==='rejected'&&nid)return {id:nid,name:nm||_wkGroupNameOf(nid)||'当前小组'};
-  /* 页面刷新 / 非历史回填：编辑的正是本周这份被打回件 → 用 info.my 的节点 */
-  if(st!=='submitted'&&st!=='reviewed'&&st!=='archived'&&my&&my.status==='rejected'
-     && rid&&parseInt(my.id,10)===rid&&parseInt(my.node_id||0,10)){
-    nid=parseInt(my.node_id,10);
-    return {id:nid,name:nm||_wkGroupNameOf(nid)||'当前小组'};
-  }
-  return null;
+  return {id:nid,name:nm||_wkGroupNameOf(nid)||'当前小组'};
 }
 /* T-267i433：打回锁定小组时，集成清单只保留该小组的下级（组长场景：下级 node_id 即其小组节点）；
    部门长/文书等锁定节点是上级节点，下级小组都归属它 → 列表不按小组收窄（行级由后端 groups 过滤）。 */
