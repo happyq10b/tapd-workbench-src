@@ -14447,7 +14447,8 @@ def _wk_chain_of_card(card_id, owner_names, group='', level=0, node_id=0):
     「同节点」优先，「层级最接近」优先。
     """
     if card_id:
-        sql = ("SELECT i.src_chain FROM weekly_report_items i "
+        sql = ("SELECT i.src_chain, r.username AS username, r.role_key AS role_key, r.node_id AS node_id "
+               "FROM weekly_report_items i "
                "JOIN weekly_reports r ON r.id = i.report_id "
                "WHERE instr(i.src_card, ?)>0 AND IFNULL(i.src_chain,'')<>''")
         args = [card_id]
@@ -14463,6 +14464,14 @@ def _wk_chain_of_card(card_id, owner_names, group='', level=0, node_id=0):
             # 迁移生成的**单节点 legacy 链**不可靠（旧数据来源可能就是提交人自己）→ 不用；
             # 多节点或含真实提交节点的链才继承，保证链条真实完整。
             if ch and (len(ch) > 1 or any(not n.get('legacy') for n in ch)):
+                # T-267i439（用户 2026-12-18 15:11「来源链条依旧不完整」）：
+                #   历史报告链常缺「该报告提交人」本身（旧数据只存事项负责人，如 [计涛涛]）→ 补到链尾
+                _sub = (row[0]['username'] or '').strip()
+                _sub_nm = _wk_member_name(_sub) if _sub else ''
+                if _sub and _sub_nm and not any(str(n.get('name') or '') == _sub_nm for n in ch):
+                    _sgrp = _wk_node_name(int(row[0]['node_id'] or 0)) or group or ''
+                    ch = ch + [{'name': _sub_nm, 'account': _sub, 'role': row[0]['role_key'] or '',
+                                'at': '', 'group': _sgrp, 'prev': len(ch) - 1}]
                 # 老节点缺组名 → 用**事项归属小组**补（不写库，仅本次下发）
                 for n in ch:
                     if not n.get('group'):

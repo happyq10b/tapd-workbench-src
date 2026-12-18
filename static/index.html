@@ -21820,6 +21820,32 @@ function _wkSyncSrcFromLinks(i,done,dropNames){
     chain.push({name:nm,account:'',role:'',at:'',group:grpOf[nm]||'',prev:chain.length-1});
   });
   chain.forEach(function(n,k){n.prev=k-1;});
+  /* T-267i439（用户 2026-12-18 15:11「来源链条依旧不完整」）：同一事项在表内其他行已有更完整链 →
+     手工行直接沿用（同卡同链，避免第一行 计涛涛›施志娴、第四行只有 计涛涛）；删链接时尊重 drop 规则 */
+  if(r._grp==='m'&&ids.length===1){
+    var _bestCh=null;
+    (WK.rows||[]).forEach(function(x){
+      if(x===r)return;
+      var xs=String(x.src_card||'').replace(/；/g,';').split(';').map(function(z){return z.trim();});
+      if(xs.indexOf(ids[0])<0)return;
+      var xc=x.src_chain||[];
+      if(xc.length&&(!_bestCh||xc.length>_bestCh.length))_bestCh=xc;
+    });
+    if(_bestCh&&_bestCh.length>chain.length){
+      var _sn={},_mg=[];
+      _bestCh.forEach(function(n){
+        var nm=String((n&&n.name)||'').trim();if(!nm||_sn[nm])return;
+        if(drop[nm]&&out.indexOf(nm)<0&&!(n&&n.at))return;
+        _sn[nm]=1;
+        _mg.push({name:nm,account:(n&&n.account)||'',role:(n&&n.role)||'',at:(n&&n.at)||'',group:(n&&n.group)||grpOf[nm]||'',prev:_mg.length-1});
+      });
+      chain.forEach(function(n){
+        if(!n||!_sn[n.name]){_sn[n.name]=1;_mg.push(n);}
+      });
+      _mg.forEach(function(n,k){n.prev=k-1;});
+      if(_mg.length>chain.length)chain=_mg;
+    }
+  }
   r.src_chain=chain;
   r.src_name=out.join(';');
   /* T-267i378：组名**只认事项所属小组**（取不到留空，由后端按来源人补），不回退当前视角小组 */
