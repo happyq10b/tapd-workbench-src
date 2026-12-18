@@ -17928,6 +17928,94 @@ def dim_delete(dim_id: int, username: str = Depends(require_writer), request: Re
     return {'ok': True, 'used': used, **_dims_payload()}
 
 
+class DimOrderReq(BaseModel):
+    scope: str
+    dim_key: str
+    ids: list = []
+
+
+@app.post('/api/dims/sort')
+def dim_sort(req: DimOrderReq, username: str = Depends(require_writer), request: Request = None):
+    """T-267i454（用户 2026-12-18 17:29）：按勾选顺序重排维度选项（sort = 序号*10）。
+    排序顺序作用于筛选框（CAT_OPTS/ATTR_OPTS）与周报撰写类别分组（_dimVisible 顺序）。"""
+    if not _can_config_dims(username):
+        raise HTTPException(403, '仅管理员可配置维度')
+    dim_name = _dim_target(req.scope, req.dim_key)
+    opts = _dim_all(req.scope, req.dim_key)
+    exist = [o['id'] for o in opts]
+    want = []
+    for x in req.ids or []:
+        try:
+            i = int(x)
+        except Exception:
+            continue
+        if i in exist and i not in want:
+            want.append(i)
+    if len(want) < 2:
+        raise HTTPException(400, '请至少勾选两个选项再排序')
+    order = want + [i for i in exist if i not in want]
+    for k, i in enumerate(order):
+        dbe('UPDATE dim_options SET sort=? WHERE id=? AND scope=? AND dim_key=?',
+            (k * 10, i, req.scope, req.dim_key))
+    audit_log(username, client_ip(request), 'update',
+              '维度 %s/%s' % (req.scope, req.dim_key),
+              '排序：%s' % ' → '.join(next((o['value'] for o in opts if o['id'] == i), str(i)) for i in order),
+              'success')
+    return {'ok': True, **_dims_payload()}
+
+
+class DimMergeReq(BaseModel):
+    scope: str
+    dim_key: str
+    ids: list = []
+
+
+@app.post('/api/dims/merge')
+def dim_merge(req: DimMergeReq, username: str = Depends(require_writer), request: Request = None):
+    """T-267i454：维度合并（危险操作，前端必须二次确认）——
+    把 ids[1:] 全部合并到 ids[0]（勾选的第一个选项）：
+      · 业务数据改写：board_columns.category/nature、weekly_report_items.category → 目标值；
+      · 被合并选项从维度字典删除；目标选项保留原 sort。"""
+    if not _can_config_dims(username):
+        raise HTTPException(403, '仅管理员可配置维度')
+    dim_name = _dim_target(req.scope, req.dim_key)
+    opts = _dim_all(req.scope, req.dim_key)
+    by_id = {o['id']: o for o in opts}
+    ids = []
+    for x in req.ids or []:
+        try:
+            i = int(x)
+        except Exception:
+            continue
+        if i in by_id and i not in ids:
+            ids.append(i)
+    if len(ids) < 2:
+        raise HTTPException(400, '请至少勾选两个选项再合并')
+    tgt = by_id[ids[0]]
+    srcs = [by_id[i] for i in ids[1:]]
+    src_vals = [o['value'] for o in srcs]
+    tgt_val = tgt['value']
+    ph = ','.join('?' * len(src_vals))
+    affected = 0
+    if req.scope == 'column' and req.dim_key in ('category', 'nature'):
+        col = req.dim_key
+        affected += dbq('SELECT COUNT(*) c FROM board_columns WHERE %s IN (%s)' % (col, ph),
+                        tuple(src_vals))[0]['c']
+        dbe('UPDATE board_columns SET %s=? WHERE %s IN (%s)' % (col, col, ph),
+            (tgt_val,) + tuple(src_vals))
+        if col == 'category':
+            affected += dbq('SELECT COUNT(*) c FROM weekly_report_items WHERE category IN (%s)' % ph,
+                            tuple(src_vals))[0]['c']
+            dbe('UPDATE weekly_report_items SET category=? WHERE category IN (%s)' % ph,
+                (tgt_val,) + tuple(src_vals))
+    for o in srcs:
+        dbe('DELETE FROM dim_options WHERE id=?', (o['id'],))
+    audit_log(username, client_ip(request), 'update',
+              '维度 %s/%s' % (req.scope, req.dim_key),
+              '合并选项：%s → %s（影响 %d 条数据）' % ('、'.join(src_vals), tgt_val, affected), 'success')
+    return {'ok': True, 'affected': affected, **_dims_payload()}
+
+
 # ---------------- 启动初始化：确保数据表存在（含 workgroups 表） ----------------
 try:
     from app.init_db import init_db

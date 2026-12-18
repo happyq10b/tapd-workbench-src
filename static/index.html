@@ -11868,6 +11868,8 @@ function bcDeptShapeTree(dept){
    增加/隐藏/删除只影响筛选与下拉，不改写已写入数据；
    改名「后续迭代」只改字典（旧值留作隐藏项），「全盘迭代」同步刷历史数据（仅管理员）。 */
 var DIM_DATA=null, DIM_SCOPE='column', DIM_EDIT={id:0};
+/* T-267i454：维度勾选态（勾选顺序=排序顺序；各维度独立选择与操作） */
+var DIM_CHECK=false, DIM_SEL={};
 function _dimAdmin(){return !!(ME&&(ME.is_admin||ME.username==='admin'||ME.is_super));}
 /* T-267i399：全盘迭代风险高 → 仅超级管理员（内置 admin）可见可用 */
 function _dimSuper(){return !!(ME&&ME.is_super);}
@@ -11939,12 +11941,14 @@ function fillColDimSelects(nature, category){
 }
 function openDimModal(){
   if(!(ME&&ME.can_config_dims))return;   // T-267i395：仅管理员
-  DIM_SCOPE='column';DIM_EDIT={id:0};
+  DIM_SCOPE='column';DIM_EDIT={id:0};DIM_CHECK=false;DIM_SEL={};
   openModal('dimModal');
   loadDims(true).then(paintDimModal).catch(function(){});
   var tabs=document.getElementById('dimTabs'), body=document.getElementById('dimBody');
   if(tabs&&!tabs._bound){tabs._bound=true;
     tabs.addEventListener('click',function(ev){
+      var c=ev.target.closest('[data-dim-act="cancel-check"]');
+      if(c){dimCheckCancel();return;}
       var b=ev.target.closest('[data-dim-scope]');
       if(b)dimSwitchScope(b.getAttribute('data-dim-scope'));
     });}
@@ -11994,7 +11998,45 @@ function dimDelete(id){
     _dimDone(r,r.used?('已删除（存量 '+r.used+' 条保留原值）'):'已删除');
   }).catch(function(e){toast(e.message||'操作失败')});
 }
-function dimSwitchScope(k){DIM_SCOPE=k;DIM_EDIT={id:0};paintDimModal();}
+function dimCheckEnter(){DIM_CHECK=true;DIM_SEL={};paintDimModal();}
+function dimCheckCancel(){DIM_CHECK=false;DIM_SEL={};paintDimModal();}
+function dimSelToggle(dimKey,id,on){
+  var arr=DIM_SEL[dimKey]||(DIM_SEL[dimKey]=[]);
+  var i=arr.indexOf(id);
+  if(on){if(i<0)arr.push(id);}else if(i>=0){arr.splice(i,1);}
+  paintDimModal();
+}
+function _dimGroupOf(key){
+  var sc=((DIM_DATA||{}).scopes||[]).filter(function(x){return x.key===DIM_SCOPE;})[0]||{};
+  return ((sc.dims||[]).filter(function(d){return d.key===key;})[0])||null;
+}
+function dimDoSort(key){
+  var sel=(DIM_SEL[key]||[]).slice();
+  if(sel.length<2){toast('请先勾选至少两个选项（勾选顺序即排序顺序）');return;}
+  var dm=_dimGroupOf(key);if(!dm)return;
+  var all=(dm.options||[]).map(function(o){return o.id;});
+  var order=sel.concat(all.filter(function(id){return sel.indexOf(id)<0;}));
+  api('/api/dims/sort',{method:'POST',body:JSON.stringify({scope:DIM_SCOPE,dim_key:key,ids:order})})
+    .then(function(r){DIM_SEL[key]=[];_dimDone(r,'已按勾选顺序排序');})
+    .catch(function(e){toast(e.message||'排序失败')});
+}
+function dimDoMerge(key){
+  var sel=(DIM_SEL[key]||[]).slice();
+  if(sel.length<2){toast('请先勾选至少两个选项（第一个勾选的为合并目标）');return;}
+  var dm=_dimGroupOf(key);if(!dm)return;
+  var nm={};(dm.options||[]).forEach(function(o){nm[o.id]=o.value;});
+  var tgt=nm[sel[0]],others=sel.slice(1).map(function(id){return nm[id];});
+  var msg='危险操作：将把「'+others.join('」「')+'」合并到「'+tgt+'」。所有已使用这些选项的板块与周报历史数据都会改写为「'
+    +tgt+'」，被合并的选项将从维度字典中删除，且不可撤销。确定继续合并吗？';
+  var doIt=function(){
+    api('/api/dims/merge',{method:'POST',body:JSON.stringify({scope:DIM_SCOPE,dim_key:key,ids:sel})})
+      .then(function(r){DIM_SEL[key]=[];_dimDone(r,'已合并到「'+tgt+'」'+(r&&r.affected?('（影响 '+r.affected+' 条数据）'):''));})
+      .catch(function(e){toast(e.message||'合并失败')});
+  };
+  if(typeof wxConfirm==='function')wxConfirm('合并确认（危险操作）',msg,doIt,{danger:true,okText:'确定合并'});
+  else if(confirm(msg))doIt();
+}
+function dimSwitchScope(k){DIM_SCOPE=k;DIM_EDIT={id:0};DIM_CHECK=false;DIM_SEL={};paintDimModal();}
 function paintDimModal(){
   var wrap=document.getElementById('dimTabs'), body=document.getElementById('dimBody');
   if(!wrap||!body||!DIM_DATA)return;
@@ -12002,7 +12044,7 @@ function paintDimModal(){
     var on=s.key===DIM_SCOPE;
     return '<button class="btn-default" data-dim-scope="'+s.key+'" style="padding:4px 12px;font-size:12.5px'
       +(on?';border-color:var(--primary);color:var(--primary);font-weight:600':'')+'">'+esc(s.name)+'</button>';
-  }).join('');
+  }).join('')+(DIM_CHECK?'<span style="margin-left:auto"><button class="btn-default" data-dim-act="cancel-check" style="padding:4px 12px;font-size:12.5px">取消勾选</button></span>':'');
   var sc=(DIM_DATA.scopes||[]).filter(function(x){return x.key===DIM_SCOPE;})[0];
   if(!sc){body.innerHTML='';return;}
   if(!sc.supported){
@@ -12023,7 +12065,15 @@ function _dimGroupHtml(dm){
         +'<button class="btn-default" data-dim-act="cancel" style="padding:2px 8px;font-size:12px">取消</button>'
         +'</div>';
     }
+    var _chk='';
+    if(DIM_CHECK){
+      var _sel=DIM_SEL[dm.key]||[];var _ix=_sel.indexOf(o.id);
+      _chk='<input type="checkbox" data-dim-chk="1" data-dim="'+dm.key+'" data-id="'+o.id+'"'+(_ix>=0?' checked':'')
+        +' style="cursor:pointer;margin:0 4px 0 0" title="按勾选顺序排序/合并">'
+        +(_ix>=0?'<span style="min-width:16px;font-size:11px;color:var(--primary);font-weight:600" title="勾选顺序">'+(_ix+1)+'</span>':'');
+    }
     return '<div style="display:flex;gap:8px;align-items:center;padding:5px 6px;border-bottom:1px dashed var(--border)">'
+      +_chk
       +'<span title="维度编号（改名不变）" style="min-width:66px;font:11px ui-monospace,Menlo,Consolas,monospace;color:var(--text3)">'+esc(o.code||'')+'</span>'
       +'<span style="flex:1">'+esc(o.value)+(o.hidden?'<span class="wk-hint" style="margin-left:6px">已隐藏</span>':'')+'</span>'
       +'<button class="btn-default" data-dim-act="edit" data-id="'+o.id+'" style="padding:2px 8px;font-size:12px">改名</button>'
@@ -12033,20 +12083,33 @@ function _dimGroupHtml(dm){
         +'" style="padding:2px 8px;font-size:12px;color:var(--danger);border-color:var(--danger)">删除</button>':'')
       +'</div>';
   }).join('');
+  /* T-267i454（用户 2026-12-18 17:29）：维度排序/合并 ——
+     默认只有【勾选】；进入勾选态后各选项出现勾选框（编号=勾选顺序），标题旁出现【排序】【合并】，
+     顶部出现【取消勾选】；不同维度（类别/性质）独立选择、独立排序与合并。 */
+  var _dimBtns=(!DIM_CHECK
+      ?'<button class="btn-default" data-dim-act="check" data-key="'+dm.key+'" style="padding:2px 10px;font-size:12px" title="进入勾选态：按勾选顺序排序 / 合并选项">勾选</button>'
+      :'<button class="btn-default" data-dim-act="sort" data-key="'+dm.key+'" style="padding:2px 10px;font-size:12px" title="按勾选顺序重排该维度（作用于筛选框与周报撰写）">排序</button>'
+       +'<button class="btn-default" data-dim-act="merge" data-key="'+dm.key+'" style="padding:2px 10px;font-size:12px;color:var(--danger);border-color:var(--danger)" title="把所有勾选项合并到勾选的第一个选项（危险操作）">合并</button>');
   return '<div style="margin-bottom:14px">'
     +'<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px">'
-    +'<b style="font-size:13px">'+esc(dm.name)+'</b>'
+    +'<b style="font-size:13px">'+esc(dm.name)+'</b>'+_dimBtns
     +'<span style="margin-left:auto;display:flex;gap:6px">'
     +'<input class="form-input" id="dim_add_'+dm.key+'" placeholder="新增'+esc(dm.name)+'" style="width:150px;padding:3px 8px;font-size:12px">'
     +'<button class="btn-default" data-dim-act="add" data-key="'+dm.key+'" style="padding:2px 10px;font-size:12px">增加</button>'
     +'</span></div>'+rows+'</div>';
 }
 function _dimBodyClick(ev){
+  /* T-267i454：勾选框点击（按勾选先后顺序记录，重绘显示序号） */
+  var chk=(ev.target&&ev.target.closest)?ev.target.closest('input[data-dim-chk]'):null;
+  if(chk){dimSelToggle(chk.getAttribute('data-dim'),parseInt(chk.getAttribute('data-id')||'0',10)||0,chk.checked);return;}
   var btn=(ev.target&&ev.target.closest)?ev.target.closest('[data-dim-act]'):null;
   if(!btn)return;
   var act=btn.getAttribute('data-dim-act');
   var id=parseInt(btn.getAttribute('data-id')||'0',10)||0;
-  if(act==='add')dimAdd(btn.getAttribute('data-key'));
+  if(act==='check')dimCheckEnter();
+  else if(act==='sort')dimDoSort(btn.getAttribute('data-key'));
+  else if(act==='merge')dimDoMerge(btn.getAttribute('data-key'));
+  else if(act==='add')dimAdd(btn.getAttribute('data-key'));
   else if(act==='edit'){DIM_EDIT={id:id};paintDimModal();}
   else if(act==='cancel'){DIM_EDIT={id:0};paintDimModal();}
   else if(act==='hidden')dimToggleHidden(id,parseInt(btn.getAttribute('data-to')||'0',10)||0);
