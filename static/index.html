@@ -23462,21 +23462,19 @@ function openWeeklyHist(){
       var _cy=String(new Date().getFullYear());
       WK_H.yearSel[_yrsAll.indexOf(_cy)>=0?_cy:(_yrsAll[0]||_cy)]=true;   // 默认本年；本年无数据则取最新年
     }
+    /* T-267i461：打回周所在年份必须可见（切换角色后年份筛选也要跟着覆盖） */
+    _wkRejWeeks().forEach(function(w){if(WK_H.yearSel)WK_H.yearSel[String(w).slice(0,4)]=true;});
     WK_H.cands=_wkYearFilteredWeeks();
     /* T-267i362：默认勾选「本周 + 前 3 周」共 4 周；被年份筛选挡掉的自动扣减 */
     if(!WK_H.selInit){
       WK_H.selInit=1;
       WK_H.sel={};
       _wkDefaultSel().forEach(function(w){WK_H.sel[w]=true;});
-      /* T-267i460（用户 2026-12-18 18:07「有打回的，周报历史中默认选中显示」）：
-         有打回记录的周默认勾选显示（即使不在默认的「本周+前3周」范围），年份筛选也同步包含该年 */
-      (WK_H.own||[]).concat(WK_H.children||[]).forEach(function(x){
-        if(x&&x.status==='rejected'&&x.week){
-          WK_H.sel[x.week]=true;
-          if(WK_H.yearSel)WK_H.yearSel[String(x.week).slice(0,4)]=true;
-        }
-      });
     }
+    /* T-267i460/461（用户 2026-12-18「有打回的默认选中显示」「切换角色时筛选未刷新」）：
+       每次加载（含切换角色）都把当前角色下有打回记录的周加入勾选（已手动取消勾选的也不至于丢失——
+       切角色后重新补齐），保证打回部分默认可见 */
+    _wkRejWeeks().forEach(function(w){WK_H.sel[w]=true;});
     Object.keys(WK_H.sel).forEach(function(w){if(WK_H.cands.indexOf(w)<0)delete WK_H.sel[w];});
     if(!Object.keys(WK_H.stSel).length)HK_STS.forEach(function(s){WK_H.stSel[s]=true;});   // 状态默认全选
     Object.keys(WK_H.srcSel||{}).forEach(function(n){if(!WK_H.srcCands||WK_H.srcCands.indexOf(n)<0)delete WK_H.srcSel[n];});
@@ -23542,6 +23540,14 @@ function _wkYearFilteredWeeks(){
   return all.filter(function(w){return ys.indexOf(String(w).slice(0,4))>=0;});
 }
 /* 默认窗口：本周 + 前 3 周，且必须落在当前候选周里（年份筛选会扣减） */
+/* T-267i461（用户 2026-12-18 18:11）：当前角色可见数据中「有打回记录」的周列表 */
+function _wkRejWeeks(){
+  var out=[];
+  (WK_H.own||[]).concat(WK_H.children||[]).forEach(function(x){
+    if(x&&x.status==='rejected'&&x.week&&out.indexOf(x.week)<0)out.push(x.week);
+  });
+  return out;
+}
 function _wkDefaultSel(){
   var cands=WK_H.cands||[];
   var cur=null;
@@ -23617,6 +23623,7 @@ function _hkYearChanged(){
      符合「默认勾选 4 周、受年份筛选扣减」的口径；用户之后仍可自行增删。 */
   WK_H.sel={};
   _wkDefaultSel().forEach(function(w){WK_H.sel[w]=true;});
+  _wkRejWeeks().forEach(function(w){if(!WK_H.yearSel||WK_H.yearSel[String(w).slice(0,4)])WK_H.sel[w]=true;});   // T-267i461
   wkHistRender();
   var _p=document.getElementById('hkYearPanel');
   if(_p){_p._keepScroll=_sc;_hkKeepPanelOpen('hkYearPanel');}   // T-267i363：年份面板不关闭
