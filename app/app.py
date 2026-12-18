@@ -15648,6 +15648,12 @@ def weekly_info(week: str = '', role: str = '', username: str = Depends(require_
         #      该下级补提交状态重置（显示正常「已提交」），直到本级再次提交。
         if my and (my['submitted_at'] or ''):
             _my_at = my['submitted_at']
+            # T-267i463（用户 2026-12-18 18:21）：本级（如部门文书）若被上级打回，打回之后开启新周期 ——
+            #   只有**本轮周期内**（晚于本级最后一次提交/被打回）的下级打回才重置补提交；
+            #   之前周期里的旧打回流水不再生效（避免仅打回内控组时把统筹的补提交也一起重置）。
+            _my_rej = dbq("""SELECT MAX(created_at) AS t FROM weekly_report_flows
+                              WHERE report_id=? AND action IN ('reject','unreview')""", (my['id'],))
+            _my_cut = max(_my_at, ((_my_rej[0]['t'] if _my_rej else '') or ''))
             _late_rej = {}
             for _c in children:
                 if not (_c['status'] in ('submitted', 'reviewed') and (_c.get('submitted_at') or '') > _my_at):
@@ -15660,8 +15666,8 @@ def weekly_info(week: str = '', role: str = '', username: str = Depends(require_
                     _rr = dbq("""SELECT MAX(created_at) AS t FROM weekly_report_flows
                                   WHERE report_id=? AND action IN ('reject','unreview')""", (_rid,))
                     _late_rej[_rid] = ((_rr[0]['t'] if _rr else '') or '')
-                if _rid and _late_rej.get(_rid) and _late_rej[_rid] > _my_at:
-                    continue          # 被真正打回后重新提交 → 重置补提交
+                if _rid and _late_rej.get(_rid) and _late_rej[_rid] > _my_cut:
+                    continue          # 本轮周期内被真正打回后重新提交 → 重置补提交
                 _c['late'] = 1
     reject = ''
     flows = []
