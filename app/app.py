@@ -14970,7 +14970,7 @@ def _weekly_context(username, role_pick=''):
 def _wk_report_of(week, username):
     """取本人该周周报——T-263 多草稿模型：正式件（已提交/已审核/归档）优先，否则取最新草稿/打回行"""
     rows = dbq('''SELECT * FROM weekly_reports WHERE week=? AND username=?
-                  ORDER BY CASE WHEN status IN ('submitted','reviewed','archived') THEN 0 ELSE 1 END,
+                  ORDER BY CASE WHEN status IN ('submitted','reviewed','archived') THEN 0 WHEN status='rejected' THEN 1 ELSE 2 END,
                            id DESC LIMIT 1''', (week, username))
     return dict(rows[0]) if rows else None
 
@@ -15132,7 +15132,7 @@ def _wk_report_of_level(week, username, level, node_id=0):
     多角色人员各层级的行互不可见——组长层提交状态不得泄漏到文书视角。
     T-267i210：node_id 给定时按节点细分（专项小组行独立；常规视角不会串到专项行）。"""
     rows = dbq('''SELECT * FROM weekly_reports WHERE week=? AND username=? AND level=?
-                  ORDER BY CASE WHEN status IN ('submitted','reviewed','archived') THEN 0 ELSE 1 END,
+                  ORDER BY CASE WHEN status IN ('submitted','reviewed','archived') THEN 0 WHEN status='rejected' THEN 1 ELSE 2 END,
                            id DESC''', (week, username, level))
     r = _wk_pick_level_row(rows, node_id)
     return dict(r) if r else None
@@ -15390,7 +15390,7 @@ def _wk_children(username, ctx, week):
         _sl_nodes, _sl_status = [], {}
         for _sr in dbq("""SELECT node_id, status FROM weekly_reports
                           WHERE week=? AND username=? AND level=?
-                          ORDER BY CASE WHEN status IN ('submitted','reviewed','archived') THEN 0 ELSE 1 END,
+                          ORDER BY CASE WHEN status IN ('submitted','reviewed','archived') THEN 0 WHEN status='rejected' THEN 1 ELSE 2 END,
                                    id DESC""", (week, acc, lv_c)):
             _sn = int(_sr['node_id'] or 0)
             if _sn and _sn not in _sl_status:
@@ -16011,7 +16011,7 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', groups: 
     def _wk_rep_at(acc, lv, g):
         """精确取「该成员在该节点」的分片（不用 _wk_pick_level_row 的常规组回退，避免串到主组）"""
         rr = dbq("""SELECT * FROM weekly_reports WHERE week=? AND username=? AND level=? AND node_id=?
-                    ORDER BY CASE WHEN status IN ('submitted','reviewed','archived') THEN 0 ELSE 1 END,
+                    ORDER BY CASE WHEN status IN ('submitted','reviewed','archived') THEN 0 WHEN status='rejected' THEN 1 ELSE 2 END,
                              id DESC LIMIT 1""", (week, acc, int(lv), int(g)))
         return dict(rr[0]) if rr else None
 
