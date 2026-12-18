@@ -20671,10 +20671,12 @@ function wkEditBanner(info){
        · 已打回（未从历史进入编辑）→ 「周报已被打回，请到【周报历史】界面选择对应打回部分进行编辑。」 */
   if(info.week_archived||(typeof wkReadOnly==='function'&&wkReadOnly())){
     var _st=String(WK.editStatus||'');
-    var _msg=(_st==='rejected'&&!info.week_archived)
+    /* T-267i457（用户 2026-12-18 17:51）：打回的提示框换红色系（error），已提交/已审核/已归档保持黄色 warn */
+    var _rej=(_st==='rejected'&&!info.week_archived);
+    var _msg=_rej
       ?'周报已被打回，请到【周报历史】界面选择对应打回部分进行编辑。'
       :'本周周报已提交，撰写界面已锁定，可到【周报历史】查看。';
-    h+='<div class="wx-alert warn">'+_msg+'</div>';
+    h+='<div class="wx-alert '+(_rej?'error':'warn')+'">'+_msg+'</div>';
   }
   return h;
 }

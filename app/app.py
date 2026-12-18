@@ -15403,6 +15403,7 @@ def _wk_children(username, ctx, week):
                     'node_name': node_name or '',          # 所属架构节点（看板分组）
                     'node_type': _wk_node_type(int(rep['node_id']) if (rep and rep.get('node_id')) else int(cand_nid or 0)),
                     'status': rep['status'] if rep else '',
+                    'report_id': int(rep['id']) if rep else 0,     # T-267i457：下级报告 id（补提交重置判定用）
                     'submitted_at': (rep['submitted_at'] or '') if rep else '',   # T-267i251：提交时间（组长页排序/展示）
                     'rejected_at': _rej_at,                    # T-267i253：打回时间（reject / 反审核）
                     'no_items': bool(no_items),
@@ -15639,14 +15640,28 @@ def weekly_info(week: str = '', role: str = '', username: str = Depends(require_
         chain = [c for c in children if c['is_chain']]
         chain_pend = [c['name'] for c in chain if c['status'] not in ('submitted', 'reviewed', 'archived')]
         unlocked = not chain_pend
-        # T-267i341（用户 2026-12-11）【补提交】判定：
-        #   本级**已提交/已审核**（未被退回）时，下级在其之后才提交 → 该下级标记 late=1（前端显示橘色「补提交」）；
-        #   本级处于 打回(draft/rejected) 或无报告 → 下级提交仍算正常「已提交」。
-        if my and my['status'] in ('submitted', 'reviewed') and (my['submitted_at'] or ''):
+        # T-267i341（用户 2026-12-11）【补提交】判定：本级提交过（submitted_at 非空）且下级在其之后提交 → 下级 late=1。
+        # T-267i457（用户 2026-12-18 17:51）：
+        #   ① 本级被上级打回（rejected）时，仍按本级**最后一次提交时间**判定下级补提交 ——
+        #      打回只回退「本级自己」（他的上一节点的补提交状态），不能把下级（组长）的补提交一起抹掉；
+        #   ② 下级被上级**真正打回**（reject/unreview，且审核人≠下级本人；自审自反审核不算）后重新提交 →
+        #      该下级补提交状态重置（显示正常「已提交」），直到本级再次提交。
+        if my and (my['submitted_at'] or ''):
             _my_at = my['submitted_at']
+            _late_rej = {}
             for _c in children:
-                if _c['status'] in ('submitted', 'reviewed') and (_c.get('submitted_at') or '') > _my_at:
-                    _c['late'] = 1
+                if not (_c['status'] in ('submitted', 'reviewed') and (_c.get('submitted_at') or '') > _my_at):
+                    continue
+                _rid = int(_c.get('report_id') or 0)
+                if _rid and _rid not in _late_rej:
+                    _rr = dbq("""SELECT MAX(f.created_at) AS t FROM weekly_report_flows f
+                                  JOIN weekly_reports r ON r.id=f.report_id
+                                  WHERE f.report_id=? AND f.action IN ('reject','unreview')
+                                    AND IFNULL(f.reviewer,'')<>IFNULL(r.username,'')""", (_rid,))
+                    _late_rej[_rid] = ((_rr[0]['t'] if _rr else '') or '')
+                if _rid and _late_rej.get(_rid) and _late_rej[_rid] > _my_at:
+                    continue          # 被真正打回后重新提交 → 重置补提交
+                _c['late'] = 1
     reject = ''
     flows = []
     items = []
