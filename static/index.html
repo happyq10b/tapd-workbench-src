@@ -23814,15 +23814,22 @@ function _hkItemsTable(items,rep,flows){
     key:'weekly-items',
     cols:[
       {label:'类别',w:7,render:function(x){return wkEsc(x.row.category);}},
-      {label:'主要事项（板块）',w:12,render:function(x){return wkEsc(x.row.board);}},
+      {label:'主要事项（板块）',w:11,render:function(x){return wkEsc(x.row.board);}},
       /* T-267i87：事项 + 每周进展 合并为【完成情况】 */
-      {label:'完成情况',w:44,render:function(x){return wkEsc(_wkDoneText(x.row));}},
+      {label:'完成情况',w:39,render:function(x){return wkEsc(_wkDoneText(x.row));}},
+      /* T-267i450（用户 2026-12-18 16:57）：查看内容补【看板】列（与编辑表列序一致：板块→完成情况→看板→小组→链接→来源链） */
+      {label:'看板',w:9,align:'center',render:function(x){
+        var id=(x.sub&&x.sub.links&&x.sub.links[0])||'';
+        var c=id?((WK._cardIdx||{})[id]||null):null;
+        var b=(c&&c.board_name)?c.board_name:String(x.row.board_name||'').trim();
+        return b?wkEsc(b):'<span style="color:var(--text3)">—</span>';
+      }},
       /* T-267i418：【小组】独立成列（逐事项一行） */
-      {label:'小组',w:9,align:'center',render:function(x){
+      {label:'小组',w:8,align:'center',render:function(x){
         var g=_wkGroupOfItem(x.row,x.sub);
         return g?wkEsc(g):'<span style="color:var(--text3)">—</span>';
       }},
-      {label:'事项链接',w:16,align:'center',render:function(x){
+      {label:'事项链接',w:14,align:'center',render:function(x){
         var ids=(x.sub&&x.sub.links)||[];
         return ids.length?ids.map(function(id){return _chipOf(id,x.row);}).join(' ')
                          :'<span style="color:var(--text3)">—</span>';
