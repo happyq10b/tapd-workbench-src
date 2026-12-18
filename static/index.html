@@ -20590,11 +20590,16 @@ function wkActBtns(info){
 /* T-263：编辑区横幅（归档只读提示）；T-267i37：草稿回填蓝色提示移除——编辑中徽标已承载该信息 */
 function wkEditBanner(info){
   var h='';
-  if(info.week_archived)h+='<div class="wx-alert warn">该周已归档：所有人的周报只能查看，不能再修改</div>';
-  else if(typeof wkReadOnly==='function'&&wkReadOnly()){
+  /* T-267i451（用户 2026-12-18 17:02）：锁定提示只保留此处（周报集成标题旁的重复提示已去掉）；
+     文案按状态区分：
+       · 已提交 / 已审核 / 已归档 → 「本周周报已提交，撰写界面已锁定，可到【周报历史】查看。」
+       · 已打回（未从历史进入编辑）→ 「周报已被打回，请到【周报历史】界面选择对应打回部分进行编辑。」 */
+  if(info.week_archived||(typeof wkReadOnly==='function'&&wkReadOnly())){
     var _st=String(WK.editStatus||'');
-    var _why=(_st==='rejected')?'本周周报已被打回':'本周周报已提交';
-    h+='<div class="wx-alert warn">'+_why+'：本周周报撰写界面已锁定，如需修改请到【周报历史】找到对应记录点【编辑】进入</div>';
+    var _msg=(_st==='rejected'&&!info.week_archived)
+      ?'周报已被打回，请到【周报历史】界面选择对应打回部分进行编辑。'
+      :'本周周报已提交，撰写界面已锁定，可到【周报历史】查看。';
+    h+='<div class="wx-alert warn">'+_msg+'</div>';
   }
   return h;
 }
@@ -20640,16 +20645,7 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
        「本周无需要汇报的板块，如有其他事项，可手工增加。」（小号灰字，随标题同行） */
     /* T-267i264（用户 2026-12-09）：这句改到「我的小组」每一行分别显示（无事项的组显示「该组当周无汇报事项」） */
     var _asmTip='';
-    /* T-267i446：不可编辑（已提交/已审核/已归档/打回未从历史进入）→ 标题旁给简要提示 */
-    if(wkReadOnly()){
-      var _rst=String(WK.editStatus||'');
-      var _rwhy=(info.week_archived)?'已归档'
-        :(_rst==='rejected')?'已被打回'
-        :(_rst==='reviewed')?'已审核'
-        :(_rst==='archived')?'已归档':'已提交';
-      _asmTip='<span class="wk-hint" style="font-size:12px;color:var(--text3);margin:0" title="本周周报撰写界面已锁定，如需修改请到【周报历史】找到对应记录点【编辑】进入">'
-        +_rwhy+'：撰写界面已锁定，修改请到【周报历史】点【编辑】</span>';
-    }
+    /* T-267i451：只读锁定的提示统一放到下方横幅（wkEditBanner），这里不再重复提示；仅保留打回锁定小组提示 */
     /* T-267i431：打回锁定的周报 → 标题旁明示「拉取仅限该组」 */
     var _lg0=(typeof wkLockedGroup==='function')?_wkLockedGroup():null;
     if(_lg0)_asmTip='<span class="wk-hint" style="font-size:12px;color:var(--text3);margin:0" title="打回的周报已锁定对应小组，拉取与集成只处理该组的事项">打回锁定【'+wkEsc(_lg0.name||'当前小组')+'】：拉取/集成仅限该组</span>';
