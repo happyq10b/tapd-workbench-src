@@ -1610,6 +1610,9 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-sec{background:#fff;border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px;margin-bottom:14px}
 .wk-sec h4{font-size:13.5px;color:var(--text);margin-bottom:8px}
 .wk-hint{font-size:12px;color:var(--text3);margin-top:6px}
+/* T-267i465：审核留痕滚动区（最多显示 5 行，超出滚轮下拉） */
+.wk-flow-scroll{max-height:120px;overflow-y:auto;margin-top:4px;padding-right:4px;overscroll-behavior:contain}
+.wk-flow-line{font-size:12px;color:var(--text3);line-height:24px;white-space:normal;overflow-wrap:anywhere}
 .wk-cat{font-size:12.5px;font-weight:600;color:var(--text);margin:12px 0 6px;display:inline-flex;align-items:center;cursor:pointer;user-select:none}
 .wk-cat::before{content:'';display:inline-block;width:3px;height:12px;border-radius:2px;background:#2563eb;margin-right:8px}
 .wk-cat .arc{font-weight:400;color:var(--text3);font-size:11.5px;margin-left:8px}
@@ -23904,7 +23907,7 @@ function _hkItemsTable(items,rep,flows){
     return '<span class="wk-chip wk-linkchip" title="打开事项详情（工作台）"><span class="wk-lname wk-jump" style="font-size:11px" onclick="wkOpenCard(\''+wkEsc(id)+'\')">'+wkEsc(nm||'事项')+'</span></span>';
   };
   var fl=(flows||[]).filter(function(f){return f.action!=='edit';})
-    .map(function(f){return '<div class="wk-hint">'+wkEsc(f.created_at)+' · '+wkEsc(f.reviewer_label||f.reviewer)+' · '
+    .map(function(f){return '<div class="wk-flow-line">'+wkEsc(f.created_at)+' · '+wkEsc(f.reviewer_label||f.reviewer)+' · '
       +({approve:'审核通过',reject:'打回',unreview:'反审核打回'}[f.action]||f.action)
       +(f.comment?'（'+wkEsc(f.comment)+'）':'')+'</div>';}).join('');
   return WkTable.html({
@@ -23940,7 +23943,8 @@ function _hkItemsTable(items,rep,flows){
     ],
     rows:its,
     emptyText:'该周报未包含任何事项行',
-    footHtml:(fl?'<div style="margin-top:8px"><b>审核留痕：</b>'+fl+'</div>':'')
+    /* T-267i465（用户 2026-12-18 18:34）：审核留痕最多显示 5 行，超出部分用滚动条（滚轮）查看 */
+    footHtml:(fl?'<div style="margin-top:8px"><b>审核留痕：</b><div class="wk-flow-scroll" title="共 '+((flows||[]).filter(function(f){return f.action!=='edit';}).length)+' 条，滚轮查看全部">'+fl+'</div></div>':'')
   });
 }
 /* T-263：从周报历史回填草稿到撰写页（未保存内容先确认）；周数筛选同步切到草稿所属周，
