@@ -1613,6 +1613,47 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 /* T-267i465：审核留痕滚动区（最多显示 5 行，超出滚轮下拉） */
 .wk-flow-scroll{max-height:120px;overflow-y:auto;margin-top:4px;padding-right:4px;overscroll-behavior:contain}
 .wk-flow-line{font-size:12px;color:var(--text3);line-height:24px;white-space:normal;overflow-wrap:anywhere}
+/* T-267i466（用户 2026-12-18 18:36）：选择事项链接弹窗 —— 加宽、分区、层级引导线、行距舒适 */
+.wk-pk-modal{width:min(880px,94vw);max-width:94vw;max-height:90vh;display:flex;flex-direction:column;padding:0;overflow:hidden}
+.wk-pk-modal .modal-header{padding:18px 24px 14px;margin:0;border-bottom:1px solid var(--border);flex:none}
+.wk-pk-modal .modal-header h2{font-size:17px;font-weight:600;margin:0}
+.wk-pk-body{padding:14px 24px 12px;display:flex;flex-direction:column;gap:12px;min-height:0;flex:1}
+.wk-pk-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;flex:none}
+.wk-pk-mine{display:inline-flex;align-items:center;gap:7px;font-size:13px;cursor:pointer;user-select:none;
+  padding:6px 12px;border:1px solid var(--border);border-radius:8px;background:#fff;color:var(--text)}
+.wk-pk-mine input{margin:0;cursor:pointer}
+.wk-pk-folds{display:inline-flex;margin-left:auto;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:#fff}
+.wk-pk-folds button{border:0;background:transparent;padding:6px 13px;font-size:12px;color:var(--text2);cursor:pointer;line-height:1.4}
+.wk-pk-folds button+button{border-left:1px solid var(--border)}
+.wk-pk-folds button:hover{background:#f2f6fc;color:var(--text)}
+.wk-pk-tree{flex:1;min-height:300px;height:min(60vh,560px);overflow:auto;border:1px solid var(--border);
+  border-radius:10px;background:#fbfcfe;padding:12px 14px;box-sizing:border-box}
+.wk-pk-board{margin-bottom:12px}
+.wk-pk-board:last-child{margin-bottom:0}
+.wk-pk-bhd{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#eef3fa;border:1px solid #dbe4f0;
+  border-radius:8px;cursor:pointer;font-size:13.5px;font-weight:600;color:var(--text)}
+.wk-pk-bhd:hover{background:#e6eefa}
+.wk-pk-bgrp{font-weight:400;color:var(--text3);font-size:12px}
+.wk-pk-cols{padding:8px 0 0 16px;display:flex;flex-direction:column;gap:8px}
+.wk-pk-col{border-left:2px solid #e1e8f2;padding-left:14px}
+.wk-pk-chd{display:flex;align-items:center;gap:8px;padding:6px 10px;background:#f4f7fb;border:1px solid #e6ecf4;
+  border-radius:7px;cursor:pointer;font-size:12.5px;font-weight:600;color:var(--text)}
+.wk-pk-chd:hover{background:#eef3fa}
+.wk-pk-own{font-weight:400;color:var(--text3);font-size:11.5px;margin-left:4px;white-space:nowrap}
+.wk-pk-cards{padding:6px 0 0 8px;display:flex;flex-direction:column;gap:2px}
+.wk-pk-card{display:flex;align-items:center;gap:9px;font-size:13px;cursor:pointer;padding:7px 10px;
+  border-radius:6px;color:var(--text);line-height:1.45}
+.wk-pk-card:hover{background:#f0f5ff}
+.wk-pk-card input{margin:0;cursor:pointer;flex:none}
+.wk-pk-cname{flex:1;min-width:0;overflow-wrap:anywhere}
+.wk-pk-cown{flex:none;font-size:11.5px;color:var(--text3);white-space:nowrap}
+.wk-pk-all{margin-left:auto;flex:none;font-size:11.5px;color:#2563eb;font-weight:500;padding:1px 7px;border-radius:5px}
+.wk-pk-all:hover{background:#e8f0fe}
+.wk-pk-foot{display:flex;justify-content:flex-end;gap:10px;padding:12px 24px 18px;border-top:1px solid var(--border);
+  flex:none;background:#fff}
+.wk-pk-foot .btn-default,.wk-pk-foot .btn-primary{min-width:84px;padding:7px 18px;font-size:13px}
+.wk-pk-lock{margin:0;padding:8px 12px;border-radius:8px;background:#fff7e6;border:1px solid #ffe0a3;color:#8c5a00;font-size:12.5px}
+.wk-pk-empty{padding:28px 12px;text-align:center}
 .wk-cat{font-size:12.5px;font-weight:600;color:var(--text);margin:12px 0 6px;display:inline-flex;align-items:center;cursor:pointer;user-select:none}
 .wk-cat::before{content:'';display:inline-block;width:3px;height:12px;border-radius:2px;background:#2563eb;margin-right:8px}
 .wk-cat .arc{font-weight:400;color:var(--text3);font-size:11.5px;margin-left:8px}
@@ -22107,17 +22148,20 @@ function wkPickLink(i){
     var old=document.getElementById('wkPickWrap');if(old)old.remove();
     wrap=document.createElement('div');
     wrap.id='wkPickWrap';wrap.className='modal-overlay';wrap.style.display='flex';
-    wrap.innerHTML='<div class="modal" style="width:min(480px,94vw)"><div class="modal-header"><h2>选择事项链接（可多选）</h2><button class="modal-close" id="wkPickX">✕</button></div>'
-      +'<div class="modal-body">'
-      +(_lkg?('<div class="wk-hint" style="margin-bottom:6px">打回锁定【'+wkEsc(_lkg.name||'当前小组')+'】：仅可选该组的事项</div>'):'')
-      +'<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px">'
-      +'<label style="display:flex;align-items:center;gap:5px;font-size:12px;cursor:pointer;user-select:none" title="只显示我担任负责人的板块下的事项"><input type="checkbox" id="wkPickMine"'+(mine?' checked':'')+'><span>我负责的板块</span></label>'
-      +'<span style="flex:1"></span>'
-      +'<button class="wx-ghost" id="wkPickFoldB" style="font-size:11.5px;padding:2px 10px">折叠看板</button>'
-      +'<button class="wx-ghost" id="wkPickFoldC" style="font-size:11.5px;padding:2px 10px">折叠板块</button>'
-      +'<button class="wx-ghost" id="wkPickFoldA" style="font-size:11.5px;padding:2px 10px">折叠架构</button></div>'
-      +'<div id="wkPickTree" style="height:52vh;overflow:auto"></div>'
-      +'<div style="margin-top:10px;display:flex;gap:8px;justify-content:flex-end"><button class="btn-default" id="wkPickCancel">取消</button><button class="btn-primary" id="wkPickOk">确定</button></div></div></div>';
+    /* T-267i466：专业版布局 —— 宽弹窗（880）、头部/工具条/树区/底部操作条分区、层级引导线、卡片行右对齐负责人 */
+    wrap.innerHTML='<div class="modal wk-pk-modal">'
+      +'<div class="modal-header"><h2>选择事项链接（可多选）</h2><button class="modal-close" id="wkPickX">✕</button></div>'
+      +'<div class="wk-pk-body">'
+      +(_lkg?('<div class="wk-pk-lock">打回锁定【'+wkEsc(_lkg.name||'当前小组')+'】：仅可选该组的事项</div>'):'')
+      +'<div class="wk-pk-toolbar">'
+      +'<label class="wk-pk-mine" title="只显示我担任负责人的板块下的事项"><input type="checkbox" id="wkPickMine"'+(mine?' checked':'')+'><span>我负责的板块</span></label>'
+      +'<div class="wk-pk-folds">'
+      +'<button id="wkPickFoldB">折叠看板</button><button id="wkPickFoldC">折叠板块</button><button id="wkPickFoldA">折叠架构</button>'
+      +'</div></div>'
+      +'<div id="wkPickTree" class="wk-pk-tree"></div>'
+      +'</div>'
+      +'<div class="wk-pk-foot"><button class="btn-default" id="wkPickCancel">取消</button><button class="btn-primary" id="wkPickOk">确定</button></div>'
+      +'</div>';
     document.body.appendChild(wrap);
     tree=wrap.querySelector('#wkPickTree');
     mineCb=wrap.querySelector('#wkPickMine');
@@ -22128,32 +22172,32 @@ function wkPickLink(i){
       tree.innerHTML=order.map(function(b){
         var cols=Object.keys(groups[b]).sort();
         var isFold=!!folded[b];
-        var total=cols.reduce(function(s,c){return s+groups[b][c].length;},0);
-        return '<div style="margin-bottom:6px">'
-          +'<div class="wk-tree-hd" data-b="'+wkEsc(b)+'" style="display:flex;align-items:center;gap:6px;padding:4px 8px;background:var(--bg2,#f5f7fa);border:1px solid var(--border);border-radius:6px;cursor:pointer;font-size:12.5px;font-weight:600">'
-          +'<span class="wk-foldico">'+(isFold?'▸':'▾')+'</span>'+wkEsc(b)+(boardGrp[b]?'（'+wkEsc(boardGrp[b])+'）':'')   /* T-267i375：顶级标题后显示小组，不再显示计数 */
-          +'<span style="flex:1"></span>'
-          +'<span class="wk-tree-all" style="font-size:11px;color:#2563eb;font-weight:400">全选</span></div>'
-          +(isFold?'':cols.map(function(col){
+        return '<div class="wk-pk-board">'
+          +'<div class="wk-tree-hd wk-pk-bhd" data-b="'+wkEsc(b)+'">'
+          +'<span class="wk-foldico">'+(isFold?'▸':'▾')+'</span>'
+          +'<span>'+wkEsc(b)+'</span>'
+          +(boardGrp[b]?'<span class="wk-pk-bgrp">（'+wkEsc(boardGrp[b])+'）</span>':'')
+          +'<span class="wk-pk-all wk-tree-all">全选</span></div>'
+          +(isFold?'':'<div class="wk-pk-cols">'+cols.map(function(col){
               var ck=b+'\u0001'+col, cf=!!foldC[ck], arr=groups[b][col];
-              return '<div style="padding:3px 0 0 14px">'
-                +'<div class="wk-tree-hd" data-b="'+wkEsc(b)+'" data-c="'+wkEsc(col)+'" style="display:flex;align-items:center;gap:6px;padding:3px 8px;background:var(--bg2,#f5f7fa);border:1px solid var(--border);border-radius:6px;cursor:pointer;font-size:12px;font-weight:500">'
-                +'<span class="wk-foldico">'+(cf?'▸':'▾')+'</span>'+wkEsc(col)
-                +(colOwner[ck]?('<span style="font-weight:400;color:var(--text3);font-size:11.5px;margin-left:4px">负责人：'+wkEsc(colOwner[ck])+'</span>'):'')
-                +'<span style="flex:1"></span>'
-                +'<span class="wk-tree-all" style="font-size:11px;color:#2563eb;font-weight:400">全选</span></div>'
-                +(cf?'':'<div style="padding:2px 0 0 14px;display:flex;flex-direction:column;gap:4px">'
+              return '<div class="wk-pk-col">'
+                +'<div class="wk-tree-hd wk-pk-chd" data-b="'+wkEsc(b)+'" data-c="'+wkEsc(col)+'">'
+                +'<span class="wk-foldico">'+(cf?'▸':'▾')+'</span>'
+                +'<span>'+wkEsc(col)+'</span>'
+                +(colOwner[ck]?('<span class="wk-pk-own">负责人：'+wkEsc(colOwner[ck])+'</span>'):'')
+                +'<span class="wk-pk-all wk-tree-all">全选</span></div>'
+                +(cf?'':'<div class="wk-pk-cards">'
                   +arr.map(function(c){
-                    return '<label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;padding:2px 4px">'
+                    return '<label class="wk-pk-card">'
                       +'<input type="checkbox" '+(sel[c.card_id]?'checked':'')+' data-key="'+wkEsc(c.card_id)+'">'
-                      +'<span>'+wkEsc(c.card_name||c.card_id)+'</span>'
-                      +((c.owner_label||c.owner)?'<span style="font-size:10.5px;color:var(--text3)">负责人：'+wkEsc(c.owner_label||c.owner)+'</span>':'')   /* T-267i436：人名（账号） */
+                      +'<span class="wk-pk-cname">'+wkEsc(c.card_name||c.card_id)+'</span>'
+                      +((c.owner_label||c.owner)?'<span class="wk-pk-cown">负责人：'+wkEsc(c.owner_label||c.owner)+'</span>':'')
                       +'</label>';
                   }).join('')+'</div>')
                 +'</div>';
-            }).join(''))
+            }).join('')+'</div>')
           +'</div>';
-      }).join('')||'<div class="wk-hint">'+(mine?'我负责的板块下本周暂无可选事项（可取消勾选「我负责的板块」查看全部候选）':'该来源名下本周暂无可选事项')+'</div>';
+      }).join('')||'<div class="wk-pk-empty wk-hint">'+(mine?'我负责的板块下本周暂无可选事项（可取消勾选「我负责的板块」查看全部候选）':'该来源名下本周暂无可选事项')+'</div>';
       var fb=document.getElementById('wkPickFoldB');if(fb)fb.textContent=_anyB()?'折叠看板':'展开看板';
       var fc=document.getElementById('wkPickFoldC');if(fc)fc.textContent=_anyC()?'折叠板块':'展开板块';
       var fa=document.getElementById('wkPickFoldA');if(fa)fa.textContent=(_anyB()||_anyC())?'折叠架构':'展开架构';
