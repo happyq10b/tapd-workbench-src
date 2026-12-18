@@ -15675,6 +15675,8 @@ def weekly_info(week: str = '', role: str = '', username: str = Depends(require_
     if my:
         flows = [dict(r) for r in dbq('SELECT reviewer, action, comment, created_at FROM weekly_report_flows'
                                       ' WHERE report_id=? ORDER BY id DESC LIMIT 10', (my['id'],))]
+        for _f in flows:
+            _f['reviewer_label'] = _p_labels(_f.get('reviewer') or '')   # T-267i464：审核留痕显示 姓名（账号）
         rej = next((f for f in flows if f['action'] == 'reject'), None)
         reject = rej['comment'] if rej else ''
         # T-250d：已保存的快照行（含 src_card 跳转来源）随 info 下发，前端恢复表格
@@ -16874,6 +16876,8 @@ def weekly_view(week: str = '', target: str = '', level: int = 0, node: int = 0,
         _wk_apply_ctx_chains(items, username, _vctx)
     flows = [dict(r) for r in dbq('SELECT reviewer, action, comment, created_at FROM weekly_report_flows'
                                   ' WHERE report_id=? ORDER BY id DESC LIMIT 10', (rep['id'],))]
+    for _f in flows:
+        _f['reviewer_label'] = _p_labels(_f.get('reviewer') or '')   # T-267i464：审核留痕显示 姓名（账号）
     return {'report': rep, 'items': items, 'flows': flows}
 
 
@@ -17497,6 +17501,8 @@ def weekly_items(report_id: int = 0, scope: int = 0, username: str = Depends(req
         _wk_items_with_dest(items, username, row['node_id'])   # T-267i228：组员【去向】列
     flows = [dict(r) for r in dbq('''SELECT reviewer, action, comment, created_at FROM weekly_report_flows
                                      WHERE report_id=? ORDER BY id DESC LIMIT 10''', (report_id,))]
+    for _f in flows:
+        _f['reviewer_label'] = _p_labels(_f.get('reviewer') or '')   # T-267i464：审核留痕显示 姓名（账号）
     _rep_out = dict(row)
     _rep_out['node_name'] = _wk_node_name(int(row.get('node_id') or 0))   # T-267i367：编辑头显示「（小组打回）」
     return {'report': _rep_out, 'items': items, 'flows': flows}
