@@ -16567,6 +16567,19 @@ def _wk_submit_leader_split(week, username, ctx, req, request):
         parts[nid].append(r)
     exist = _wk_member_parts_state(week, username, level=2)
     locked = {int(r['node_id']) for r in exist if r['status'] in ('submitted', 'reviewed', 'archived')}
+    # T-267i444（用户 2026-12-18 15:47）：本次内容混有**已提交/已审核小组**时，不能静默丢弃该组直接提交其余 ——
+    #   与组员拆分同口径：全部已提交 → 409「已提交：…」；部分已提交 → 409「可提交：… / 重复提交：…」，
+    #   前端弹窗让用户选择返回修改或「仅提交未提交的小组」（only_unsubmitted=1）。
+    _content_nodes = {n for n, rows in parts.items() if rows}
+    _dup = _content_nodes & locked
+    _pending_rows = [n for n in parts if n not in locked and parts[n]]
+    if _dup and not _pending_rows:
+        raise HTTPException(409, '已提交：%s（需上级打回或反审核）'
+                                 % '、'.join(_wk_node_name(n) for n in sorted(_dup)))
+    if _dup and _pending_rows and not int(getattr(req, 'only_unsubmitted', 0) or 0):
+        _lk = '、'.join(_wk_node_name(n) for n in sorted(_dup))
+        _pd = '、'.join(_wk_node_name(n) for n in sorted(_pending_rows))
+        raise HTTPException(409, ('可提交：%s' % _pd) + chr(10) + ('重复提交：%s' % _lk))
     pending = [n for n in parts if n not in locked]
     if not pending:
         raise HTTPException(409, '已提交：%s（需上级打回或反审核）'
