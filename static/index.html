@@ -12033,8 +12033,15 @@ function dimDoMerge(key){
       .then(function(r){DIM_SEL[key]=[];_dimDone(r,'已合并到「'+tgt+'」'+(r&&r.affected?('（影响 '+r.affected+' 条数据）'):''));})
       .catch(function(e){toast(e.message||'合并失败')});
   };
-  if(typeof wxConfirm==='function')wxConfirm('合并确认（危险操作）',msg,doIt,{danger:true,okText:'确定合并'});
-  else if(confirm(msg))doIt();
+  /* T-267i455（用户 2026-12-18 17:35「一次弹窗提示不够，再追加一次」）：合并需连续两次确认才执行 */
+  var ask2=function(){
+    var msg2='再次确认：合并到「'+tgt+'」后，被合并选项「'+others.join('」「')+'」将永久删除，'
+      +'相关板块与周报历史数据全部改写为「'+tgt+'」，操作不可恢复。确认执行合并吗？';
+    if(typeof wxConfirm==='function')wxConfirm('再次确认（不可撤销）',msg2,doIt,{danger:true,okText:'确认合并（不可撤销）'});
+    else if(confirm(msg2))doIt();
+  };
+  if(typeof wxConfirm==='function')wxConfirm('合并确认（危险操作）',msg,ask2,{danger:true,okText:'继续'});
+  else if(confirm(msg))ask2();
 }
 function dimSwitchScope(k){DIM_SCOPE=k;DIM_EDIT={id:0};DIM_CHECK=false;DIM_SEL={};paintDimModal();}
 function paintDimModal(){
