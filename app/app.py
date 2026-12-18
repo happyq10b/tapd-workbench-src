@@ -15701,10 +15701,17 @@ def weekly_info(week: str = '', role: str = '', username: str = Depends(require_
                           'status': _r['status'], 'title': _r['title'],
                           'extras': _r['extras'] or '', 'items': _items,
                           'updated_at': _r['updated_at'] or ''})
+    # T-267i445：本周该层级已有「已提交/已审核/已归档/打回」记录（含其他分片）→ 撰写界面默认锁定，
+    #   只有从周报历史点打回/草稿【编辑】进入才解锁。
+    _lv_me = int((ctx or {}).get('level') or 0)
+    _week_locked = bool(_lv_me and dbq(
+        "SELECT 1 AS hit FROM weekly_reports WHERE week=? AND username=? AND level=? "
+        "AND status IN ('submitted','reviewed','archived','rejected') LIMIT 1", (week, username, _lv_me)))
     return {'week': week, 'ctx': ctx, 'my': my, 'children': children, 'unlocked': unlocked,
             'chain_pend': chain_pend, 'reject': reject, 'flows': flows, 'items': items,
             'parts': parts,
             'week_archived': _wk_week_archived(week),
+            'week_locked': _week_locked,
             # T-267i162：组员【拉取】按钮可用性（无板块负责/当周无事项 → 置灰）
             'pullable': _pullable, 'pull_reason': _pull_reason,
             'today': _date.today().isoformat()}

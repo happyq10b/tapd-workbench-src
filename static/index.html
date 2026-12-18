@@ -1405,8 +1405,9 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-asm-tip{font-size:11.5px;color:var(--text3);line-height:1.4;white-space:nowrap}
 /* T-267i179：周报「已提交/已审核/已归档」→ 编辑区只读（可滚动查看，不可改） */
 #wkRows.wk-ro input,#wkRows.wk-ro textarea,#wkRows.wk-ro select,
-#wkRows.wk-ro .wk-rowdel,#wkRows.wk-ro .wk-chipadd{pointer-events:none}
+#wkRows.wk-ro .wk-rowdel,#wkRows.wk-ro .wk-chipadd,#wkRows.wk-ro .wk-add{pointer-events:none}
 #wkRows.wk-ro textarea,#wkRows.wk-ro input{background:#fafafa;color:var(--text2)}
+#wkExtras[readonly]{background:#fafafa;color:var(--text2)}   /* T-267i445：提交后撰写界面只读 */
 .member-picker{display:flex;flex-wrap:wrap;gap:6px;border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px;min-height:40px}
 /* #205f（2026-11-18）：人员 chips 容器统一 3 行截断 —— 最多显示 3 行，
    溢出时右下角白底「…」角标盖住第 3 行末尾（.clamped 由 applyPersonClamp
@@ -19961,7 +19962,7 @@ function clampAllPersonBoxes(root){
 // ==================== 周报集成（T-250） ====================
 // 全屏独立视图，与事项工作台零耦合：WK* 命名空间，不触碰看板/事项任何渲染逻辑。
 var WK={week:'',info:null,tab:'fill',rows:[],extras:'',viewAcc:'',seq:0,asmSel:{},fold:{},role:'',srcFilter:[],pickCat:'',pickSel:[],pickAll:0,   /* T-267i93：数组保序；T-267i94：全局勾选态 */
-        editRid:0,editTitle:'',editStatus:'',baseline:null,pendingBackfill:null,
+        editRid:0,editTitle:'',editStatus:'',editUnlocked:false,baseline:null,pendingBackfill:null,
         mygroups:[],mgSel:{}};   /* T-267i261：组员涉及的小组 + 勾选态 */   // T-263：editRid=历史回填的草稿行 id；editStatus=该行状态(draft/rejected)；baseline=未保存脏检查基线；pendingBackfill=历史页回填暂存
 /* T-267i89：工作台输入框字数上限（描述/板块说明/每周进展）——与后端截断口径一致 */
 var WKLEN={desc:8000,colDesc:4000,wp:2000,extras:2000, name:0, colName:0, boardName:0};   /* T-267i408：extras=周报备注（默认 2000，可配） */   /* T-267i102：名称类（默认 0=无限制，配了才提示） */
@@ -20200,7 +20201,7 @@ function wkReload(){
 }   // 换周清空行集（防跨周串行）
 function _wkSnap(){var ex=document.getElementById('wkExtras');return JSON.stringify(WK.rows)+'|'+(ex?ex.value:'');}   // T-263 脏检查快照（行集+附加说明）
 function _wkDirty(){return WK_VIEW==='int'&&WK.baseline!==null&&_wkSnap()!==WK.baseline;}
-function _wkDiscard(){WK.rows=[];WK.editRid=0;WK.editTitle='';WK.editStatus='';WK.baseline=null;WK.pendingBackfill=null;wkHistReset();wkTmpClear();}
+function _wkDiscard(){WK.rows=[];WK.editRid=0;WK.editTitle='';WK.editStatus='';WK.editUnlocked=false;WK.baseline=null;WK.pendingBackfill=null;wkHistReset();wkTmpClear();}
 /* T-267i8：编辑会话暂存/恢复——
    · 跨页签跳转（点链接开事项详情等）：wkStashEdit 暂存到内存 pendingBackfill，返回撰写页自动恢复，不弹确认；
    · 关闭网页/刷新/崩溃：wkTmpSave 落 localStorage（脏状态每 15s 定时 + pagehide + beforeunload），
@@ -20251,15 +20252,20 @@ function wkLoadPage(){
     /* T-267i49：每次装载重置来源人筛选——姓名的选中底色必须真实反映当前筛选（没有选择不得显示选中） */
     WK.srcFilter=[];
     if(pb&&pb.week&&pb.week!==WK.week){WK.pendingBackfill=null;pb=null;}
-    if(pb){WK.rows=pb.rows;WK.editRid=pb.rid;WK.editTitle=pb.title;}
-    /* T-267i258（用户 2026-12-09「为何还能重复提交」）：进入页面时按**本周本岗位的实际状态**初始化只读态。
-       原来只在「历史回填 / 提交成功」时才设 WK.editStatus，刷新或重新进入页面后又变成可编辑 →
-       已提交的周报还能再点提交。已提交/已审核/归档 → 只读（保存/提交不渲染）。 */
-    /* T-267i260（用户 2026-12-09）：不再「进页面就锁只读」——是否重复由提交时按小组校验并提示；
-       这里只同步记录信息（编辑名称/草稿定位），不锁编辑。 */
-    if(!pb&&info.my){
+    /* T-267i445（用户 2026-12-18 16:16）：提交后本周撰写界面不再可用 —— 普通进入按**实际状态**锁只读
+       （已提交/已审核/已归档/打回 都锁）；只有从周报历史点打回/草稿【编辑】进入（pendingBackfill）才解锁。 */
+    WK.editUnlocked=false;
+    if(pb){
+      WK.rows=pb.rows;WK.editRid=pb.rid;WK.editTitle=pb.title;
+      WK.editStatus=pb.status||WK.editStatus||'';
+      if(pb.status==='rejected'||pb.status==='draft')WK.editUnlocked=true;
+    } else if(info.my){
       WK.editRid=info.my.id||0;
       WK.editTitle=info.my.title||'';
+      WK.editStatus=info.my.status||'';
+    } else {
+      WK.editRid=0;WK.editTitle='';
+      WK.editStatus=info.week_locked?'locked':'';
     }
     _wkMergeCardNames(info.items);                 // T-250u：链接名称兜底
     body.innerHTML=wkFillHtml(info);   // T-265：删除【我的周报待办】板块
@@ -20574,12 +20580,8 @@ function wkFlowNote(info){
    归档周（week_archived）全链路只读，不出按钮 */
 function wkActBtns(info){
   if(info.week_archived)return '';
-  /* T-267i322（用户 2026-12-10「所有角色已提交后不允许重复提交，但可以保存草稿」）：
-     已提交/已审核 → 【保存】仍可用（另存为新草稿，不动已提交内容），【提交】置灰不可点。 */
-  if(typeof wkReadOnly==='function'&&wkReadOnly()){
-    return '<button class="wk-btn" onclick="wkSave()" title="已提交的记录不会被改动：本次保存会另存为一份新草稿，待上级打回后可继续使用">保存草稿</button>'
-      +'<button class="wk-btn p" disabled style="opacity:.5;cursor:not-allowed" title="已提交，不能重复提交；如需修改请等上级打回或反审核">提交</button>';
-  }
+  /* T-267i445：只读态（已提交/已审核/打回未从历史进入）→ 撰写界面不可用，不出保存/提交按钮 */
+  if(typeof wkReadOnly==='function'&&wkReadOnly())return '';
   return '<button class="wk-btn" onclick="wkSave()" title="保存为草稿，之后可继续编辑">保存</button>'
     +'<button class="wk-btn p" onclick="wkSubmit()" title="提交给上级审核；提交后不能修改">提交</button>';
 }
@@ -20587,6 +20589,11 @@ function wkActBtns(info){
 function wkEditBanner(info){
   var h='';
   if(info.week_archived)h+='<div class="wx-alert warn">该周已归档：所有人的周报只能查看，不能再修改</div>';
+  else if(typeof wkReadOnly==='function'&&wkReadOnly()){
+    var _st=String(WK.editStatus||'');
+    var _why=(_st==='rejected')?'本周周报已被打回':'本周周报已提交';
+    h+='<div class="wx-alert warn">'+_why+'：本周周报撰写界面已锁定，如需修改请到【周报历史】找到对应记录点【编辑】进入</div>';
+  }
   return h;
 }
 /* T-263：中心文书一键归档当周（归档后全链路只读，不可逆操作需确认） */
@@ -20618,13 +20625,15 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
       :'你负责的板块在本周没有事项，暂无可拉取内容';
     var _pullTip=_pullOk?'拉取：把你负责的板块下全部事项拉取到表格（覆盖上次拉取结果）':_pullWhy;
     var _appendTip=_pullOk?'追加拉取：把你负责的板块下全部事项追加到表格（不覆盖已有行）':_pullWhy;
+    /* T-267i445：只读态（已提交/已审核/打回未从历史进入）→ 拉取/集成按钮全部置灰 */
+    var _roOff=wkReadOnly()?' disabled':'';
     var _asmBtns=_isMember
       ?('<button class="wk-btn" onclick="wkIntegrate()"'+_pullOff+' title="'+_pullTip+'">拉取</button>'
         +'<button class="wk-btn" onclick="wkIntegrateAppend()"'+_pullOff+' title="'+_appendTip+'">追加</button>'
-        +'<button class="wk-btn d" onclick="wkIntegrateClear()" title="剔除：移除表格中由拉取产生的行（可撤回）">剔除</button>')
-      :('<button class="wk-btn" onclick="wkIntegrate()" title="按勾选执行：勾选【我】=拉取自己负责的板块下全部事项（覆盖本组）；勾选其他人员=集成其已审核周报（覆盖更新其集成行）">集成</button>'
-        +'<button class="wk-btn" onclick="wkIntegrateAppend()" title="按勾选执行：勾选【我】=追加拉取自己负责的板块下全部事项；勾选其他人员=追加集成其周报（纯追加不覆盖）">追加</button>'
-        +'<button class="wk-btn d" onclick="wkIntegrateClear()" title="按勾选执行：勾选【我】=剔除拉取数据；勾选其他人员=剔除其集成数据">剔除</button>');
+        +'<button class="wk-btn d" onclick="wkIntegrateClear()"'+_roOff+' title="剔除：移除表格中由拉取产生的行（可撤回）">剔除</button>')
+      :('<button class="wk-btn" onclick="wkIntegrate()"'+_roOff+' title="按勾选执行：勾选【我】=拉取自己负责的板块下全部事项（覆盖本组）；勾选其他人员=集成其已审核周报（覆盖更新其集成行）">集成</button>'
+        +'<button class="wk-btn" onclick="wkIntegrateAppend()"'+_roOff+' title="按勾选执行：勾选【我】=追加拉取自己负责的板块下全部事项；勾选其他人员=追加集成其周报（纯追加不覆盖）">追加</button>'
+        +'<button class="wk-btn d" onclick="wkIntegrateClear()"'+_roOff+' title="按勾选执行：勾选【我】=剔除拉取数据；勾选其他人员=剔除其集成数据">剔除</button>');
     /* T-267i180（用户 2026-12-07）：组员【拉取】为灰色时，在标题右侧补一句说明 ——
        「本周无需要汇报的板块，如有其他事项，可手工增加。」（小号灰字，随标题同行） */
     /* T-267i264（用户 2026-12-09）：这句改到「我的小组」每一行分别显示（无事项的组显示「该组当周无汇报事项」） */
@@ -20634,7 +20643,7 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
     if(_lg0)_asmTip='<span class="wk-hint" style="font-size:12px;color:var(--text3);margin:0" title="打回的周报已锁定对应小组，拉取与集成只处理该组的事项">打回锁定【'+wkEsc(_lg0.name||'当前小组')+'】：拉取/集成仅限该组</span>';
     h+='<div class="wk-sec" id="wkAsmSec"><div style="display:flex;align-items:center;gap:10px"><h4 style="margin:0">周报集成</h4>'+_asmTip+'<span style="flex:1"></span>'
       +'<span style="display:flex;gap:8px;flex:none">'
-      +'<button class="wk-btn" id="wkSelAllBtn" onclick="wkSelAll()" title="全选 / 取消全选本卡中所有可勾选对象">全选</button>'
+      +'<button class="wk-btn" id="wkSelAllBtn" onclick="wkSelAll()"'+_roOff+' title="全选 / 取消全选本卡中所有可勾选对象">全选</button>'
       +_asmBtns+'</span></div>';
     h+='<div id="wkChildrenBrief"></div>';
     h+=wkFlowNote(info);           // T-250z3：上推解锁提示挪到卡片最底部
@@ -20657,7 +20666,7 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
     /* T-267i94：勾选按钮组填入编辑头（退出编辑之后） */
     setTimeout(function(){wkPickBarRefresh();},0);
     /* T-267i48：备注块仅在表格有数据时显示（空态隐藏）——wkRefreshRows 随行数联动 */
-    h+='<div id="wkExtrasWrap" style="margin-top:8px;display:'+(WK.rows.length?'':'none')+'"><b style="font-size:12.5px">备注</b><textarea id="wkExtras" class="wk-tbl" style="width:100%;min-height:56px;border:1px solid var(--border);margin-top:4px" oninput="wklCntUpdate(this)" placeholder="可填写补充说明 / 风险协调等（随周报上推，展示在上级的周报集成卡）"></textarea></div>';
+    h+='<div id="wkExtrasWrap" style="margin-top:8px;display:'+(WK.rows.length?'':'none')+'"><b style="font-size:12.5px">备注</b><textarea id="wkExtras" class="wk-tbl"'+(wkReadOnly()?' readonly':'')+' style="width:100%;min-height:56px;border:1px solid var(--border);margin-top:4px" oninput="wklCntUpdate(this)" placeholder="可填写补充说明 / 风险协调等（随周报上推，展示在上级的周报集成卡）"></textarea></div>';
   }else{
     /* T-267i51：周数条已删除（组员视图） */
     h+='<div class="wk-sec" id="wkFillSec"><div style="display:flex;align-items:center;gap:16px"><h4 style="margin:0">周报编辑</h4><span id="wkEditBadgeSlot" style="display:contents"></span><span style="flex:1"></span>'+wkUndoRedoHtml()+'</div>';
@@ -20666,7 +20675,7 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
       h+=wkEditBanner(info);   // T-267i46：流程条移至页面顶栏
       h+='<div id="wkRows"'+(wkReadOnly()?' class="wk-ro"':'')+'>'+wkRowsHtml(info.ctx.level)+'</div>';
       /* T-267i48：备注块仅在表格有数据时显示 */
-      h+='<div id="wkExtrasWrap" style="margin-top:8px;display:'+(WK.rows.length?'':'none')+'"><b style="font-size:12.5px">备注</b><textarea id="wkExtras" class="wk-tbl" style="width:100%;min-height:56px;border:1px solid var(--border);margin-top:4px" oninput="wklCntUpdate(this)" placeholder="可填写补充说明 / 风险协调等（随周报上推，展示在上级的周报集成卡）"></textarea></div>';
+      h+='<div id="wkExtrasWrap" style="margin-top:8px;display:'+(WK.rows.length?'':'none')+'"><b style="font-size:12.5px">备注</b><textarea id="wkExtras" class="wk-tbl"'+(wkReadOnly()?' readonly':'')+' style="width:100%;min-height:56px;border:1px solid var(--border);margin-top:4px" oninput="wklCntUpdate(this)" placeholder="可填写补充说明 / 风险协调等（随周报上推，展示在上级的周报集成卡）"></textarea></div>';
     }
   }
   /* T-267i48：移除底部「已提交待审核/已审核通过/已归档」提示条（用户：没用且不能擅自加提示） */
@@ -20873,6 +20882,7 @@ function wkPickBarHtml(){
 }
 function wkPickBarRefresh(){
   var slot=document.getElementById('wkPickBar');if(!slot)return;
+  if(typeof wkReadOnly==='function'&&wkReadOnly()){slot.innerHTML='';return;}   // T-267i445：只读态不显示勾选入口
   slot.innerHTML=wkPickBarHtml();
 }
 /* T-267i94：类别标题右侧**只保留【合并】**按钮。
@@ -20967,6 +20977,7 @@ function wkPickToggleAll(){
   wkPickBarRefresh();
 }
 function wkPickEnter(cat){
+  if(typeof _wkRoBlock==='function'&&_wkRoBlock())return;
   WK.pickCat=cat||'';WK.pickSel=[];   /* T-267i93：数组保序 */
   WK.pickAll=1;                        /* T-267i94：全局勾选态 */
   WK.fold={};                          /* T-267i94：所有类别自动展开 */
@@ -22376,6 +22387,7 @@ function _wkBlockByPending(s){
   return true;
 }
 function wkIntegrate(){
+  if(typeof _wkRoBlock==='function'&&_wkRoBlock())return;
   var s=_wkIntSel();
   if(_wkBlockByPending(s))return;
   if(!s.hasMe&&!s.others.length){toast('请先勾选人员：勾选「我」= 拉取我的板块，勾选他人 = 集成他们的周报');return}
@@ -22383,6 +22395,7 @@ function wkIntegrate(){
   if(s.others.length)wkAssemble();
 }
 function wkIntegrateAppend(){
+  if(typeof _wkRoBlock==='function'&&_wkRoBlock())return;
   var s=_wkIntSel();
   if(_wkBlockByPending(s))return;
   if(!s.hasMe&&!s.others.length){toast('请先勾选人员：勾选「我」= 追加我的板块，勾选他人 = 追加他们的周报');return}
@@ -22390,6 +22403,7 @@ function wkIntegrateAppend(){
   if(s.others.length)wkAssembleAppend();
 }
 function wkIntegrateClear(){
+  if(typeof _wkRoBlock==='function'&&_wkRoBlock())return;
   var s=_wkIntSel();
   if(!s.hasMe&&!s.others.length){toast('请先勾选人员：勾选「我」= 移除我拉取的，勾选他人 = 移除他们的');return}
   if(s.hasMe)wkAsmClearPull();
@@ -22954,6 +22968,7 @@ function _wkSubTime(s){
 /* T-267i275（用户 2026-12-09）：周报界面所有勾选类清单加【全选】——
    组长/文书：勾选「我」+ 所有可集成（已审核）下级；组员：勾选所有当周有事项的小组。 */
 function wkSelAll(){
+  if(typeof _wkRoBlock==='function'&&_wkRoBlock())return;
   var info=WK.info||{}; var rk=info.ctx?info.ctx.role_key:'';
   if(rk==='member'){
     var gs=(WK.mygroups||[]).filter(function(g){return (parseInt(g.count||0,10)||0)>0;});
@@ -23029,6 +23044,7 @@ function _wkRowCatPos(){
   return out;
 }
 function wkSave(onDone){   /* T-267i111：可选 onDone —— 保存成功后才执行（供「保存并退出」用） */
+  if(typeof _wkRoBlock==='function'&&_wkRoBlock())return;
   _wkSyncEditing();                                            // T-267i84：先同步未失焦的编辑值
   var verr=_wkValidateRows();if(verr){wxAlert('必填项未填写',verr);return}
   var lerr=_wkCheckLen();if(lerr.length){wxAlert('内容超出长度上限，无法保存',lerr.join('\n'));return}   // T-267i84
@@ -23076,6 +23092,7 @@ function _wkPendNames(){
   return out;
 }
 function wkSubmit(){
+  if(typeof _wkRoBlock==='function'&&_wkRoBlock())return;
   _wkSyncEditing();                                            // T-267i84：先同步未失焦的编辑值
   /* T-267i292（用户 2026-12-10）：**整张表空白** → 单独弹「没有内容」，与「某行必填未填」区分开 */
   var _eff=(WK.rows||[]).filter(function(r){
@@ -23255,15 +23272,26 @@ function _wkEditName(eb){
   return base;
 }
 /* T-267i179：编辑区是否只读（已提交/已审核/已归档 → 只读，避免「看着能改、一保存就报错」）。
-   草稿 draft / 打回 rejected 仍可编辑。 */
+   T-267i445（用户 2026-12-18 16:16）：提交后本周撰写界面不再可用；打回（含反审核）也必须从
+   周报历史点【编辑】进入（WK.editUnlocked=true）才可编辑，直接进周报页一律只读。 */
 function wkReadOnly(){
   var st=String(WK.editStatus||'');
-  return !!(st&&st!=='draft'&&st!=='rejected');
+  if(!st||st==='draft')return false;
+  if(st==='rejected')return !WK.editUnlocked;
+  return true;     // submitted / reviewed / archived / locked
+}
+/* T-267i445：只读态操作统一拦截提示 */
+function _wkRoBlock(){
+  if(typeof wkReadOnly==='function'&&wkReadOnly()){
+    toast('本周周报已锁定：请从【周报历史】对应记录点【编辑】进入后再修改');
+    return true;
+  }
+  return false;
 }
 function wkExitEdit(){
   var fin=function(){
     WK.pendingBackfill=null;wkTmpClear();
-    WK.rows=[];WK.editRid=0;WK.editTitle='';WK.editStatus='';WK.baseline=null;wkHistReset();
+    WK.rows=[];WK.editRid=0;WK.editTitle='';WK.editStatus='';WK.editUnlocked=false;WK.baseline=null;wkHistReset();
     wkLoadPage();
   };
   /* T-267i111（用户 2026-12-04）：有未保存改动时，退出必须给出**保存提示**，
@@ -23805,6 +23833,7 @@ function _wkEditDraftGo(rid){
     var open=function(rows){
       /* T-267i22：回填时记录来源行状态——编辑中名称区分 打回/草稿 */
       WK.editStatus=rep.status||'';
+      WK.editUnlocked=(WK.editStatus==='rejected'||WK.editStatus==='draft');   // T-267i445：仅历史进入才解锁编辑
       WK.pendingBackfill={week:rep.week||WK.week,rid:rid,title:rep.title||'',status:WK.editStatus,extras:rep.extras||'',rows:rows,node_name:rep.node_name||'',node_id:parseInt(rep.node_id||0,10)||0};
       if(rep.week&&rep.week!==WK.week)WK.week=rep.week;      // 同步到草稿所属周
       if(WK_VIEW!=='int'){WK.rows=[];wkShow('int');}
