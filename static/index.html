@@ -23468,6 +23468,14 @@ function openWeeklyHist(){
       WK_H.selInit=1;
       WK_H.sel={};
       _wkDefaultSel().forEach(function(w){WK_H.sel[w]=true;});
+      /* T-267i460（用户 2026-12-18 18:07「有打回的，周报历史中默认选中显示」）：
+         有打回记录的周默认勾选显示（即使不在默认的「本周+前3周」范围），年份筛选也同步包含该年 */
+      (WK_H.own||[]).concat(WK_H.children||[]).forEach(function(x){
+        if(x&&x.status==='rejected'&&x.week){
+          WK_H.sel[x.week]=true;
+          if(WK_H.yearSel)WK_H.yearSel[String(x.week).slice(0,4)]=true;
+        }
+      });
     }
     Object.keys(WK_H.sel).forEach(function(w){if(WK_H.cands.indexOf(w)<0)delete WK_H.sel[w];});
     if(!Object.keys(WK_H.stSel).length)HK_STS.forEach(function(s){WK_H.stSel[s]=true;});   // 状态默认全选
