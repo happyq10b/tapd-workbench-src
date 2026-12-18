@@ -22845,6 +22845,7 @@ function wkChildrenBrief(info){
   // T-267i45：大改——【我】行排第一（勾选=拉取组操作）；本人其他角色提交行=第三人用姓名独立行；点姓名=来源人筛选
   var el=document.getElementById('wkChildrenBrief');
   var arch=!!info.week_archived;
+  var _roWk=(typeof wkReadOnly==='function'&&wkReadOnly());   // T-267i448：只读锁定态
   var subs=_wkVisibleChildren(info);
   /* T-267i251（用户 2026-12-09）：组长页排序 —— ① 常规在前、协同在后；② 已提交在前、未提交在后；
      ③ 提交时间升序；④ 姓名排序。
@@ -22936,7 +22937,12 @@ function wkChildrenBrief(info){
     if(pending&&!arch&&!isSelf&&!c.no_items)btns+='<button class="wx-ghost" onclick="wkRemind(\''+wkEsc(c.account)+'\')" title="提醒对方尽快提交">催促</button>';
     if(!arch&&c.status==='submitted')btns+='<button class="wk-btn p" id="wkvbtn_'+wkEsc(c.account)+'_'+(c.node_id||0)+'" data-label="审核" onclick="wkViewChild(\''+wkEsc(c.account)+'\','+(c.node_id||0)+')" title="展开查看内容并审核（通过 / 打回）；再点【搁置】收回">审核</button>';
     else if(c.status==='submitted'||c.status==='reviewed'||c.status==='archived')btns+='<button class="wx-ghost" id="wkvbtn_'+wkEsc(c.account)+'_'+(c.node_id||0)+'" data-label="查看内容" onclick="wkViewChild(\''+wkEsc(c.account)+'\','+(c.node_id||0)+')" title="展开查看内容；再点【搁置】收回">查看内容</button>';
-    if(!arch&&c.status==='reviewed')menu+='<button class="wx-ghost" onclick="wkUnreview(\''+wkEsc(c.account)+'\','+(c.node_id||0)+')" title="反审核打回，对方可重新提交">反审核</button>';   // T-267i345：带节点定位分片
+    /* T-267i448（用户 2026-12-18 16:45「限制编辑就意味着限制反审核」）：只读锁定态（未从周报历史打回编辑进入）
+       → 【反审核】同样置灰不可点；解锁后恢复 */
+    if(!arch&&c.status==='reviewed'){
+      if(_roWk)menu+='<button class="wx-ghost" disabled style="opacity:.45;cursor:not-allowed" title="当前周报撰写界面已锁定，不能反审核；如需修改请到【周报历史】点【编辑】进入">反审核</button>';
+      else menu+='<button class="wx-ghost" onclick="wkUnreview(\''+wkEsc(c.account)+'\','+(c.node_id||0)+')" title="反审核打回，对方可重新提交">反审核</button>';   // T-267i345：带节点定位分片
+    }
     /* T-267i265（用户 2026-12-09）：行内「剔除集成」按钮去掉 —— 已有勾选 + 卡片右上角【剔除】，重复入口 */
     if(menu)btns+=menu;   // T-267i30：全部平铺不再折叠——反审核样式与查看内容一致(wx-ghost)
     return '<div class="wk-child wk-grid">'
@@ -23218,6 +23224,8 @@ function _wkChildAt(acc,nid){
 }
 function wkUnreview(acc,nid){
   // T-250e：反审核 → 打回草稿，对方可修改后重新提交
+  /* T-267i448：只读锁定态禁止反审核（与撰写界面锁定同口径） */
+  if(typeof wkReadOnly==='function'&&wkReadOnly()){toast('当前周报撰写界面已锁定，不能反审核；如需修改请到【周报历史】点【编辑】进入');return}
   var ch=_wkChildAt(acc,nid);
   /* T-267i441（用户 2026-12-18 15:23）：上级角色就是本人（自审/自动通过）→ 反审核不弹说明框，直接反审核 */
   var _self=(typeof ME!=='undefined'&&ME&&ME.username&&acc===ME.username);
