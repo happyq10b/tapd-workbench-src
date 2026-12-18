@@ -15644,7 +15644,7 @@ def weekly_info(week: str = '', role: str = '', username: str = Depends(require_
         # T-267i457（用户 2026-12-18 17:51）：
         #   ① 本级被上级打回（rejected）时，仍按本级**最后一次提交时间**判定下级补提交 ——
         #      打回只回退「本级自己」（他的上一节点的补提交状态），不能把下级（组长）的补提交一起抹掉；
-        #   ② 下级被上级**真正打回**（reject/unreview，且审核人≠下级本人；自审自反审核不算）后重新提交 →
+        #   ② 下级被上级**真正打回**（reject/unreview，含同账号兼任多角色时的打回）后重新提交 →
         #      该下级补提交状态重置（显示正常「已提交」），直到本级再次提交。
         if my and (my['submitted_at'] or ''):
             _my_at = my['submitted_at']
@@ -15654,10 +15654,11 @@ def weekly_info(week: str = '', role: str = '', username: str = Depends(require_
                     continue
                 _rid = int(_c.get('report_id') or 0)
                 if _rid and _rid not in _late_rej:
-                    _rr = dbq("""SELECT MAX(f.created_at) AS t FROM weekly_report_flows f
-                                  JOIN weekly_reports r ON r.id=f.report_id
-                                  WHERE f.report_id=? AND f.action IN ('reject','unreview')
-                                    AND IFNULL(f.reviewer,'')<>IFNULL(r.username,'')""", (_rid,))
+                    # T-267i462（用户 2026-12-18 18:15）：同账号可兼任多角色（部门文书兼组长），
+                    #   打回流水 reviewer==报告人账号 也属真实打回 → 不按 reviewer 账号排除；
+                    #   凡有 reject/unreview 流水即视为被打回（重提后重置补提交）。
+                    _rr = dbq("""SELECT MAX(created_at) AS t FROM weekly_report_flows
+                                  WHERE report_id=? AND action IN ('reject','unreview')""", (_rid,))
                     _late_rej[_rid] = ((_rr[0]['t'] if _rr else '') or '')
                 if _rid and _late_rej.get(_rid) and _late_rej[_rid] > _my_at:
                     continue          # 被真正打回后重新提交 → 重置补提交
