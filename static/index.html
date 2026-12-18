@@ -12051,7 +12051,7 @@ function paintDimModal(){
     var on=s.key===DIM_SCOPE;
     return '<button class="btn-default" data-dim-scope="'+s.key+'" style="padding:4px 12px;font-size:12.5px'
       +(on?';border-color:var(--primary);color:var(--primary);font-weight:600':'')+'">'+esc(s.name)+'</button>';
-  }).join('')+(DIM_CHECK?'<span style="margin-left:auto"><button class="btn-default" data-dim-act="cancel-check" style="padding:4px 12px;font-size:12.5px">取消勾选</button></span>':'');
+  }).join('');
   var sc=(DIM_DATA.scopes||[]).filter(function(x){return x.key===DIM_SCOPE;})[0];
   if(!sc){body.innerHTML='';return;}
   if(!sc.supported){
@@ -12096,7 +12096,8 @@ function _dimGroupHtml(dm){
   var _dimBtns=(!DIM_CHECK
       ?'<button class="btn-default" data-dim-act="check" data-key="'+dm.key+'" style="padding:2px 10px;font-size:12px" title="进入勾选态：按勾选顺序排序 / 合并选项">勾选</button>'
       :'<button class="btn-default" data-dim-act="sort" data-key="'+dm.key+'" style="padding:2px 10px;font-size:12px" title="按勾选顺序重排该维度（作用于筛选框与周报撰写）">排序</button>'
-       +'<button class="btn-default" data-dim-act="merge" data-key="'+dm.key+'" style="padding:2px 10px;font-size:12px;color:var(--danger);border-color:var(--danger)" title="把所有勾选项合并到勾选的第一个选项（危险操作）">合并</button>');
+       +'<button class="btn-default" data-dim-act="merge" data-key="'+dm.key+'" style="padding:2px 10px;font-size:12px;color:var(--danger);border-color:var(--danger)" title="把所有勾选项合并到勾选的第一个选项（危险操作）">合并</button>'
+       +'<button class="btn-default" data-dim-act="cancel-check" style="padding:2px 10px;font-size:12px" title="退出勾选态">取消勾选</button>');
   return '<div style="margin-bottom:14px">'
     +'<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px">'
     +'<b style="font-size:13px">'+esc(dm.name)+'</b>'+_dimBtns
@@ -12114,6 +12115,7 @@ function _dimBodyClick(ev){
   var act=btn.getAttribute('data-dim-act');
   var id=parseInt(btn.getAttribute('data-id')||'0',10)||0;
   if(act==='check')dimCheckEnter();
+  else if(act==='cancel-check')dimCheckCancel();
   else if(act==='sort')dimDoSort(btn.getAttribute('data-key'));
   else if(act==='merge')dimDoMerge(btn.getAttribute('data-key'));
   else if(act==='add')dimAdd(btn.getAttribute('data-key'));
