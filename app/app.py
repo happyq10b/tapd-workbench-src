@@ -16867,10 +16867,13 @@ def weekly_review(req: WeeklyReviewReq, username: str = Depends(require_auth), r
                    f'{_wk_member_name(username)} 驳回了您的 {week} 周报：{req.comment or "请修改后重新提交"}',
                    popup=True)   # T-267i269：打回要即时弹窗（不能只躺消息中心）
     else:
+        # T-267i441（用户 2026-12-18 15:23「如果上级角色就是用户自己，当反审核时就不要弹窗提示了」）：
+        #   上级=本人（自审/自动通过后反审核自己）→ 不弹窗（popup=0），只留站内消息
+        _self_rev = (req.target == username)
         _wk_notify(req.target, username, 'weekly_unreview', week,
                    f'{_wk_member_name(username)} 反审核并打回了您的 {week} 周报'
                    + (f'：{req.comment}' if req.comment else '，请修改后重新提交'),
-                   popup=True)
+                   popup=(not _self_rev))
     audit_log(username, client_ip(request), 'weekly_review', week,
               f'{action} {req.target} 的周报' + (f'：{req.comment}' if req.comment else ''))
     return {'ok': True, 'status': new_status}

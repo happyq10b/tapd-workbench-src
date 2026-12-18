@@ -23193,11 +23193,15 @@ function _wkChildAt(acc,nid){
 function wkUnreview(acc,nid){
   // T-250e：反审核 → 打回草稿，对方可修改后重新提交
   var ch=_wkChildAt(acc,nid);
-  wxPrompt('反审核','反审核说明（可空，将随打回通知对方）：',function(cmt){
+  /* T-267i441（用户 2026-12-18 15:23）：上级角色就是本人（自审/自动通过）→ 反审核不弹说明框，直接反审核 */
+  var _self=(typeof ME!=='undefined'&&ME&&ME.username&&acc===ME.username);
+  var _do=function(cmt){
     api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:WK.week,target:acc,action:'unreview',comment:cmt,role:WK.role||'',level:ch?ch.level:0,node:ch?(ch.node_id||0):0})})   // T-267i41：精确定位被审核行层级；T-267i210：+节点
       .then(function(){toast('已反审核并打回，对方可修改后重新提交');wkReload()})
       .catch(function(e){toast(e.message||'操作失败')});
-  },{okText:'反审核'});
+  };
+  if(_self){_do('');return}
+  wxPrompt('反审核','反审核说明（可空，将随打回通知对方）：',_do,{okText:'反审核'});
 }
 function wkReview(acc,action,nid){
   var c=document.getElementById('wkc_'+acc+'_'+nid);
@@ -23838,11 +23842,15 @@ function hkReview(rid,action){
 function wkHistUnreview(rid){
   var x=(WK_H.children||[]).find(function(c){return c.id===rid;});
   if(!x)return;
-  wxPrompt('反审核','反审核说明（可空，将随打回通知对方）：',function(cmt){
+  /* T-267i441：上级角色就是本人（自审/自动通过）→ 不弹说明框，直接反审核 */
+  var _self=(typeof ME!=='undefined'&&ME&&ME.username&&x.username===ME.username);
+  var _do=function(cmt){
     api('/api/weekly/review',{method:'POST',body:JSON.stringify({week:x.week,target:x.username,action:'unreview',comment:cmt,role:WK.role||'',level:x.level||0,node:x.node_id||0})})   // T-267i41：按层级定位；T-267i210：+节点
       .then(function(){toast('已反审核并打回');openWeeklyHist()})
       .catch(function(e){toast(e.message||'操作失败')});
-  },{okText:'反审核'});
+  };
+  if(_self){_do('');return}
+  wxPrompt('反审核','反审核说明（可空，将随打回通知对方）：',_do,{okText:'反审核'});
 }
 /* T-262：admin 删除历史周报（连同内容行与审核留痕，不可恢复） */
 function hkDel(rid,label){
