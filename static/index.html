@@ -23012,7 +23012,7 @@ function wkViewChild(acc,nid){
   if(el.innerHTML){el.innerHTML='';if(btn)btn.textContent=btn.getAttribute('data-label')||'审核';return}
   if(btn)btn.textContent='搁置';
   var ch=_wkChildAt(acc,nid);
-  api('/api/weekly/view?week='+encodeURIComponent(WK.week)+'&target='+encodeURIComponent(acc)+'&level='+(ch?ch.level:0)+'&node='+(ch?(ch.node_id||0):0)).then(function(r){   // T-267i41：按层级定位；T-267i210：+节点（专项组行）
+  api('/api/weekly/view?week='+encodeURIComponent(WK.week)+'&target='+encodeURIComponent(acc)+'&level='+(ch?ch.level:0)+'&node='+(ch?(ch.node_id||0):0)+'&role='+encodeURIComponent(WK.role||'')).then(function(r){   /* T-267i449：来源链与编辑表同口径（按当前角色节点裁剪） */ //   // T-267i41：按层级定位；T-267i210：+节点（专项组行）
     var ch=_wkChildAt(acc,nid);
     var mine=(ME.role==='admin')||(ch&&ch.is_chain);
     var iAmReviewer=mine&&r.report.status==='submitted';
@@ -23773,7 +23773,7 @@ function hkChildView(gid,rid){
   if(!x){el.innerHTML='';return}
   WK_LINK_ROLE=x.role_key||'';   // T-267i309：下级行的角色同样决定事项链接去向
   el.innerHTML='<div style="padding:8px">'+wxSkel(3)+'</div>';
-  api('/api/weekly/view?week='+encodeURIComponent(x.week)+'&target='+encodeURIComponent(x.username)+'&level='+(x.level||0)+'&node='+(x.node_id||0)).then(function(r){   // T-267i41：按层级定位；T-267i210：+节点
+  api('/api/weekly/view?week='+encodeURIComponent(x.week)+'&target='+encodeURIComponent(x.username)+'&level='+(x.level||0)+'&node='+(x.node_id||0)+'&role='+encodeURIComponent(WK.role||'')).then(function(r){   /* T-267i449：来源链同口径 */ //   // T-267i41：按层级定位；T-267i210：+节点
     var iAmRev=r.report.status==='submitted'&&!WK_H.archives[x.week];
     el.innerHTML='<div class="wk-view">'+_hkItemsTable(r.items,r.report,r.flows)
       +(r.report.extras?'<div style="margin-top:6px"><b>附加说明：</b>'+wkEsc(r.report.extras)+'</div>':'')

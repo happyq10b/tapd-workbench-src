@@ -16825,7 +16825,7 @@ def weekly_submit(req: WeeklySaveReq, username: str = Depends(require_auth), req
 
 @app.get('/api/weekly/view')
 def weekly_view(week: str = '', target: str = '', level: int = 0, node: int = 0,
-                username: str = Depends(require_auth)):
+                role: str = '', username: str = Depends(require_auth)):
     """查看周报内容（快照只读）：审核人看下级；**本人看自己**（T-250j 历史周报）；管理员任意。
     T-267i41：level 给定时取该层级行（多角色者本人即下级——文书视角查看自己组长层提交）。"""
     week = _wk_norm_week(week or _wk_default_week())
@@ -16842,6 +16842,14 @@ def weekly_view(week: str = '', target: str = '', level: int = 0, node: int = 0,
             raise HTTPException(403, '您不是该成员的周报审核人，无权查看')
     items = _wk_backfill_src_label([dict(r) for r in dbq('SELECT seq, category, board, item, progress, src_card, src_name, src_grp, src_label, src_chain, row_meta FROM weekly_report_items'
                                   ' WHERE report_id=? ORDER BY seq', (rep['id'],))], rep['username'])
+    # T-267i449（用户 2026-12-18 16:52「所有地方的来源链都要同一套逻辑」）：
+    #   查看内容（周报撰写展开 / 周报历史展开）与编辑表、拉取、集成、链接候选同口径 ——
+    #   完整责任链（板块负责人→事项负责人→组长→部门文书→部门长→中心文书→中心负责人→总经理）
+    #   按**当前查看者**的角色节点裁剪；同时回填小组（事项→板块→看板绑定节点）。
+    _wk_items_with_board(items)
+    _vctx = _weekly_context(username, role) if username else None
+    if _vctx:
+        _wk_apply_ctx_chains(items, username, _vctx)
     flows = [dict(r) for r in dbq('SELECT reviewer, action, comment, created_at FROM weekly_report_flows'
                                   ' WHERE report_id=? ORDER BY id DESC LIMIT 10', (rep['id'],))]
     return {'report': rep, 'items': items, 'flows': flows}
@@ -17426,6 +17434,8 @@ def weekly_parts(week: str = '', level: int = 1, username: str = Depends(require
         for _it in items:
             _it['src_chain'] = _wk_chain_load(_it.get('src_chain'))   # T-267i402
         _wk_items_with_dest(items, username, r['node_id'])   # T-267i228：组员【去向】列
+        _wk_apply_ctx_chains(items, username, {'username': username, 'role_key': 'member',
+                                               'level': int(level or 1), 'node_id': int(r['node_id'] or 0)})  # T-267i449
         out.append({'id': r['id'], 'node_id': r['node_id'], 'node_name': _wk_node_name(r['node_id']),
                     'status': r['status'], 'title': r['title'], 'extras': r['extras'] or '',
                     'items': items, 'updated_at': r['updated_at'] or ''})
