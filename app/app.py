@@ -14306,6 +14306,144 @@ def _wk_chain_ensure_owner(chain, src_card, group=''):
     return out
 
 
+# T-267i440（用户 2026-12-18 15:16「你应该抓完整责任链条，然后根据角色节点砍去尚未达到的环节」）：
+#   来源链 = **完整责任链**按当前角色节点裁剪后的前缀，不再按某份报告碰巧存了什么来拼：
+#     完整责任链：板块负责人 → 事项负责人 → 组长 → 部门文书 → 部门长 → 中心文书 → 中心负责人（按事项所属
+#     小组节点及其上级部门/中心节点上的任命，依次排列）
+#     裁剪：定位「当前用户 × 当前岗位 × 当前节点」在链上的位置，保留其**之前**的环节（尚未达到的本级及以后砍掉）；
+#     找不到当前岗位（如管理员/跨组）时按岗位层级保留低于当前层级的环节（负责人始终保留）。
+_WK_ORG_CHAIN_ROLES = ('group_leader', 'dept_clerk', 'dept_head', 'center_clerk', 'center_head')
+
+
+def _wk_full_chain_stages(card_id):
+    """完整责任链（不裁剪）：[{account,name,role,node_id,group}...]。"""
+    if not card_id:
+        return []
+    cr = dbq('SELECT board_id, column_id, owner FROM cards WHERE card_id=?', (card_id,))
+    if not cr:
+        return []
+    bid = cr[0]['board_id'] or ''
+    cid = cr[0]['column_id'] or ''
+    col = dbq('SELECT owner FROM board_columns WHERE board_id=? AND column_id=?', (bid, cid))
+    col_owner = (col[0]['owner'] if col else '') or ''
+    gnode = int(_wk_row_group_node(bid, cid, card_id, '') or _wk_board_group_node(bid) or 0)
+    gname = _wk_node_name(gnode) if gnode else ''
+    a2n = _account_name_map()
+    n2a = _name_to_account_uniq()
+    stages = []
+
+    def _add(raw, role, node_id=0, grp=''):
+        for tok in _people_split(raw or ''):
+            acc = tok if tok in a2n else n2a.get(tok, '')
+            nm = a2n.get(tok, a2n.get(acc, tok))
+            if not (nm or acc):
+                continue
+            stages.append({'account': acc, 'name': nm, 'role': role,
+                           'node_id': int(node_id or 0), 'group': grp or gname})
+
+    _add(col_owner, 'column_owner', gnode, gname)      # ① 板块负责人
+    _add(cr[0]['owner'] or '', 'owner', gnode, gname)  # ② 事项负责人
+    if gnode:
+        ancs = _wk_ancestor_chain(gnode)
+        grp_ids = [n for n in ancs if _wk_node_type(n) in ('group', 'special')]
+        dept_ids = [n for n in ancs if _wk_node_type(n) == 'dept']
+        ctr_ids = [n for n in ancs if _wk_node_type(n) == 'center']
+        for rk, ids in (('group_leader', grp_ids), ('dept_clerk', dept_ids), ('dept_head', dept_ids),
+                        ('center_clerk', ctr_ids), ('center_head', ctr_ids)):
+            for nid in ids:
+                gn = _wk_node_name(nid)
+                for r in dbq('''SELECT m.account AS account, m.name AS name
+                                FROM org_appointments a JOIN team_members m ON m.id=a.member_id
+                                WHERE a.node_id=? AND a.role_key=? ORDER BY a.id''', (nid, rk)):
+                    if r['account']:
+                        stages.append({'account': r['account'], 'name': r['name'] or r['account'],
+                                       'role': rk, 'node_id': int(nid), 'group': gn})
+        # 总经理（如有任命，链尾）
+        for r in dbq('''SELECT m.account AS account, m.name AS name FROM org_appointments a
+                        JOIN team_members m ON m.id=a.member_id WHERE a.role_key='gm' ORDER BY a.id'''):
+            if r['account']:
+                stages.append({'account': r['account'], 'name': r['name'] or r['account'],
+                               'role': 'gm', 'node_id': 0, 'group': gname})
+    return stages
+
+
+def _wk_chain_for_ctx(card_id, username='', ctx=None, _cache=None):
+    """完整责任链按当前角色节点裁剪 → 来源链节点数组；无完整链信息返回 None（调用方走兜底）。"""
+    if _cache is not None and card_id in _cache:
+        stages = _cache[card_id]
+    else:
+        stages = _wk_full_chain_stages(card_id)
+        if _cache is not None:
+            _cache[card_id] = stages
+    if not stages:
+        return None
+    ctx = ctx or {}
+    uname = (username or ctx.get('username') or '').strip()
+    rk = (ctx.get('role_key') or '').strip()
+    lv = int(ctx.get('level') or 0)
+    nid = int(ctx.get('node_id') or 0)
+    cut = None
+    if uname:
+        mynm = _wk_member_name(uname)
+        # 精确：同账号 × 同岗位 × 同节点
+        for i, st in enumerate(stages):
+            if st['account'] == uname and st['role'] == rk and (not nid or st['node_id'] == nid):
+                cut = i
+                break
+        if cut is None:   # 同账号 × 同岗位
+            for i, st in enumerate(stages):
+                if st['account'] == uname and st['role'] == rk:
+                    cut = i
+                    break
+        if cut is None:   # 旧数据账号为空 → 按姓名 × 岗位
+            for i, st in enumerate(stages):
+                if st['name'] == mynm and st['role'] == rk:
+                    cut = i
+                    break
+    if cut is not None:
+        kept = stages[:cut]
+    elif lv:
+        def _lvl(st):
+            if st['role'] in ('column_owner', 'owner'):
+                return 0
+            return _WK_ROLE_LEVEL.get(st['role'], 99)
+        kept = [st for st in stages if _lvl(st) < lv]
+    else:
+        kept = stages
+    out, seen = [], set()
+    for st in kept:
+        key = st['account'] or st['name']
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        out.append({'name': st['name'], 'account': st['account'], 'role': st['role'],
+                    'at': '', 'group': st['group'], 'prev': len(out) - 1})
+    return out
+
+
+def _wk_apply_ctx_chains(items, username, ctx):
+    """T-267i440：编辑/回填视图的每一行来源链统一按「完整责任链 → 当前角色节点裁剪」重算
+    （历史库里存的短链/旧链不再直接展示）。"""
+    if not items or not ctx:
+        return items
+    cache = {}
+    for it in items or []:
+        cid = next((x.strip() for x in str(it.get('src_card') or '').replace('；', ';').split(';') if x.strip()), '')
+        if not cid:
+            continue
+        ch = _wk_chain_for_ctx(cid, username, ctx, cache)
+        if not ch:
+            continue
+        try:
+            gn = _wk_chain_group_of_item(cid) or ''
+        except Exception:
+            gn = ''
+        for n in ch:
+            n['group'] = gn or n.get('group') or ''
+        it['src_chain'] = ch
+    return items
+
+
 def _wk_chain_dump(arr):
     return json.dumps(arr or [], ensure_ascii=False)
 
@@ -15522,6 +15660,10 @@ def weekly_info(week: str = '', role: str = '', username: str = Depends(require_
                                       ' FROM weekly_report_items WHERE report_id=? ORDER BY seq', (my['id'],))]
         _wk_items_with_board(items)     # T-267i223：组员编辑表格【看板】列
         _wk_backfill_src_label(items, my['username'])   # T-267i366：老数据补「组名-姓名」
+        _wk_apply_ctx_chains(items, my['username'], {'username': my['username'],
+                                                     'role_key': my.get('role_key') or '',
+                                                     'level': int(my.get('level') or 0),
+                                                     'node_id': int(my.get('node_id') or 0)})  # T-267i440
         if ctx and ctx['level'] == 1:
             _wk_items_with_dest(items, username, ctx.get('node_id') or 0)   # T-267i228：组员【去向】列
     # 仅组员视角需要【拉取】可用性（组长及以上走勾选集成，不做无谓查询）
@@ -15552,6 +15694,8 @@ def weekly_info(week: str = '', role: str = '', username: str = Depends(require_
                         if not _n2.get('group'):
                             _n2['group'] = _g2
             _wk_items_with_dest(_items, username, _r['node_id'])   # T-267i228：组员【去向】列（按分片节点回退）
+            _wk_apply_ctx_chains(_items, username, {'username': username, 'role_key': 'member',
+                                                    'level': 1, 'node_id': int(_r['node_id'] or 0)})  # T-267i440
             parts.append({'id': _r['id'], 'node_id': _r['node_id'],
                           'node_name': _wk_node_name(_r['node_id']),
                           'status': _r['status'], 'title': _r['title'],
@@ -15697,11 +15841,12 @@ def weekly_pull(week: str = '', scope: str = '', role: str = '', groups: str = '
                     # T-267i428：标签按 id 链算（组名←node_id，姓名←account）
                     'src_label': _wk_label_by_id(r['card_id'], _srcs, _rgrp),
                     # T-267i402：**继承已有来源链**（同一事项此前提交过的链），无则按负责人起链
-                    'src_chain': _wk_chain_ensure_owner(
-                        _wk_chain_of_card(r['card_id'], _srcs, _rgrp,
-                                          int((_ctx or {}).get('level') or 0),
-                                          int((_ctx or {}).get('node_id') or 0)),
-                        r['card_id'], _rgrp)})   # T-267i437：缺事项负责人 → 补到链尾
+                    'src_chain': (_wk_chain_for_ctx(r['card_id'], username, _ctx)
+                                  or _wk_chain_ensure_owner(
+                                      _wk_chain_of_card(r['card_id'], _srcs, _rgrp,
+                                                        int((_ctx or {}).get('level') or 0),
+                                                        int((_ctx or {}).get('node_id') or 0)),
+                                      r['card_id'], _rgrp))})   # T-267i440：完整责任链按当前角色节点裁剪
     # T-267i261（用户 2026-12-09）：按勾选小组拉取 —— 只保留事项归属在该组的分片；
     #   勾选但当周无事项的小组 → empty_groups（前端提示「该组当周无汇报事项」）。
     # T-267i431（用户 2026-12-17）：**打回的周报已锁定小组** → 重新拉取/追加拉取仅限该小组：
@@ -15943,19 +16088,22 @@ def weekly_assemble(week: str = '', accounts: str = '', role: str = '', groups: 
             #   （旧数据只有单节点链的情况）。
             # 组名取**实际取用的这份报告**所属节点（跨组兼职时 children 的节点可能不是这份报告）
             _grp_row = _wk_node_name(int(rep['node_id'] or 0)) or (c.get('node_name') or '')
-            _chain = _wk_chain_load(r.get('src_chain'))
+            # T-267i440：优先用「完整责任链按当前角色节点裁剪」（与呈现一致，不依赖各份报告存了什么）
+            _card0 = next((x.strip() for x in str(r.get('src_card') or '').replace('；', ';').split(';') if x.strip()), '')
+            _chain = _wk_chain_for_ctx(_card0, username, ctx) if _card0 else None
             if not _chain:
-                _chain = _wk_chain_from_names(
-                    [x for x in str(r['src_name'] or '').replace('；', ';').split(';') if x.strip()],
-                    _grp_row)
-            # 老节点缺组名 → 用事项归属小组补（展示口径）
-            for _n in _chain:
-                if not _n.get('group'):
-                    _n['group'] = _grp_row
-            if (not _chain) or (_chain[-1].get('name') != c['name']):
-                _chain = _wk_chain_append(_chain, c['account'], c.get('role_key') or '', _grp_row)
-            # T-267i437：集成直接带入的链若缺事项负责人 → 补到链尾（施志娴 › 贺凡成）
-            _chain = _wk_chain_ensure_owner(_chain, r['src_card'], _grp_row)
+                _chain = _wk_chain_load(r.get('src_chain'))
+                if not _chain:
+                    _chain = _wk_chain_from_names(
+                        [x for x in str(r['src_name'] or '').replace('；', ';').split(';') if x.strip()],
+                        _grp_row)
+                # 老节点缺组名 → 用事项归属小组补（展示口径）
+                for _n in _chain:
+                    if not _n.get('group'):
+                        _n['group'] = _grp_row
+                if (not _chain) or (_chain[-1].get('name') != c['name']):
+                    _chain = _wk_chain_append(_chain, c['account'], c.get('role_key') or '', _grp_row)
+                _chain = _wk_chain_ensure_owner(_chain, r['src_card'], _grp_row)
             _tail = (_chain[-1].get('name') if _chain else '') or (r['src_name'] or c['name'])
             rows.append({'category': r['category'] or COLUMN_CATEGORY_DEFAULT, 'board': r['board'],
                          'item': r['item'], 'progress': r['progress'],
@@ -16301,19 +16449,22 @@ def weekly_card_owners(ids: str = '', role: str = '', username: str = Depends(re
             _nms = [x.strip() for x in (out_names.get(cid) or '').replace('；', ';').split(';') if x.strip()]
             _accs = [x.strip() for x in (out_accs.get(cid) or '').split(';') if x.strip()]
             _grp = grps.get(cid, '')
-            _ch = _wk_chain_of_card(cid, _nms, _grp, _lv, _nid)
-            _nm2acc = {_nm: (_accs[_i] if _i < len(_accs) else '') for _i, _nm in enumerate(_nms)}
-            _have = {str(n.get('name') or '') for n in _ch}
-            for _i, _nm in enumerate(_nms):
-                if _nm in _have:
-                    continue
-                _ch.append({'name': _nm, 'account': (_accs[_i] if _i < len(_accs) else ''),
-                            'role': '', 'at': '', 'group': _grp, 'prev': len(_ch) - 1})
-                _have.add(_nm)
-            for _k, _n in enumerate(_ch):
-                if not _n.get('account') and _n.get('name') in _nm2acc:
-                    _n['account'] = _nm2acc[_n['name']]
-                _n['prev'] = _k - 1
+            # T-267i440：完整责任链按当前角色节点裁剪（失败/无组织链 → 退回旧继承逻辑）
+            _ch = _wk_chain_for_ctx(cid, username, _ctx)
+            if _ch is None:
+                _ch = _wk_chain_of_card(cid, _nms, _grp, _lv, _nid)
+                _nm2acc = {_nm: (_accs[_i] if _i < len(_accs) else '') for _i, _nm in enumerate(_nms)}
+                _have = {str(n.get('name') or '') for n in _ch}
+                for _i, _nm in enumerate(_nms):
+                    if _nm in _have:
+                        continue
+                    _ch.append({'name': _nm, 'account': (_accs[_i] if _i < len(_accs) else ''),
+                                'role': '', 'at': '', 'group': _grp, 'prev': len(_ch) - 1})
+                    _have.add(_nm)
+                for _k, _n in enumerate(_ch):
+                    if not _n.get('account') and _n.get('name') in _nm2acc:
+                        _n['account'] = _nm2acc[_n['name']]
+                    _n['prev'] = _k - 1
             chains[cid] = _ch
     except Exception:
         chains = {}
@@ -17270,6 +17421,10 @@ def weekly_items(report_id: int = 0, scope: int = 0, username: str = Depends(req
                                      FROM weekly_report_items WHERE report_id=? ORDER BY seq''', (report_id,))]
     _wk_items_with_board(items)     # T-267i223：组员编辑表格【看板】列
     _wk_backfill_src_label(items, row['username'])   # T-267i366：老数据补「组名-姓名」
+    _wk_apply_ctx_chains(items, row['username'], {'username': row['username'],
+                                                  'role_key': row.get('role_key') or '',
+                                                  'level': int(row.get('level') or 0),
+                                                  'node_id': int(row.get('node_id') or 0)})  # T-267i440
     # T-267i367（用户 2026-12-11「打回进入编辑却是全量」）：编辑回填按**本记录所属小组**收口 ——
     #   历史遗留的跨组行（早前编辑把别组行一起存进同一份）不再跟着回到编辑区。
     if scope and int(row.get('node_id') or 0):
