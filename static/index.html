@@ -1405,7 +1405,9 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .wk-asm-tip{font-size:11.5px;color:var(--text3);line-height:1.4;white-space:nowrap}
 /* T-267i179：周报「已提交/已审核/已归档」→ 编辑区只读（可滚动查看，不可改） */
 #wkRows.wk-ro input,#wkRows.wk-ro textarea,#wkRows.wk-ro select,
-#wkRows.wk-ro .wk-rowdel,#wkRows.wk-ro .wk-chipadd,#wkRows.wk-ro .wk-add{pointer-events:none}
+#wkRows.wk-ro .wk-rowdel,#wkRows.wk-ro .wk-chipadd{pointer-events:none}
+/* T-267i446：只读态【＋手工增加】置灰（不再显示蓝色可点样式） */
+#wkRows.wk-ro .wk-add{color:#b8bfc9;cursor:not-allowed;pointer-events:auto}
 #wkRows.wk-ro textarea,#wkRows.wk-ro input{background:#fafafa;color:var(--text2)}
 #wkExtras[readonly]{background:#fafafa;color:var(--text2)}   /* T-267i445：提交后撰写界面只读 */
 .member-picker{display:flex;flex-wrap:wrap;gap:6px;border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px;min-height:40px}
@@ -20638,8 +20640,18 @@ function wkFillHtml(info,keep){   // T-250j2：返回 HTML（单页整合——�
        「本周无需要汇报的板块，如有其他事项，可手工增加。」（小号灰字，随标题同行） */
     /* T-267i264（用户 2026-12-09）：这句改到「我的小组」每一行分别显示（无事项的组显示「该组当周无汇报事项」） */
     var _asmTip='';
+    /* T-267i446：不可编辑（已提交/已审核/已归档/打回未从历史进入）→ 标题旁给简要提示 */
+    if(wkReadOnly()){
+      var _rst=String(WK.editStatus||'');
+      var _rwhy=(info.week_archived)?'已归档'
+        :(_rst==='rejected')?'已被打回'
+        :(_rst==='reviewed')?'已审核'
+        :(_rst==='archived')?'已归档':'已提交';
+      _asmTip='<span class="wk-hint" style="font-size:12px;color:var(--text3);margin:0" title="本周周报撰写界面已锁定，如需修改请到【周报历史】找到对应记录点【编辑】进入">'
+        +_rwhy+'：撰写界面已锁定，修改请到【周报历史】点【编辑】</span>';
+    }
     /* T-267i431：打回锁定的周报 → 标题旁明示「拉取仅限该组」 */
-    var _lg0=(typeof _wkLockedGroup==='function')?_wkLockedGroup():null;
+    var _lg0=(typeof wkLockedGroup==='function')?_wkLockedGroup():null;
     if(_lg0)_asmTip='<span class="wk-hint" style="font-size:12px;color:var(--text3);margin:0" title="打回的周报已锁定对应小组，拉取与集成只处理该组的事项">打回锁定【'+wkEsc(_lg0.name||'当前小组')+'】：拉取/集成仅限该组</span>';
     h+='<div class="wk-sec" id="wkAsmSec"><div style="display:flex;align-items:center;gap:10px"><h4 style="margin:0">周报集成</h4>'+_asmTip+'<span style="flex:1"></span>'
       +'<span style="display:flex;gap:8px;flex:none">'
@@ -22472,8 +22484,8 @@ function wkOpenCard(id){
   setTimeout(function(){ if(typeof openDetail==='function')openDetail(id); },150);
   toast('已打开事项详情，返回周报时会自动恢复编辑内容');
 }
-function wkAddRow(cat){wkPushHist();WK.rows.push({category:cat,board:'',item:'',progress:'',_grp:'m'});wkRefreshRows()}
-function wkDelRow(i){if(!WK.rows[i])return;wkPushHist();WK.rows.splice(i,1);wkRefreshRows()}
+function wkAddRow(cat){if(typeof wkReadOnly==='function'&&wkReadOnly())return;wkPushHist();WK.rows.push({category:cat,board:'',item:'',progress:'',_grp:'m'});wkRefreshRows()}
+function wkDelRow(i){if(!WK.rows[i])return;if(typeof wkReadOnly==='function'&&wkReadOnly())return;wkPushHist();WK.rows.splice(i,1);wkRefreshRows()}
 function wkSetField(i,f,v){
   // T-250i：单元格提交即一个行级历史步（值未变化不产生步）
   if(!WK.rows[i]||WK.rows[i][f]===v)return;
