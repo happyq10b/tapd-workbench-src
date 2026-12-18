@@ -1722,6 +1722,13 @@ html{min-width:1200px;overflow-x:auto;overflow-y:visible}
 .hk-dd-list label.cur-week>span{color:#b07a00;font-weight:600}
 .wk-cat.cur-week{color:#b07a00}
 .wk-cat.cur-week .wk-foldico{color:#d48806}
+/* T-267i459：周报历史中「该周有打回记录」的周标题 → 红色系醒目提示（优先于本周金色） */
+.wk-cat.has-rej,.wk-cat.cur-week.has-rej{color:#cf1322;font-weight:700}
+.wk-cat.has-rej::before{background:#f5222d}
+.wk-cat.has-rej .wk-foldico,.wk-cat.cur-week.has-rej .wk-foldico{color:#f5222d}
+.wk-cat.has-rej:hover,.wk-cat.cur-week.has-rej:hover{color:#a8071a}
+.wk-cat .rej-week-tag{background:#fff1f0;color:#cf1322;border:1px solid #ffccc7;border-radius:9px;
+  font-size:10.5px;font-weight:600;padding:0 6px;margin-left:6px;line-height:1.6;white-space:nowrap}
 /* T-267i324（用户 2026-12-10）：无事项行不体现「当前节点 / 时间 / 操作」，只留人员与状态 */
 .wk-hrow.ni .hk-node,.wk-hrow.ni .hk-time,.wk-hrow.ni .hk-acts{visibility:hidden}
 .wk-hrow .wk-remark-inline,.wk-hrow .wk-reject-inline{margin-right:14px}
@@ -23753,8 +23760,10 @@ function wkHistRender(){
     /* T-267i356（用户 2026-12-11）：默认**只展开本周**，其他周默认折叠；
        用户点过的那一周以用户选择为准（foldWeeks 一旦写入就不再用默认值）。 */
     var fold=(typeof WK_H.foldWeeks[w]==='boolean')?WK_H.foldWeeks[w]:!_wkIsCurWeek(w);
-    inner+='<div class="wk-cat'+(_wkIsCurWeek(w)?' cur-week':'')+'" style="cursor:pointer;display:flex;align-items:center" onclick="wkFoldWeek(\''+w+'\')" title="点击折叠 / 展开该周记录">'
-      +'<span class="wk-foldico">'+(fold?'▸':'▾')+'</span>'+wkEsc(w)+(_wkIsCurWeek(w)?'<b class="cur-week-tag">本周</b>':'')
+    /* T-267i459（用户 2026-12-18 18:04）：该周存在被打回记录 → 周标题换红色系并加【有打回】标签，醒目提示 */
+    var _hasRej=(mine||[]).concat(subs||[]).some(function(x){return x.status==='rejected';});
+    inner+='<div class="wk-cat'+(_wkIsCurWeek(w)?' cur-week':'')+(_hasRej?' has-rej':'')+'" style="cursor:pointer;display:flex;align-items:center" onclick="wkFoldWeek(\''+w+'\')" title="点击折叠 / 展开该周记录">'
+      +'<span class="wk-foldico">'+(fold?'▸':'▾')+'</span>'+wkEsc(w)+(_wkIsCurWeek(w)?'<b class="cur-week-tag">本周</b>':'')+(_hasRej?'<b class="rej-week-tag">有打回</b>':'')
       +(arch?'<b class="arc-week-tag">归档</b>':'')   /* T-267i359：该周已归档 → 标题后追加【归档】标识 */
       +'<span style="flex:1"></span><span style="font-size:11.5px;color:var(--text3);font-weight:400">'+(mine.length+subs.length)+' 条'+(fold?'（已折叠）':'')+'</span></div>';
     if(fold)return;
