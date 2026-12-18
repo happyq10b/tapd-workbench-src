@@ -20576,6 +20576,9 @@ function wkFlowNote(info){
       +(pendAcc.length?'<button class="wx-ghost" onclick="wkRemindDo('+JSON.stringify(pendAcc).replace(/"/g,'&quot;')+')">一键催促</button>':'')
       +'</div>';
   }
+  /* T-267i452（用户 2026-12-18 17:06「已提交的就不要出现这个提示了」）：
+     已提交/已审核/已归档（只读锁定）→ 不能再提交上推，不再显示绿色「可提交上推」提示 */
+  if(typeof wkReadOnly==='function'&&wkReadOnly())return '';
   return '<div class="wx-alert ok"><b>下级周报已齐，可提交上推</b></div>';
 }
 /* T-263：保存/提交按钮组——撰写页为会话式编辑区（保存=存草稿/更新回填草稿，提交=转正）；
